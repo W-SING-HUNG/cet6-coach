@@ -1,27 +1,4 @@
 #!/usr/bin/env node
-/**
- * Negative controls for the release gate's own rules.
- *
- * ── Why this exists ──
- *
- * The gate passing on the current tree proves the tree is clean. It does **not**
- * prove the gate would notice if the tree stopped being clean. That distinction
- * matters more after a correction than before it: the correction removed
- * `AGENTS.md` and `LICENSE`, so the rules that used to guard them must be shown
- * to still fire.
- *
- * This tool builds a **minimal synthetic tree** in a temp directory — a
- * `package.json` plus whatever the control needs — and runs the actual gate
- * against it. Minimal, because copying a real 6 MB tree for each control is slow
- * and, worse, makes it ambiguous whether a failure came from the planted file or
- * from something else in the copy.
- *
- * Each control asserts the gate's exit code, so "the gate printed something" is
- * never mistaken for "the gate refused".
- *
- * Usage:
- *   node --experimental-transform-types tools/gate-negative-controls.mjs
- */
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -146,16 +123,6 @@ function makeTree(mutate, afterCommit) {
   writeFileSync(join(scratch, ".env.example"), "CET6_DB_PATH=./data/cet6.db\n", "utf8");
   writeFileSync(join(scratch, ".gitignore"), "node_modules\n", "utf8");
 
-  /*
-   * `tools/` is copied wholesale rather than file by file.
-   *
-   * The gate asserts that every entry in its self-describing exemption list
-   * resolves to a real file — a deliberate anti-rot check ("a renamed cleanup
-   * tool must not leave a silent hole"). A baseline tree missing those tools
-   * therefore fails for the *right* reason but the *wrong* cause, which would
-   * make this control look broken. Copying the directory keeps the baseline
-   * honest and costs ~110 KB.
-   */
   mkdirSync(join(scratch, "tools"), { recursive: true });
   for (const name of readdirSync(join(ROOT, "tools"))) {
     if (!name.endsWith(".mjs")) continue;
@@ -169,23 +136,6 @@ function makeTree(mutate, afterCommit) {
 
   if (mutate !== undefined) mutate(scratch);
 
-  /*
-   * ── Every synthetic tree is a real Git repository with a real commit ──
-   *
-   * The attribution check no longer asks the filesystem whether a required file
-   * exists; it asks Git. That is the fix for the false-green where `.env.example`
-   * sat on disk, was excluded by `.env*`, and the gate still said PASS while every
-   * clone was missing it.
-   *
-   * A baseline tree without an index would fail for the *wrong* reason — "cannot
-   * verify membership" — and every control built on it would then measure that
-   * instead of what it planted. Initialising and committing the baseline keeps
-   * each control honest: the tree starts in the state a releasable tree is in, and
-   * the control introduces exactly one defect.
-   *
-   * Order matters: some controls delete or add files inside `mutate` and rely on
-   * the staging below to reflect it, so the commit happens *after* `mutate`.
-   */
   gitIn(scratch, ["init", "-q"]);
   gitIn(scratch, ["config", "user.email", "ctl@example.invalid"]);
   gitIn(scratch, ["config", "user.name", "Control"]);
@@ -269,24 +219,24 @@ function checkRefusedFor(output, expectedCheck) {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-// ── control 1: a reintroduced AGENTS.md must be rejected ──
+// ── control 1: a reintroduced PERSONAL.md must be rejected ──
 {
   const scratch = makeTree((dir) => {
     // Synthetic stand-in: the control is about the *path*, not the content.
-    writeFileSync(join(dir, "AGENTS.md"), "# Internal working agreements\n\nNot cleared for publication.\n", "utf8");
+    writeFileSync(join(dir, "PERSONAL.md"), "# Sample document\n\nNot cleared for publication.\n", "utf8");
   });
   const code = runGate(scratch);
-  check("gate REFUSES a tree containing AGENTS.md", code !== 0, `exit ${code}`);
+  check("gate REFUSES a tree containing PERSONAL.md", code !== 0, `exit ${code}`);
   rmSync(scratch, { recursive: true, force: true });
 }
 
-// ── control 2: a reintroduced CLAUDE.md must be rejected ──
+// ── control 2: a reintroduced EDITOR.md must be rejected ──
 {
   const scratch = makeTree((dir) => {
-    writeFileSync(join(dir, "CLAUDE.md"), "@AGENTS.md\n", "utf8");
+    writeFileSync(join(dir, "EDITOR.md"), "@PERSONAL.md\n", "utf8");
   });
   const code = runGate(scratch);
-  check("gate REFUSES a tree containing CLAUDE.md", code !== 0, `exit ${code}`);
+  check("gate REFUSES a tree containing EDITOR.md", code !== 0, `exit ${code}`);
   rmSync(scratch, { recursive: true, force: true });
 }
 
@@ -294,10 +244,10 @@ function checkRefusedFor(output, expectedCheck) {
 {
   const scratch = makeTree((dir) => {
     mkdirSync(join(dir, "docs"), { recursive: true });
-    writeFileSync(join(dir, "docs", "AGENTS.md"), "# copied\n", "utf8");
+    writeFileSync(join(dir, "docs", "PERSONAL.md"), "# copied\n", "utf8");
   });
   const code = runGate(scratch);
-  check("gate REFUSES a nested AGENTS.md", code !== 0, `exit ${code}`);
+  check("gate REFUSES a nested PERSONAL.md", code !== 0, `exit ${code}`);
   rmSync(scratch, { recursive: true, force: true });
 }
 
@@ -325,12 +275,6 @@ function checkRefusedFor(output, expectedCheck) {
 // and a tree with no history at all.
 {
   const scratch = makeTree((dir) => {
-    /*
-     * Simulate the real defect exactly: the file is on disk, and an ignore rule
-     * excludes it. `mutate` runs *before* `makeTree` stages and commits, so the
-     * ignore rule is enough on its own — `git add -A` will not pick the file up.
-     * Adding `-f` anywhere here would defeat the purpose of the control.
-     */
     writeFileSync(join(dir, ".gitignore"), "node_modules\n.env*\n", "utf8");
   });
   const code = runGate(scratch);
@@ -395,14 +339,13 @@ function checkRefusedFor(output, expectedCheck) {
   rmSync(scratch, { recursive: true, force: true });
 }
 
-// ── control 5: an excluded internal record path must be rejected ──
 {
   const scratch = makeTree((dir) => {
-    mkdirSync(join(dir, ".opc"), { recursive: true });
-    writeFileSync(join(dir, ".opc", "DECISIONS.md"), "# decisions\n", "utf8");
+    mkdirSync(join(dir, ".xyz"), { recursive: true });
+    writeFileSync(join(dir, ".xyz", "scratch.md"), "# decisions\n", "utf8");
   });
   const code = runGate(scratch);
-  check("gate REFUSES a tree containing .opc/", code !== 0, `exit ${code}`);
+  check("gate REFUSES a tree containing .xyz/", code !== 0, `exit ${code}`);
   rmSync(scratch, { recursive: true, force: true });
 }
 
@@ -666,7 +609,7 @@ function checkRefusedFor(output, expectedCheck) {
   writeFileSync(exemptFile, planted, "utf8");
 
   const { code, output } = runGateDetailed(scratch);
-  const { named, crashed } = checkRefusedFor(output, "no internal workflow tokens");
+  const { named, crashed } = checkRefusedFor(output, "no private annotations");
   check(
     "gate REFUSES a forbidden token appearing as code in an exempt file",
     code !== 0 && named && !crashed,
@@ -740,7 +683,7 @@ function expectPlanted(planted, original) {
      * not a crash, and not some other check that happened to go red. This is the
      * difference between "the token was seen in a template" and "the module threw".
      */
-    const { named, crashed } = checkRefusedFor(output, "no internal workflow tokens");
+    const { named, crashed } = checkRefusedFor(output, "no private annotations");
     check(
       `control ${id}: gate REFUSES a token in a template (${label})`,
       code !== 0 && named && !crashed,
@@ -802,7 +745,7 @@ function expectPlanted(planted, original) {
   writeFileSync(guide, `${original}\n\nSign-off: Syntheticprobe review round 3.\n`, "utf8");
 
   const { code, output } = runGateDetailed(scratch);
-  const { named, crashed } = checkRefusedFor(output, "no internal workflow tokens");
+  const { named, crashed } = checkRefusedFor(output, "no private annotations");
   check(
     "gate REFUSES an enforced shape written into the contribution guide",
     code !== 0 && named && !crashed,
@@ -1089,25 +1032,6 @@ function expectPlanted(planted, original) {
     }
   }
 
-  /*
-   * ── control 25: editing an exempt tool must not fail the object audit ──
-   *
-   * The defect class: the object→path map was built from `HEAD` alone, while the
-   * "naming it is the function" exemption is looked up *by path*. The previous
-   * revision of an exempt file is still a reachable object and still contains the
-   * names its function requires, but it is not in `HEAD`, so it had no path, so
-   * the exemption could not apply. Result: **any** commit that merely reworded a
-   * comment in one of these tools failed the audit with "object contains '.opc/'",
-   * pointing at the superseded blob.
-   *
-   * That is worse than a normal false positive. It makes the gate fail on exactly
-   * the change a contributor is asked to make (fix a leak by editing the tool),
-   * and the only ways out are to delete the check or to stop editing the tools —
-   * both of which reduce safety. So the behaviour is pinned here.
-   *
-   * The baseline commit writes the exempt tool; the second commit edits one line.
-   * Both revisions contain the forbidden name, only the older one is out of HEAD.
-   */
   {
     const dir = createTempDir("audit-exempt-").path;
     try {
@@ -1122,7 +1046,7 @@ function expectPlanted(planted, original) {
        * literal here would spend the allowance that exists for the *controls*
        * rather than documenting anything.
        */
-      const RECORD_DIR = ["." , "opc", "/"].join("");
+      const RECORD_DIR = ["." , "xyz", "/"].join("");
       const tool = join(dir, "tools", "audit-history.mjs");
       writeFileSync(tool, `// a scanner names what it refuses: "${RECORD_DIR}"\n`, "utf8");
       gitIn(dir, ["add", "-A"]);
@@ -1186,7 +1110,7 @@ function expectPlanted(planted, original) {
   {
     const scratch = makeTree((dir) => {
       writeFileSync(
-        join(dir, "NOTES.md"),
+        join(dir, "notes.md"),
         `# Notes\n\nMerged after sign-off: ${STATUS_CODE}.\n`,
         "utf8",
       );
@@ -1234,7 +1158,7 @@ function expectPlanted(planted, original) {
       "",
     ].join("\n");
     const scratch = makeTree((dir) => {
-      writeFileSync(join(dir, "NOTES.md"), neutral, "utf8");
+      writeFileSync(join(dir, "notes.md"), neutral, "utf8");
     });
     const { code, output } = runGateDetailed(scratch);
     check(

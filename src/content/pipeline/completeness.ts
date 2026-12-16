@@ -1,34 +1,3 @@
-/**
- * Stage 5b — 源完整性与结构覆盖（SOURCE_COMPLETENESS + STRUCTURAL_INTEGRITY）。
- *
- * ── 与源保真（SOURCE_FIDELITY）的分工 ──
- *
- * 这是本次修复引入的**独立概念**，不是对源保真的加强。
- *
- * | 概念 | 回答的问题 | 单向/双向 |
- * | --- | --- | --- |
- * | SOURCE_FIDELITY | 包内这段文字，其**用词**是否忠于主源？ | 单向：候选 → 源 |
- * | SOURCE_COMPLETENESS | 主源里有的内容，包内**是否都在**？ | 反向：源 → 候选 |
- *
- * 只有前者时，一类缺陷完全不被发现：**候选字段被截断、被漏掉、
- * 被重复、被接到错的组上**。实测已确认这类缺陷真实存在
- * （第三方题干来自另一份试卷；某题选项在源件里被截断）。
- *
- * 一个早期的实现错误也记录在此以免重犯：曾把"字段为空"判为
- * `UNVERIFIABLE` 就放行 —— 空字段**不是**"无法比对"，
- * 而是"这个必需内容完全缺失"，必须阻断。
- *
- * ── 主源区间对齐（source-span alignment）──
- *
- * 校验不再是"这段文字在源文件某处出现过"，而是：
- *
- *   候选字段 ↔ **显式的主源区间**（页 + 行范围）
- *
- * 抽取产物保留了顺序与几何，因此可以给每个字段分配它的源区间，
- * 再在该区间内比对。这样才能区分：
- * - "这段文字在源件别处出现"（原判据会误判为通过）
- * - "这段文字就应该在这里"（真正确认了位置与完整性）
- */
 
 import type { ExamPaperContent } from "@/content/paper/types";
 import type { ExtractedDocument, ExtractedLine, ReviewItem } from "./types";
@@ -171,14 +140,6 @@ function questionsOf(paper: ExamPaperContent, type: string) {
     .flatMap((section) => section.groups.flatMap((group) => group.questions));
 }
 
-/**
- * 校验一段题目编号在 `[from, to]` 区间内**既齐全又不重复**。
- *
- * 为什么单独抽出：早先每处检查都只写 `for (n = from..to) if (!numbers.includes(n))`
- * —— 那只检查"有没有缺"，**不检查"有没有多"**。
- * 于是"缺 6 但多了一个 5"（重复）会被判通过。
- * 这个缺口由对抗测试发现，且存在于全部四处编号检查中，因此统一修正。
- */
 function checkNumberRange(
   numbers: number[],
   from: number,

@@ -1,25 +1,4 @@
 ﻿#!/usr/bin/env node
-/**
- * `pnpm course:review <course-id> [--promote]` —— 课程候选的复核门禁与晋升。
- *
- * ── 这条命令是"机器抽取"与"运行时课程包"之间唯一的通道 ──
- *
- * 它的默认行为是**只读预演**：现场重算摘要、求值门禁、打印结论。
- * 只有显式 `--promote` 且门禁 `PROMOTABLE` 时才会复制到 `courses/<id>/`。
- *
- * ── 它**不**做这些事（每一条都由测试守护）──
- *
- * - 不打开数据库（**不 import 任何数据库模块**）
- * - 不创建 canonical 链接（**不调用** `verifyCanonicalLink`）
- * - 不写课程曝光、不写 Expert 台账、不改 planner / `mock_reserve`
- * - 不生成 `review.json`（工具从不生成它 —— 否则"人工复核"就只是一句话）
- * - 不自动刷新人的决定（复核陈旧就必须重新复核，绝不自动沿用）
- *
- * 用法：
- *   pnpm course:review <course-id>              预演门禁
- *   pnpm course:review <course-id> --json       JSON 输出
- *   pnpm course:review <course-id> --promote    门禁通过后晋升
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -40,11 +19,6 @@ import {
 import type { PromotionGate, SourceLocator } from "@/content/course-pipeline/types";
 import { assertSafeCourseId, isPathSafetyError, sanitizeForDisplay } from "@/content/course-pipeline/containment";
 
-/**
- * 人可读地描述源定位符。
- *
- * **绝不打印绝对路径** —— 候选里本来就只存相对定位符或"外部源"这个事实。
- */
 function describeLocator(locator: SourceLocator): string {
   return locator.kind === "standard"
     ? `标准源树内的相对路径 \`${sanitizeForDisplay(locator.locator)}\`（可自动重新清点以证明源新鲜度）`
@@ -126,7 +100,7 @@ async function main(): Promise<void> {
 
   const candidatesDir = args.out === null ? getCourseCandidatesDir() : resolve(args.out);
 
-  console.log("CET-6 Coach · 课程候选复核门禁（course:review）");
+  console.log("Summit Six · 课程候选复核门禁（course:review）");
   console.log(`候选：${args.courseId}`);
   console.log(`模式：${args.promote ? "晋升（--promote）" : "预演（不写任何文件）"}`);
   console.log("");
@@ -215,16 +189,6 @@ async function main(): Promise<void> {
     console.log("  **没有 review.json。**");
     console.log("  工具**从不**生成它 —— 复核只能由人签出。没有它就不可晋升。");
   } else {
-    /*
-     * ── F-D：JSON 解析必须被守卫 ──
-     *
-     * 早先这里是裸 `JSON.parse(readFileSync(...))`。一份被截断/语法错误的
-     * review.json 会让整条命令**崩进外层错误处理器**（打堆栈、exitCode=1），
-     * 而不是报告一个正常的"复核记录无效"状态。
-     *
-     * 那在语义上是错的：坏文件是一个**可预期的失败状态**，不是程序缺陷。
-     * 正确行为：报告无效 ⇒ 门禁不 PROMOTABLE ⇒ 零交接 ⇒ 零晋升 ⇒ 不碰数据库。
-     */
     let parsedReview: ReturnType<typeof validateCourseReviewFile>;
     try {
       parsedReview = validateCourseReviewFile(JSON.parse(readFileSync(reviewPath, "utf8")));
@@ -446,19 +410,6 @@ async function main(): Promise<void> {
   printHandoff(stored, review, gate);
 }
 
-/**
- * 已复核链接**交接计划**：只打印命令，**绝不执行**。
- *
- * 这是本流水线与"运行时真相"之间刻意留下的那一道人工动作。
- * `accepted_suggestion` 是"人认为这条候选映射对"，而 `verified` 链接是一条
- * 绑定到具体内容版本的运行时真相 —— 两者之间必须隔着一次**显式授权**。
- *
- * ── `gate` 是必需参数（F12）──
- *
- * 交接计划只有在门禁 `PROMOTABLE` 时才允许产出。这不是"调用方记得判断"，
- * 而是 `buildLinkPlan` 自身要求传入 gate 并在内部失败关闭 ——
- * 因此本函数即使写错顺序，也不可能打印出建链命令。
- */
 function printHandoff(
   stored: ReturnType<typeof readStoredCandidate>,
   review: ReturnType<typeof validateCourseReviewFile>["file"],
@@ -491,7 +442,6 @@ function printHandoff(
   console.log("");
   for (const entry of plan.entries) {
     console.log(`  # ${entry.segmentId} [${entry.segmentKind}] ${entry.segmentTitle}`);
-    // 人写的证据**只在这里**展示，绝不进入命令（见下）
     console.log(`  #   复核依据（自由文本，仅供人阅读）：${entry.reviewEvidence}`);
     console.log(`  #   --ref 标识符：${entry.ref}`);
     console.log(`  ${entry.command}`);

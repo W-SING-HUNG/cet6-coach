@@ -33,6 +33,9 @@ pnpm content:import --json         # 机器可读报告
 
 空内容库是**合法状态**：两个命令都会成功退出并如实输出 `0 份`。
 
+预演以只读方式查询现有索引，不创建主数据库、不升级库结构，也不写入试卷索引。
+读取启用了 WAL 的现有数据库时，SQLite 可能在主库旁生成用于协调读写的 `-wal` 和 `-shm` 文件。
+
 ## paper.json
 
 ```jsonc
@@ -66,8 +69,7 @@ pnpm content:import --json         # 机器可读报告
 - `partial: true` 的包不可能标 `verified`（不完整的东西无法已核验）。
 - 内容实质变化 **必须**递增 `contentVersion`。否则导入会被拒绝，
   理由是「历史作答会被静默指向不同的题目」。版本只能前进，不能倒退。
-- 生产 UI 中不存在的来源类型（`mock` / `generated` / `simulated`）不在此格式中，
-  也永远不会加入。AI 生成的内容不得混入真题库。
+- 真题库只接收有可核查来源的历年试卷。
 
 ## assets
 
@@ -112,7 +114,7 @@ node -e "const c=require('crypto'),f=require('fs');const b=f.readFileSync(proces
         "order": 0,
         "instructions": "Directions: …",
         "audioAssetId": null,              // 听力组必填，非听力组必须为 null
-        "transcript": null,                // 听力原文；没有就为 null，不由 AI 补全
+        "transcript": null,                // 听力原文；缺失时填 null
         "passage": null,                   // 阅读文章
         "paragraphs": null,                // 长篇阅读的带标号段落
         "wordBank": null,                  // 选词填空的词库
@@ -190,7 +192,7 @@ node -e "const c=require('crypto'),f=require('fs');const b=f.readFileSync(proces
 
 题号是**试卷上的官方编号**，不是数组下标。
 
-- 严格递增（禁止乱序与重复）—— 硬约束。
+- 严格递增，避免乱序与重复。
 - 完整卷（`partial: false`）还必须从 1 连续到总题数。
 - 部分卷（`partial: true`）**保留缺口**：若缺听力讲座（第 17–26 题），
   选词填空仍从第 27 题开始 —— 那正是试卷原样，强行重排会让题号与手上的原卷对不上。
@@ -228,7 +230,7 @@ pnpm papers:review <paper-id> --promote     # 门禁通过后晋升到 cet6/pape
 ```
 
 **链路**：原始源 → 候选包 → 人工复核 → 晋升 → **同一个校验器** → 导入。
-AI 抽取的结果**先变成候选包**，而不是直接写数据库。
+抽取结果先保存为候选包，核验后再导入。
 
 ### 候选包的位置与状态
 
@@ -309,7 +311,7 @@ private-content/
   而非 `DIFF`（对它做比对必然失败，会淹没真正的偏差）。
   紧凑形式删空白、**保留撇号**、按句子比对 —— 三个决定都由实测倒逼。
 - **答案验证**：证据强度分 `single_source` / `cross_source_agree` /
-  `cross_source_conflict`。单一来源**不**阻断（是合法的诚实状态）；
+  `cross_source_conflict`。单一来源允许导入，保留来源标记。
   跨来源**分歧必须阻断**，且不得自动调和。一致提升的是可信度而非权威性 ——
   **不存在"官方"这一档位**。
 

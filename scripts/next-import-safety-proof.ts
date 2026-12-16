@@ -1,40 +1,4 @@
 #!/usr/bin/env node
-/**
- * `scripts/next.mjs` 的**导入无副作用**回归（Final P2 第 2 项）。
- *
- * ── 它守的那个真实缺陷 ──
- *
- * 独立审查复现：在一个 `process.argv` **非空**的 CLI 里
- * `import { telemetryOffEnv } from "./scripts/next.mjs"`，会意外触发
- * `main(argv)`，用 **import 者自己的参数**去 spawn Next.js。
- *
- * 根因是入口判断只加在**空 argv** 分支上：
- *
- * ```js
- * if (argv.length === 0) { if (isMainModule()) { …exit… } }   // ← 有判断
- * else { main(argv); }                                        // ← 没有判断！
- * ```
- *
- * 于是"argv 非空 + 被 import"这条路径直接跑了 `main`。
- * 实测后果：起了一个**不受控的 Next 进程**
- * （`Invalid project directory provided, no such directory: …some-positional-arg`）。
- *
- * ── 为什么必须是**子进程**测试 ──
- *
- * 副作用发生在**模块求值**阶段，而且取决于 `process.argv` ——
- * 这两件事在同一个进程内的单元测试里都无法如实复现
- * （vitest 自己的 argv 就非空，且模块只求值一次）。
- * 因此必须真的起一个子进程，各自带自己的 argv。
- *
- * ── 隐私与安全边界 ──
- *
- * - 只用**合成且无害**的参数（`some-positional-arg`、`--synthetic-flag`）；
- * - 刻意不用 `dev` / `start` 这类会起监听器的子命令 ——
- *   那会开一个不受控的端口；
- * - 不访问 `private-content/`、真实数据库或任何真实派生物；
- * - 不起真实的 Next 服务（"直接调用"那一组只用 `telemetry status`，
- *   它是只读的）。
- */
 
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";

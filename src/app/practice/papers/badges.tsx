@@ -146,28 +146,6 @@ export function StrictMockEligibility({ freshness }: { freshness: PaperFreshness
   );
 }
 
-/**
- * 模考**新鲜度**徽标。
- *
- * ── 只在"模考保留"上出现（这个限定是产品语义，不是样式选择）──
- *
- * "严格未见模考"这个承诺**只在保留卷上被作出**：训练池的卷子本来就是拿来练的，
- * 练过一次当然就不再"没见过"，那不是问题而是预期。若在训练池卷上也打这个徽标，
- * 它会立刻退化成噪声，而噪声会让真正需要注意的那一条也被忽略。
- *
- * ── 它在说什么 ──
- *
- * 它陈述的是**内容事实**，不是学习表现：
- * "系统是否还能诚实地说这份卷子你完全没见过。"
- * 因此措辞里没有掌握度、分数、弱项，也没有"污染/失效"这类把事实说成缺陷的词。
- *
- * `pristine` 刻意**不给徽标** —— 那是保留卷的**默认预期状态**，
- * 给它一个绿标只会让"已接触/无法确认"这两条真正的信息淹没在满屏徽标里。
- * 合格的卷子由池徽标本身（"模考保留"）如实表达，不需要第二句话说同一件事。
- *
- * 注意：**不给徽标**不等于**不给说明**。pristine 的证据范围限定由
- * `StrictMockEligibility` 渲染（见其说明），两者分工不同。
- */
 export function FreshnessBadge({ freshness }: { freshness: PaperFreshness }) {
   if (freshness.state === "pristine") return null;
   return <FreshnessNotice freshness={freshness} as="badge" />;

@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:intake-repro` —— Course Intake & Matching Pipeline 的**端到端显式复现**。
- *
- * 目的不是替代测试，而是把任务要求的完整链路在有**真实磁盘**的环境里
- * 逐条跑一遍并打印结论 —— 这样"这条链路真的能跑通"有可核对的输出，
- * 而不是只有一句断言。
- *
- * 覆盖（每一步都打印实际观察到的值）：
- *   1. 源目录 → 清点 + 校验和（含不安全路径被拒绝）
- *   2. → PDF 逐页抽取（含"无文本层"如实上报、DOCX 推迟）
- *   3. → 逻辑材料提案（含 PDF+DOCX 等价提案被标记为需复核）
- *   4. → 保守分段（含"找不到结构线索 ⇒ 文档级 + 复核"）
- *   5. → canonical 匹配（建议、歧义、未匹配）
- *   6. → 候选包 + 复核事项 + 候选校验和
- *   7. → 复核门禁：无 review ⇒ 不可晋升
- *   8. → 陈旧复核：candidateChecksum 不匹配 ⇒ 晋升被拒
- *   9. → 陈旧匹配：canonical 库变化 ⇒ 匹配证据陈旧
- *  10. → 晋升 + 生产校验器读取 + course:import 预演（**不写数据库**）
- *  11. → 证明：候选目录**从未**被生产导入器发现
- *  12. → 证明：晋升**没有**创建任何 verified canonical 链接
- *
- * 全程使用**合成夹具**与临时目录；**绝不触碰 使用者的真实库或真实 private-content**。
- *
- * 用法：node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/course-intake-repro.ts
- */
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
@@ -63,12 +38,6 @@ async function main(): Promise<void> {
   const { buildFixturePackage, writeFixturePackage } = await import("./paper-fixture");
 
   const root = mkdtempSync(join(tmpdir(), "cet6-intake-repro-"));
-  /*
-   * 结构性安全断言：本脚本**只能**在临时目录里工作。
-   *
-   * 它不会打开数据库（下面的断言会证明这一点），但仍显式证明它不指向
-   * 使用者的真实内容根 —— 把"绝不碰真实数据"变成代码事实，而不是注释里的承诺。
-   */
   if (!root.startsWith(tmpdir()) || root.includes("private-content")) {
     throw new Error(`复现脚本只允许在临时目录工作，拒绝路径：${root}`);
   }
@@ -80,7 +49,7 @@ async function main(): Promise<void> {
   const coursesDir = join(contentRoot, "courses");
 
   console.log("Course Intake & Matching Pipeline · 端到端显式复现");
-  console.log("（全程合成夹具 + 临时目录；不触碰使用者真实库与真实 private-content）");
+  console.log("使用临时目录中的合成测试材料。");
 
   try {
     // =====================================================================
@@ -100,7 +69,7 @@ async function main(): Promise<void> {
       const { symlinkSync } = await import("node:fs");
       symlinkSync(outsideFile, join(sourceRoot, "阅读", "escape.pdf"));
     } catch {
-      console.log("  （本环境不允许创建符号链接，跳过该项）");
+      console.log("  （当前文件系统不支持符号链接，跳过该项）");
     }
 
     const intake = await runCourseIntake({
@@ -582,7 +551,7 @@ async function main(): Promise<void> {
     }
 
     // =====================================================================
-    section("13. Review Fix F8 —— 匹配裁决**不能**化解段复核");
+    section("13. 匹配裁决**不能**化解段复核");
     // =====================================================================
     {
       /*
@@ -626,7 +595,7 @@ async function main(): Promise<void> {
     }
 
     // =====================================================================
-    section("14. Review Fix F9 —— rejected / excluded 阻断晋升（不得溜进 courses/）");
+    section("14. rejected / excluded 阻断晋升（不得溜进 courses/）");
     // =====================================================================
     {
       const storedF9 = readStoredCandidate(COURSE_ID, candidatesDir);
@@ -681,7 +650,7 @@ async function main(): Promise<void> {
     }
 
     // =====================================================================
-    section("15. Review Fix F10 —— 抽取后源漂移被检测（**不重跑抽取**）");
+    section("15. 抽取后源漂移被检测（**不重跑抽取**）");
     // =====================================================================
     {
       /*
@@ -769,7 +738,7 @@ async function main(): Promise<void> {
     }
 
     // =====================================================================
-    section("16. Review Fix F11 —— 交接命令 shell 安全");
+    section("16. 交接命令 shell 安全");
     // =====================================================================
     {
       const storedF11 = readStoredCandidate(COURSE_ID, candidatesDir);
@@ -826,7 +795,7 @@ async function main(): Promise<void> {
     }
 
     // =====================================================================
-    section("17. Review Fix F12 —— 交接计划**绑定门禁**（非 PROMOTABLE 时零命令）");
+    section("17. 交接计划**绑定门禁**（非 PROMOTABLE 时零命令）");
     // =====================================================================
     {
       const storedF12 = readStoredCandidate(COURSE_ID, candidatesDir);

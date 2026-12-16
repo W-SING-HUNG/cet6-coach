@@ -1,43 +1,3 @@
-/**
- * 逻辑材料分组（file ≠ logical material）。
- *
- * ── 这条规则来自 Foundation，必须原样保住 ──
- *
- * 同一份讲义常同时存在 PDF 与 DOCX 两个文件。若把"文件"当"材料"，
- * 同一份讲义就会变成两条课程材料 —— 学习者会在界面上看见两次、被统计两次。
- * 因此 Foundation 在**模型层**就把这件事消除掉了：文件是**表示**，材料是**逻辑内容**。
- *
- * 本模块的职责是把"文件清单"变成"候选材料清单"，并把**分组的依据与歧义**完整暴露出来。
- *
- * ── 这是整条流水线里最容易静默出错的一步 ──
- *
- * 因此它遵守两条硬规则：
- *
- * 1. **一个文件不得变成两份逻辑材料，一份材料也不得吞掉无关文件。**
- *    后者由函数末尾的**不变量核对**强制：每个资产键恰好出现在一份提案里。
- *    违反即上报 `invariantViolations`（那是流水线缺陷，不是数据问题）。
- * 2. **歧义必须可见，且必须 review-required。** 绝不"挑一个看起来最像的"。
- *
- * ── 分组判据（全部是可核对的字段）──
- *
- * - 归一化 stem 相同（`handout.pdf` + `handout.docx`）
- * - 文件夹上下文相同（**不同目录的同类文件不合并**）
- * - 资产种类互补且是"文档的两种导出形态"（pdf + docx）
- *
- * ── 明确不使用的判据 ──
- *
- * - 文件名相似度（`第1套听力` 与 `第1套阅读` 很像，但是两份材料）
- * - 文件大小
- * - 修改时间
- * - 任何跨目录的模糊匹配
- *
- * ── 关于 DOCX ──
- *
- * DOCX **在 V1 不被解析**。因此"PDF 与 DOCX 是同一份内容"这件事
- * **不是**被验证过的 —— 它只是一个**提案**，且必须由人确认
- * （`contentComparable: false` → `reviewRequired: true`）。
- * 绝不可以因为"名字一样"就把它当成已验证的等价。
- */
 
 import { createHash } from "node:crypto";
 import { shingles, containment, hasEnoughSubstance } from "./projection";
@@ -189,7 +149,6 @@ export function proposeMaterialGroupings(input: GroupMaterialsInput): MaterialGr
     const multiRepresentation = sorted.length > 1;
 
     if (multiRepresentation && hasDeferredSide && !contentComparable) {
-      // 这是本阶段**最重要的**一条诚实性要求：
       // PDF 与 DOCX 同名，但 DOCX 没被解析，因此"它们是同一份内容"
       // **没有被验证过**，只是机器提案。必须人工确认。
       reviewNotes.push(
@@ -201,7 +160,6 @@ export function proposeMaterialGroupings(input: GroupMaterialsInput): MaterialGr
     } else if (multiRepresentation && !contentComparable) {
       // 两个同类文件（例如两个 PDF）被并成一份材料，但**内容无法比对** ——
       // 通常是一侧文本层缺失或文本量太少。机器既不支持"内容相同"，
-      // 也不支持"内容不同"，因此**绝不得默认合并**。
       reviewNotes.push(
         `这份提案把 ${sorted.length} 个文件当作同一份逻辑材料的多种表示，` +
           `但**无法比对它们的内容**（一侧没有可用的文本层，或文本量太少）。` +

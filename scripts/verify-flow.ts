@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   const { SCHEMA_VERSION } = await import("@/db/schema");
   const { CET6_EXAM_DATE } = await import("@/domain/exam-facts");
 
-  console.log("CET-6 Coach · 关键路径验证");
+  console.log("Summit Six · 关键路径验证");
   console.log(`数据库文件：${DB_PATH}`);
   console.log(`schema 版本：${SCHEMA_VERSION}`);
 
@@ -226,14 +226,6 @@ async function main(): Promise<void> {
     plan.tasks.every((t) => t.contentRef !== null),
   );
 
-  /*
-   * 阅读收敛（本次改动的核心规则）。
-   *
-   * 此刻试题库是**空的**（真题导入在下面的第 10 节才发生），因此：
-   * - 计划里不应有阅读任务 —— 否则就是一个点不开、或点进去没有真实材料的入口；
-   * - 更不能有任何引用 `practice-library.ts` 合成篇章的任务。
-   * 这才是"没有合适的真实材料时给出不可用状态，而不是回退合成题目"。
-   */
   check(
     "空真题库时不排阅读任务（不排一个点不开的入口）",
     !plan.tasks.some((t) => t.kind === "reading_comprehension"),
@@ -394,7 +386,6 @@ async function main(): Promise<void> {
   const { buildFixturePackage, writeFixturePackage } = await import("./paper-fixture");
   const { mkdirSync } = await import("node:fs");
 
-  // 用独立的测试内容根，绝不触碰用户真实的 private-content
   const contentRoot = join(process.cwd(), "data", "verify-content");
   process.env.CET6_CONTENT_ROOT = contentRoot;
   rmSync(contentRoot, { recursive: true, force: true });
@@ -449,7 +440,6 @@ async function main(): Promise<void> {
   check("设为模考保留后进度状态随之变化", getPaperDetail(repos, "verify-paper-2024-12-set1")?.progress === "reserved_mock");
   check("列表计数反映策略", getPaperLibrary(repos).counts.mockReserve === 1);
 
-  // 内容包缺失时不假装可用
   rmSync(join(contentRoot, "cet6", "papers", "2023-06-set1"), { recursive: true, force: true });
   const missing = getPaperDetail(repos, "verify-paper-2023-06-set1");
   check("包被删除后状态为 missing", missing?.packageStatus === "missing");

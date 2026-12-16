@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/app/practice/exercise.module.css";
+
 import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useModalFocus } from "@/components/ui/use-modal-focus";
@@ -72,7 +74,7 @@ export function SubmitDialog({
       onClick={onBackdropClick}
       className="fixed inset-0 z-50 flex items-end justify-center bg-content/35 p-0 sm:items-center sm:p-4"
     >
-      <div className="w-full max-w-lg rounded-t-lg border border-edge bg-surface-raised pb-[env(safe-area-inset-bottom)] sm:rounded-lg sm:pb-0">
+      <div className={cn(styles.enter, "flex max-h-[95dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-lg border border-edge bg-surface-raised pb-[env(safe-area-inset-bottom)] shadow-xl sm:rounded-lg sm:pb-0")}>
         <div
           className={cn(
             "flex items-center gap-2 border-b border-edge px-5 py-3.5",
@@ -84,12 +86,12 @@ export function SubmitDialog({
           ) : (
             <CheckCircle2 className="size-4 shrink-0 text-succ" />
           )}
-          <h2 id="submit-dialog-title" className="text-[15px] font-semibold text-content">
+          <h2 id="submit-dialog-title" className="text-base font-semibold text-content">
             确认交卷？
           </h2>
         </div>
 
-        <div className="px-5 py-4">
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
           {/* 统计：三个数并列，未答用警示色 */}
           <dl className="grid grid-cols-3 gap-2 text-center">
             <Stat label="已作答" value={answered} />
@@ -113,7 +115,7 @@ export function SubmitDialog({
                       type="button"
                       disabled={pending}
                       onClick={() => onJump(position)}
-                      className="tabular inline-flex h-8 min-w-9 items-center justify-center rounded-sm border border-warn/40 bg-surface-raised px-2 text-[13px] font-medium text-warn transition-colors hover:bg-warn-soft disabled:opacity-50"
+                      className="tabular inline-flex h-11 min-w-11 items-center justify-center rounded-sm border border-warn/40 bg-surface-raised px-2 text-[13px] font-medium text-warn transition-colors hover:bg-warn-soft disabled:opacity-50"
                     >
                       {number ?? position + 1}
                     </button>
@@ -133,7 +135,7 @@ export function SubmitDialog({
             （写下一条 `answer.skipped` 观测）。
             说成"没有产生证据"是自相矛盾的 —— 见措辞门禁。
           */}
-          <p className="mt-4 border-t border-edge pt-3 text-[12.5px] leading-relaxed text-content-soft">
+          <p className="mt-4 border-t border-edge pt-3 text-[13px] leading-relaxed text-content-soft">
             未作答不计为错误，也不产生正确/错误的能力证据；系统只记录这题未作答。
             交卷后这次训练即告完成，并留下一条独立记录。之后可以重做，但不会覆盖这次结果。
             <span className="mt-1.5 block text-content-faint">
@@ -142,7 +144,7 @@ export function SubmitDialog({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-edge px-5 py-4">
+        <div className="flex shrink-0 flex-wrap gap-2 border-t border-edge px-5 py-4">
           <Button
             data-autofocus
             onClick={onConfirm}
@@ -185,7 +187,7 @@ function Stat({
       >
         {value}
       </dd>
-      <dt className="mt-0.5 text-[11px] text-content-faint">{label}</dt>
+      <dt className="mt-0.5 text-xs text-content-faint">{label}</dt>
     </div>
   );
 }

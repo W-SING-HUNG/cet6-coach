@@ -20,47 +20,6 @@ import type { Repositories } from "@/repositories/ports";
 import type { StudyTask } from "@/domain/models";
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
 
-/**
- * 逾期补做任务的**重复别名**不得被当成多份独立工作量。
- *
- * ── 缺陷（复评阻断项）──
- *
- * `ensurePlan` 计算"投影放大预留"时按**任务**逐条累加：
- *
- *     Σ max(0, effective − estimated)
- *
- * 但多条逾期别名可以指向**同一个** canonical 真题大题（它们都是"练阅读"的旧行，
- * 投影规则把未完成的历史合成行送到当前第一个可用目标）。而 `getTodayView`
- * 只把那个目标计入**一次**（其余判为重复，有效分钟数为 `null`）。
- *
- * 于是同一份材料被算成 N 份，当天预算被反复扣除：
- *
- * | 60 分钟日 | 修复前 planned | 修复后 |
- * | --- | --- | --- |
- * | 1 条别名 | 58 | 58 |
- * | 2 条别名 | 52 | 58 |
- * | 6 条别名 | **13** | 58 |
- * | 10 条别名 | **7** | 58 |
- *
- * 30 分钟日 10 条别名时**降到 0** —— 系统声称"时间不够或没内容"，
- * 而可用时间与可执行内容都一直在。这是**产品缺陷**，不是保守估计。
- *
- * ── 第二条同族缺陷（本次审计追出）──
- *
- * 只修预留还不够：`planDay` 仍会把每条别名按自己的历史时长装箱。
- * 10 条 3 分钟的别名吃掉 30 分钟装箱额度，而聚合只认其中一份（7 分钟）——
- * 差额被白白吃掉，当天真正的第二/第三个阅读目标因此排不进来。
- * 两条都修，`planned` 才对别名条数**完全不敏感**。
- *
- * ── 反饥饿性质（本文件的核心里程碑）──
- *
- * 给一个已经出现过的 canonical 目标**追加更多别名**，不得让当天的
- * 可用调度预算逐步缩水。用**变形关系**（metamorphic）来测：
- * 同一份合法工作量，别名从 1 条加到 N 条，`plannedMinutes` 必须不变。
- *
- * 只断言 `plannedMinutes <= availableMinutes` 是**不够**的 ——
- * 那对"计划被压成 0"同样成立。
- */
 
 let contentRoot: string;
 let db: DbHandle;
@@ -85,6 +44,7 @@ function seed(): string {
     weekendMinutes: 120,
   });
   const profileId = repos.learner.getProfile()!.id;
+  repos.learner.updatePreferences(profileId, { weekdayMinutes: 60, weekendMinutes: 120, weeklyRestDay: null });
 
   const session = startDiagnostic(repos, profileId);
   submitDiagnostic(repos, {
@@ -249,15 +209,6 @@ describe("重复别名预留 · 别名条数不得改变计划占用（反饥饿
   }
 
   it("**变形关系**：别名从 1 条加到 10 条，计划占用不变（同一份合法工作量）", () => {
-    /*
-     * 这是本文件最重要的一条。
-     *
-     * 只断言 `planned <= available` 是不够的：把计划压成 0 也满足它。
-     * 这里断言的是**变形不变性** —— 保留同一份合法工作量，
-     * 只增加"指向同一目标的重复历史条目"，计划占用必须逐字不变。
-     *
-     * 修复前：1 条 = 58，10 条 = 7（逐步缩水 51 分钟）。
-     */
     const measured: number[] = [];
     for (const count of [1, 2, 6, 10]) {
       const profileId = seed();
@@ -626,12 +577,6 @@ describe("重复别名预留 · 各预算档位与工作日/周末", () => {
       expect(view.plannedMinutes).toBeLessThanOrEqual(view.availableMinutes);
       expect(view.plannedMinutes).toBe(sumCounted(view));
 
-      /*
-       * 反饥饿：当天有可执行内容时，预算足够就不该是空计划。
-       *
-       * 修复前 30 分钟日 10 条别名把 planned 压到 **0**。
-       * 单条别名时同一预算排得进 7 分钟，因此 10 条也不得凭空变成 0。
-       */
       const single = (() => {
         const p = seed();
         importPaper();
@@ -680,14 +625,6 @@ describe("重复别名预留 · 各预算档位与工作日/周末", () => {
 
 describe("重复别名预留 · 已完成时间超过下调后的预算", () => {
   it("可用时间被下调到低于已完成时间：如实保留已完成，不排新内容", () => {
-    /*
-     * 评审指出的非阻断精确性问题之一：
-     * `planned_for_minutes <= available_minutes` **不是**普遍成立的。
-     *
-     * 用户可以把今天的可用时间改到比**已经完成的**时间还少。
-     * 那时诚实的记录就是"已经完成 40 分钟、可用 0 分钟"——
-     * 不得为了凑不等式而压缩或抹掉已完成的事实。
-     */
     const profileId = seed();
     importPaper();
 
@@ -718,10 +655,6 @@ describe("重复别名预留 · 已完成时间超过下调后的预算", () => 
     );
     expect(newWork.length, "预算为 0 时不得排新内容").toBe(0);
 
-    /*
-     * 库里那一列会大于可用时间（40 > 0）—— 这是**诚实**的结果，
-     * 不是需要修的偏差。见 `ensurePlan` 的注释。
-     */
     const stored = repos.plan.getPlan(profileId, MONDAY)!;
     expect(stored.availableMinutes).toBe(0);
     expect(stored.plannedForMinutes, "已完成时间不得被压缩到可用时间以内").toBe(40);

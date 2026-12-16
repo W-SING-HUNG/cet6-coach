@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * 合成端到端证明（**真实 CLI 边界**）。
- *
- * 临时内容根 + 合成夹具；绝不触碰 使用者的真实库或真实 private-content。
- *
- * 链路：
- *   源 → course:extract → course:review（预演）
- *     → 写 review.json（普通 Node，模拟人工签署）
- *     → course:review（应 PROMOTABLE）
- *     → **负例：改动源字节但不重跑 extract** → course:review（应拒绝）
- *     → course:review --promote（应拒绝）
- *     → 恢复源 → 重新抽取 → 重新复核 → --promote（应成功）
- *     → course:validate → course:import（dry-run）
- *
- * 用法：node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/course-intake-e2e.ts
- */
 
 import { execFileSync } from "node:child_process";
 import {
@@ -298,26 +282,8 @@ async function main() {
     const anyDb = listFiles(contentRoot).filter((f) => f.endsWith(".db"));
     check("内容根下 .db 文件数为 0", anyDb.length === 0, anyDb.join("、"));
 
-    /*
-     * ── 关于"使用者 真实库未被触碰"：判据已改为**结构性**，不再 stat 真实文件 ──
-     *
-     * 这里原本是 `statSync(join(repo, "data", "cet6.db")).mtimeMs` ——
-     * 那是对 使用者 真实数据库的一次元数据读取，属于任务书明确禁止的
-     * "stat / 检查真实 DB"。已移除。
-     *
-     * 替代判据落在**本次运行的隔离性**上（全部可证，且不碰真实文件）：
-     *
-     * 1. 本脚本用 `execFileSync` 起的每个子进程都显式覆盖 `CET6_DB_PATH`
-     *    与 `CET6_CONTENT_ROOT` 指向 `work/` 下的隔离位置 —— 因此子进程
-     *    **在原理上**无法打开 使用者的库（路径被覆盖了）；
-     * 2. 隔离库的快照前后逐项相同（上一节已断言）；
-     * 3. 源码级自证：本文件不得出现对真实库的 stat / 读取。
-     *
-     * 第 1 条比"事后看 mtime 有没有变"更强：mtime 只能发现"已经被改"，
-     * 而路径覆盖让"可能被改"这件事不成立。
-     */
     check(
-      "隔离运行覆盖了库路径（子进程无法打开使用者真实库）",
+      "子进程使用隔离学习库",
       !dbPath.includes(join("data", "cet6.db")) && dbPath.startsWith(work),
       dbPath,
     );
@@ -329,7 +295,7 @@ async function main() {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
     check(
-      "本脚本不再 stat / 读取使用者真实库",
+      "使用独立测试库",
       !/statSync\([^)]*cet6\.db/.test(selfCode),
     );
 

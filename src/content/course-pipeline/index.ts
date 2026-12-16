@@ -42,7 +42,6 @@ import type {
 } from "./types";
 
 export interface RunCourseIntakeInput {
-  /** 源目录的**绝对路径**（只在内存里使用，绝不持久化）。 */
   sourceRoot: string;
   courseId: string;
   provider: string;
@@ -60,48 +59,7 @@ export interface RunCourseIntakeInput {
    * 源在该树之外时仍可抽取，但**不记录任何位置**（要求复核者再给一次路径）。
    */
   standardSourcesRoot?: string;
-  /**
-   * **人工分段计划**（显式可选输入）。
-   *
-   * ── 语义（任务书的核心要求）──
-   *
-   * - **自动分段仍是默认。** 不传它时行为**完全不变**。
-   * - 传它时：先按当前源校验（绑定/越界/重叠/覆盖率），
-   *   通过后**确定性地**按计划构造段落，而**不**跑自动判据。
-   *
-   * ── 为什么必须在**生成候选之前** ──
-   *
-   * 计划是**结构输入**，`review.json` 是**验收记录**。
-   * 若让复核携带结构改动，就会出现死结：改结构 ⇒ 候选校验和变 ⇒
-   * 复核立刻陈旧 ⇒ 无法应用。因此结构输入只能在候选生成之前发生。
-   *
-   * ── 校验失败时的行为：**失败关闭** ──
-   *
-   * 绝不静默回退到自动分段。那会让"我明明写了计划"与"系统按自动结果跑"
-   * 两个事实悄悄分叉 —— 操作者以为自己的结构生效了，实际没有。
-   */
   segmentationPlan?: SegmentationPlanInput | undefined;
-  /**
-   * **文件选择范围**（A1 工作台的可选输入）。
-   *
-   * ── 为什么它必须在这里，而不能只在 A1 的检查那一步 ──
-   *
-   * A1 的只读检查与 A3 的候选生成是**两条入口**进入同一个 `scanSourceDirectory`。
-   * 早先只有检查那条传了 `selection`，于是界面显示"已排除 2 个文件"，
-   * 而**候选生成仍然读整棵源根** —— 排除只发生在预览里，从未发生在产物里。
-   *
-   * 那是本项目反复登记过的最坏形态：断言/界面与真实产物分叉，
-   * 而两边都"看起来正常"。因此 `selection` 必须进编排层。
-   *
-   * ── 语义（与 `ScanSourceOptions.selection` 完全一致）──
-   *
-   * - **不提供时行为逐字节不变**（既有 CLI 的整根语义，向后兼容）；
-   * - 提供时：被排除的文件与目录**既不读字节、也不进 `assets`** ⇒
-   *   因此不影响源摘要、分组、分段与匹配。它是**内容级**的排除，
-   *   而不是显示层过滤。
-   * - 它**不能扩大**读取范围：路径安全判据（`realpathSync` + `isWithin`）
-   *   在它之前独立生效，两者正交。
-   */
   selection?: SourceSelection | null;
   /** 只作展示、**不参与打分**的上下文线索。 */
   matchContext?: Partial<MatchContext>;
@@ -144,13 +102,6 @@ export interface CourseIntakeResult {
   /** canonical 库读取失败（必须可见）。 */
   canonicalFailures: { packagePath: string; reason: string }[];
   warnings: string[];
-  /**
-   * 人工分段计划的处置结果（**永远存在**）。
-   *
-   * 没传计划时它是 `{ applied: false, issues: [] }`；
-   * 传了但校验失败时它是 `{ applied: false, issues: [...] }` ——
-   * **失败关闭**，且**绝不**静默回退到自动分段。
-   */
   segmentationPlan: SegmentationPlanOutcome;
 }
 
@@ -178,7 +129,6 @@ export async function runCourseIntake(input: RunCourseIntakeInput): Promise<Cour
      */
     selection: input.selection ?? undefined,
   });
-  // 结构性断言：清点结果里绝不能出现绝对路径（它会被写进候选包）
   assertNoAbsolutePaths(inventory, input.sourceRoot);
 
   stages.push({
@@ -254,7 +204,6 @@ export async function runCourseIntake(input: RunCourseIntakeInput): Promise<Cour
 
   // ── Stage 4：分段（自动为默认；人工计划是显式可选输入）────────────────
   //
-  // ── 这一段的语义边界（本任务最核心的一条）──
   //
   //   自动抽取/分组
   //     → 没有计划：走既有 `extractSegmentsForMaterial`（行为**完全不变**）
@@ -312,24 +261,9 @@ export async function runCourseIntake(input: RunCourseIntakeInput): Promise<Cour
       documents: documents.filter((doc) =>
         primaryProposal.representations.some((representation) => representation.assetKey === doc.assetKey),
       ),
-      // 投影消费**规范解析结果** —— 绝不自己再读一遍计划
       resolved: planOutcome.resolved,
     });
 
-    /*
-     * ── 后置断言：**每一个被计入覆盖率的行都必须真的进了投影** ──
-     *
-     * 这是 F2/F3 那两条缺陷的直接守卫。它们之所以能一路走到 Browser Agent，
-     * 正是因为"覆盖率说完整、投影却少了内容"没有任何地方被比对过。
-     *
-     * 判据刻意用**计数**而不是"函数有没有被调用"：计数是从同一份
-     * `resolved.claimByLine` 与投影实际写出的行分别算出来的，
-     * 两者不一致就说明投影与统计脱钩 —— 那必须是一个**抛出的失败**，
-     * 而不是静默产出一份缺内容的候选。
-     *
-     * 判据的**唯一实现**在 `plan-apply.ts` 的 `planProjectionMismatch`
-     * （纯函数，因此可以直接被单元测试与变异测试驱动）。
-     */
     const mismatch = planProjectionMismatch(applied.projectedLineCounts, planOutcome.channelLineCounts);
     if (mismatch !== null) {
       throw new Error(`${mismatch}（计划校验和 ${planOutcome.planDigest!.slice(0, 16)}…）`);
@@ -406,7 +340,7 @@ export async function runCourseIntake(input: RunCourseIntakeInput): Promise<Cour
       detail:
         `提供的计划**未被采用**：${fatalIssuesForStage.length} 项致命问题。` +
         `分段回退到自动判据，且候选带**阻断级**事项 ⇒ 门禁不可能 PROMOTABLE、零晋升、零建链。` +
-        `**绝不静默忽略一份有问题的计划。**`,
+        `请检查分段计划后重试。`,
       warnings: fatalIssuesForStage.map((issue) => `${issue.code}@${issue.where}`),
     });
   }

@@ -6,36 +6,6 @@ import { join } from "node:path";
 import { writeSourceTree } from "../scripts/course-source-fixture";
 import { twoUnitTranslationFixture, multiUnitTranslationFixture } from "../scripts/course-source-scenarios";
 
-/**
- * **F5 的 CLI 集成测试**：显式 `--plan` 必须失败关闭。
- *
- * ── 为什么必须走真实 CLI（而不是只测解析函数）──
- *
- * 复评证明的缺陷发生在**参数处置层**，不在解析层：
- * `course:extract --plan <不存在的文件>` 退出 0 并按自动分段跑完。
- * `parseSegmentationPlan` 本身是对的 —— 是 CLI 把它**当成没提供**处理了。
- * 因此只有真的 spawn 那条命令才能守住这条语义。
- *
- * ── 语义矩阵（本文件逐条覆盖）──
- *
- * | 输入 | 期望 |
- * | --- | --- |
- * | 不给 `--plan`（默认位置也没有） | 退出 0，自动分段 |
- * | `--plan` 显式给出且**可用** | 退出 0，按计划产段 |
- * | `--plan` 显式给出但**文件不存在** | **非零退出**，不写候选 |
- * | `--plan` 显式给出但**不是 JSON** | **非零退出**，不写候选 |
- * | `--plan` 显式给出但**契约版本不认识** | **非零退出**，不写候选 |
- * | `--plan` 显式给出但**绑定错误课程** | **非零退出**，不写候选 |
- * | `--plan` 显式给出但**源已漂移（陈旧）** | **非零退出**，不写候选 |
- * | `--no-plan`（默认位置有可用计划） | 退出 0，走自动分段 |
- * | `--plan` 与 `--no-plan` 同时给出 | **非零退出**（自相矛盾） |
- * | 默认位置恰好有一份计划 | 退出 0，自动加载（既有行为不变） |
- *
- * ── 隐私 ──
- *
- * 全部合成夹具，隔离 `CET6_CONTENT_ROOT` ⇒ 绝不触碰 使用者 真实
- * `private-content/` 或 `data/cet6.db`。
- */
 
 interface CliResult {
   code: number;
@@ -178,7 +148,6 @@ describe("F5 —— 显式 --plan 必须失败关闭（真实 CLI 集成）", ()
       expect(result.code, "显式 --plan 不存在时必须非零退出").not.toBe(0);
       expect(result.code, "必须是「计划失败关闭」的专用退出码").toBe(3);
       expect(result.out, "必须给出机器可读错误码").toContain("PLAN_NOT_FOUND");
-      // **绝不**静默回退：不得产出候选
       expect(existsSync(env.candidateDir), "失败关闭时绝不写出候选").toBe(false);
       expect(result.out, "不得声称走了自动分段").not.toContain("默认位置没有计划");
     } finally {

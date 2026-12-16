@@ -153,25 +153,6 @@ function uniqueSyntheticPassage(index: number): string {
   return sentences.join(" ");
 }
 
-/**
- * 目录内容快照（**递归**：类型 + 相对路径 + 字节数 + 内容的**完整 SHA-256**）。
- *
- * ── 为什么是完整哈希，而不是内容前缀 ──
- *
- * 早先这里记录的是 `readFileSync(full).toString("base64").slice(0, 64)`
- * —— 每个文件**前 48 字节**的内容窗口。那留下一个真实的漏洞：
- * "只改动第 49 字节之后"的写入**不会被发现**，而快照却显示"逐字节不变"。
- *
- * 对零写入证明来说那是最坏的失效形态：断言恒真、报告全绿，
- * 而它声称覆盖的性质**从未被验证**。独立复评指出了这一点。
- *
- * 保留的全部判据：
- * - 存在性 / 相对路径身份（新增或改名 ⇒ 出现 `+`/`-` 条目）
- * - 文件与目录的类型区分（`F` / `D` 前缀）
- * - 字节数
- * - **内容**（完整 sha256）
- * - 目录不可读（`UNREADABLE`）
- */
 function snapshotDirectory(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
@@ -389,17 +370,6 @@ describe("A1 · 零写入证明（真实磁盘快照对照）", () => {
   });
 
   it("快照判据覆盖**全部字节**：窗口之外的内容改动也必须被发现（反空断言）", () => {
-    /*
-     * ── 这条用例守的是什么 ──
-     *
-     * 独立复评发现：旧快照只记录每个文件**前 48 字节**的 base64 前缀
-     * （`slice(0, 64)`，1 个 base64 字符 = 0.75 字节 ⇒ 48 字节）。
-     * 于是"只改第 49 字节之后"的写入**不会被发现** ——
-     * 而零写入证明却在全绿的情况下声称覆盖了它。
-     *
-     * 判据必须是**因果**的：先证明旧窗口确实看不见（否则"新判据能看见"
-     * 可能只是被别的原因抓到的），再证明当前判据能看见，最后证明恢复后一致。
-     */
     const root = makeRoot();
     const probeDir = join(root, "causal-probe");
     mkdirSync(probeDir, { recursive: true });
@@ -609,7 +579,6 @@ describe("A1 · 材料分组与分段", () => {
     const segments = result.materials.flatMap((material) => material.segments);
     expect(segments.length).toBeGreaterThan(0);
     for (const segment of segments) {
-      // 页码要么是一个真实数字，要么是 null（"未登记"），绝不是猜测
       if (segment.pageStart !== null) {
         expect(segment.pageStart).toBeGreaterThanOrEqual(1);
       }
@@ -721,11 +690,6 @@ describe("A1 · canonical 候选与逐项证据", () => {
   }
 
   it("写作模板与方法说明**按设计不参与匹配**（不是「没匹配上」）", async () => {
-    /*
-     * 这个用例要的是**写作模板**，因此夹具必须真的含它 ——
-     * 而 `fixtureWithPapers` 只为匹配目标生成阅读篇章（更贴近"每份卷子
-     * 内容唯一"的那种情形）。两者混用会让这条断言对着一个不存在的材料。
-     */
     const { sourceRoot, papersDir } = await fixtureWithPapers(1);
     writeSourceTree(join(sourceRoot, "写作"), new Map([
       [
@@ -796,14 +760,6 @@ describe("A1 · canonical 候选与逐项证据", () => {
   });
 
   it("**10+ 个不同目标**全部出现在结果里，一个都不丢、不合并", async () => {
-    /*
-     * 任务书要求："Support 10+ distinct targets across the inspection results
-     * without dropping, accidentally merging or hiding any returned target."
-     *
-     * 判据必须是**取值级**的：把每个返回的 `targetKey` 收进集合，
-     * 断言集合大小 ≥ 10，且集合大小等于"建议总条数中不同目标的个数"。
-     * 只看"有没有超过 10 条"会被"同一个目标重复 10 次"骗过去。
-     */
     const { sourceRoot, papersDir } = await fixtureWithPapers(12);
     const result = await runInspection({ sourceRoot, courseId: "fixture", selection: null, papersDir });
 
@@ -811,12 +767,6 @@ describe("A1 · canonical 候选与逐项证据", () => {
     expect(keys.size, `不同目标数必须 ≥ 10，实际 ${keys.size}`).toBeGreaterThanOrEqual(10);
     expect(result.distinctTargetCount).toBe(keys.size);
 
-    /*
-     * ── 跨段聚合索引必须**完整**且与逐段建议一一对应 ──
-     *
-     * 每段最多 5 条建议，因此单段列表永远看不到"长"。真正的长列表是
-     * 跨段聚合之后的索引 —— 界面据它做诚实分页。
-     */
     expect(result.targetIndex.length, "聚合索引必须包含全部不同目标").toBe(keys.size);
     /*
      * 排序判据必须用**同一个比较器**（`localeCompare`）。
@@ -873,7 +823,6 @@ describe("A1 · canonical 候选与逐项证据", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 6) 源变化 ⇒ 陈旧（绝不用不匹配的快照冒充权威）
 // ---------------------------------------------------------------------------
 
 describe("A1 · 源变化 ⇒ 结果陈旧", () => {
@@ -1193,7 +1142,6 @@ describe("A1 · 端点授权边界（真实 HTTP）", () => {
       const payload = JSON.parse(result.body) as { ok: boolean; result: InspectionResult };
       expect(payload.ok).toBe(true);
       expect(payload.result.counts.selected).toBeGreaterThan(0);
-      // **绝对路径绝不外泄**
       expect(result.body).not.toContain(sourceRoot);
       expect(result.body).not.toContain(root);
       expect(/[A-Za-z]:\\\\/.test(result.body), "响应体不得含盘符路径").toBe(false);
@@ -1384,7 +1332,6 @@ describe("A1 · 生成的客户端脚本（真实字节，不是源码模式）"
     expect(template.includes("`"), "模板体里不得出现反引号（会提前终结模板）").toBe(false);
     expect(template.includes("${"), "模板体里不得出现插值（会破坏唯一转义边界）").toBe(false);
 
-    // 而常量本身必须真的含有那段脚本
     expect(INTAKE_CLIENT_SCRIPT.length).toBeGreaterThan(5000);
     expect(INTAKE_CLIENT_SCRIPT).toContain("/api/intake/inspect");
   });
@@ -1408,12 +1355,6 @@ describe("A1 · 生成的客户端脚本（真实字节，不是源码模式）"
 // ---------------------------------------------------------------------------
 
 describe("A1 · 本机目录选取器", () => {
-  /**
-   * 剥掉注释后的源码。
-   *
-   * 门禁必须剥注释：这些文件里会写明"绝不 shell: true"、"绝不在课程目录里
-   * 建东西"，那是**正确的说明**而不是违规（同 paper-pool-policy 的先例）。
-   */
   const strip = (source: string): string =>
     source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const code = (path: string): string => strip(readFileSync(join(process.cwd(), path), "utf8"));
@@ -1472,14 +1413,11 @@ describe("A1 · 本机目录选取器", () => {
     expect(encoded).toMatch(/^[A-Za-z0-9+/=]+$/);
     expect(Buffer.from(encoded, "base64").toString("utf16le")).toBe("Write-Output 'x'");
 
-    // 只检查**代码**（注释里会解释"绝不 shell: true"，那是正确的说明而不是违规）
     const source = code("src/content/course-pipeline/folder-picker.ts");
     // 起始目录只经**环境变量**传给子进程（不经过任何 shell 解析）
     expect(source).toContain("CET6_PICKER_START_DIR");
-    // 绝不使用 shell
     expect(source).toContain("shell: false");
     expect(source).not.toMatch(/shell:\s*true/);
-    // 绝不出现把路径拼进命令行/脚本的形态
     expect(source).not.toMatch(/EncodedCommand[^\]]*\+/);
   });
 
@@ -1524,7 +1462,6 @@ describe("A1 · 本机目录选取器", () => {
       const parsed = parsePickerOutput(output);
       expect(parsed.outcome, "真实子进程的输出必须能被协议解析器正确读出").toBe("cancelled");
       expect(parsed.newFolderButtonHidden).toBe(true);
-      // 该平台本来就不支持原生选取器：必须明确报告，不得假装成功
       expect(isFolderPickerSupported(process.platform)).toBe(false);
       return;
     }
@@ -1564,32 +1501,6 @@ describe("A1 · 本机目录选取器", () => {
 // ---------------------------------------------------------------------------
 
 describe("A1 · 生产选取脚本必须在**真实宿主**上跑得起来", () => {
-  /*
-   * ── 这个门禁为什么存在（它守的真实缺陷）──
-   *
-   * 生产脚本里曾有一行
-   *     $dialog.UseDescriptionForTitle = $true
-   * 该属性在 **.NET Framework 4.8** 的 FolderBrowserDialog 上**不存在**
-   * （它是 .NET Core 3.0+ 新增的），而本项目**刻意**绑定 Windows PowerShell 5.1
-   * （.NET Framework），因为只有它尊重 `ShowNewFolderButton`。
-   *
-   * 脚本首行是 `$ErrorActionPreference = "Stop"`，赋值抛错后被同一个 catch
-   * 捕获 ⇒ 报 `dialog_unavailable`，且异常发生在 `ShowDialog()` **之前**
-   * ⇒ 窗口**根本不会创建**。真实 GUI 人工验收因此 FAIL。
-   *
-   * ── 它为什么穿过了当时的全部绿灯 ──
-   *
-   * 因为**没有任何门禁执行过真实的 `PICKER_SCRIPT`**：纯函数测试只喂字符串；
-   * 源码门禁只做文本匹配；那条"真实子进程"用例用的是**自带的 inline 替身**。
-   * 于是"脚本能被编码 / 能被 spawn"与"脚本能在目标宿主上跑起来"之间的
-   * 差距从未被跨过。
-   *
-   * ── 本门禁的判据 ──
-   *
-   * 在**真实宿主**上执行**同一个** `PICKER_SCRIPT`（经 `runPickerPreflight`），
-   * 它跑完真实初始化与全部必需赋值后在 `ShowDialog()` 之前退出 ——
-   * **绝不显示任何窗口**。
-   */
 
   const isWindows = process.platform === "win32";
 
@@ -1681,20 +1592,6 @@ describe("A1 · 生产选取脚本必须在**真实宿主**上跑得起来", () 
   }, 60_000);
 
   it("脚本**没有**任何在本宿主上不存在的属性赋值（禁止靠 catch 静默吞掉）", () => {
-    /*
-     * 源码级补充判据：把"曾经出问题的那一类赋值"钉死。
-     *
-     * 真正的判据是上面的预检（执行比形态强），这一条只防"有人把
-     * 已知不兼容的属性再加回来"这种回归 —— 它必须**没有**被包在
-     * 吞异常的 `try { ... } catch { }` 里蒙混过去。
-     *
-     * ── 判据必须剥掉 PowerShell **注释**（这条用例第一次就是被自己写红的）──
-     *
-     * 脚本体里**有意**留了一条维护者警告，写明"不要加
-     * `UseDescriptionForTitle`"以及**为什么**（该属性只存在于 .NET Core 3.0+，
-     * 而本模块刻意绑定 .NET Framework）。那是正确的文档，不是违规。
-     * 朴素的全文子串检查会命中那条注释 —— 因此判据只作用于**代码行**。
-     */
     const source = readFileSync(join(process.cwd(), "src/content/course-pipeline/folder-picker.ts"), "utf8");
     const scriptStart = source.indexOf("const PICKER_SCRIPT = String.raw`");
     const scriptEnd = source.indexOf("\n`;", scriptStart);
@@ -1721,13 +1618,6 @@ describe("A1 · 生产选取脚本必须在**真实宿主**上跑得起来", () 
   });
 
   it("预检**没有**暴露为 HTTP 能力（只在本地测试/CLI 工作流内）", () => {
-    /*
-     * 任务书要求预检保持内部。判据是结构性的：
-     * - 服务器模块不得引用预检；
-     * - 端点常量里不得出现预检；
-     * - 预检开关只经子进程环境变量传入，而唯一的传入口是
-     *   `runPickerPreflight`（Node 侧）。
-     */
     const server = readFileSync(join(process.cwd(), "src/content/course-pipeline/segment-server.ts"), "utf8");
     expect(server, "服务器不得引用预检").not.toMatch(/runPickerPreflight|CET6_PICKER_PREFLIGHT/);
     expect(server, "端点清单里不得有预检路由").not.toMatch(/preflight/i);
@@ -1744,7 +1634,6 @@ describe("A1 · 生产选取脚本必须在**真实宿主**上跑得起来", () 
 // ---------------------------------------------------------------------------
 // 11b) 选中目录的**身份**判定
 //
-// 这里守的是一个真实缺陷：早先只比对目录**名**，于是同名的另一个目录会被
 // 当成"用户选的那个"。判据改为比对目录身份后，这组用例固定住它。
 // ---------------------------------------------------------------------------
 
@@ -2036,7 +1925,7 @@ describe("A1 · 验收工具必须核对目录**身份**，而不是目录名", 
     expect(unresolvable.kind).toBe("rejected");
   });
 
-  it("⑪ 取消 / 打不开的**既有行为不变**（不因本轮修复而改动交互语义）", () => {
+  it("⑪ 取消 / 打不开的**既有行为不变**", () => {
     /*
      * 本轮只应修复"同名目录被误收"，**不应**顺手改掉取消/重试的语义。
      * 因此这两条例外结局必须**原样保留**已选好的源。
@@ -2359,13 +2248,6 @@ describe("A1 · 源码级只读门禁", () => {
   });
 
   it("人工验收程序只读、且**绝不**在自检路径里弹出真实窗口", () => {
-    /*
-     * 这个脚本是要交给 使用者 运行的。它必须：
-     * - 只读（与 course:workbench 同一条纪律，不写任何东西）；
-     * - 有一个**不弹窗口**的自检模式 —— 否则"验证这套程序"本身就要求
-     *   在 使用者 桌面上弹窗，那等于用未验证的东西去验证未验证的东西；
-     * - 自检模式里不得调用真实 `pickFolder()`。
-     */
     const source = code("scripts/course-a1-owner-acceptance.ts");
 
     for (const forbidden of [
@@ -2386,10 +2268,6 @@ describe("A1 · 源码级只读门禁", () => {
     expect(source).not.toMatch(/\bgit\s+(push|commit|checkout|reset|add|merge)\b/);
     // 必须提供不弹窗口的自检模式
     expect(source, "必须有 --self-check 模式").toContain("--self-check");
-    /*
-     * 自检能力对象里的 `pickFolder` 必须**抛错**（而不是调用真实选取器）——
-     * 这是"自检绝不弹窗"的结构守卫。
-     */
     expect(source).toMatch(/selfCheck[\s\S]*?async pickFolder\(\)\s*\{[\s\S]*?throw new Error\("self-check 不得弹出窗口"\)/);
     // 真实选取器只允许在人工验收那条路径里被调用
     expect(source).toContain("pickFolder({ startDirectory: runRoot })");

@@ -1,6 +1,6 @@
 export default function NotFound() {
   return (
-    <div className="mx-auto flex max-w-md flex-col items-start gap-3 py-16">
+    <div className="coach-panel mx-auto mt-6 flex max-w-lg flex-col items-start gap-4 rounded-lg border border-edge bg-surface-raised p-6 sm:mt-16 sm:p-9">
       <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-content-faint">404</p>
       <h1 className="text-2xl font-semibold tracking-tight text-content">页面不存在</h1>
       <p className="text-[13px] leading-relaxed text-content-soft">
@@ -10,7 +10,7 @@ export default function NotFound() {
         href="/today"
         className="mt-2 rounded-sm bg-accent px-4 py-2 text-sm font-medium text-surface-raised transition-colors hover:bg-accent-hover"
       >
-        返回 Today
+        回到今日计划
       </a>
     </div>
   );

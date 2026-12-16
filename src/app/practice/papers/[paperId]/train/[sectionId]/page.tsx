@@ -5,6 +5,7 @@ import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { getSectionTrainingState, listReadingTargets } from "@/services/expert-training";
 import { getPaperDetail } from "@/services/papers";
+import { getPlannedReadingTask } from "@/services/plan";
 import { isPaperStartableForPractice, RESERVED_PAPER_REASON } from "@/domain/paper";
 import { Notice } from "@/components/ui/states";
 import { Button } from "@/components/ui/button";
@@ -13,34 +14,16 @@ import { Reader } from "./reader";
 
 export const dynamic = "force-dynamic";
 
-/**
- * 真实真题阅读训练页。
- *
- * 三条状态、各有明确出路（不允许死胡同）：
- *
- * 1. **还没开始** → 说清这次训练会发生什么，然后给一个真能用的开始按钮。
- * 2. **进行中**     → 交给回答工作区（`Reader`）接管整屏。
- * 3. **已完成**     → 同一套分栏内逐题回看；可重做（会开启新会话）。
- *
- * ── v2 的页面结构变化 ──
- * 这个路由属于 `immersive` 外壳（见 AppShell）：不渲染应用导航，画布不设 max-width。
- * 因此本页**不再包一层返回链接与元数据行** —— 那些信息现在由训练头承担
- * （它同时是唯一的"离开"出口）。两个返回入口和一个顶部元数据条会让工作区
- * 顶部落三层 chrome，而它们对正在做题的人没有价值。
- *
- * 关于"重做"的诚实性：重复练习同一份材料是合法的（它支持保持），
- * 但每次都开启**新的会话**并留下独立事实 —— 不会覆盖上一次的记录。
- */
 
 export default async function TrainPage({
   params,
   searchParams,
 }: {
   params: Promise<{ paperId: string; sectionId: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; taskId?: string }>;
 }) {
   const { paperId, sectionId } = await params;
-  const { error } = await searchParams;
+  const { error, taskId } = await searchParams;
 
   const repos = getRepositories();
   const state = getOnboardingState(repos);
@@ -50,6 +33,7 @@ export default async function TrainPage({
   if (!detail) notFound();
 
   const profileId = state.profile.id;
+  const planned = getPlannedReadingTask(repos, profileId, taskId, paperId, sectionId);
   const listed = listReadingTargets(repos, profileId, paperId);
   const target = listed?.targets.find((item) => item.sectionId === sectionId) ?? null;
 
@@ -69,8 +53,7 @@ export default async function TrainPage({
           <p className="mt-2.5 text-[14px] leading-relaxed text-content-soft">{training.error}</p>
           <div className="mt-5 rounded-md border border-edge bg-surface-raised px-4 py-4">
             <p className="text-[13px] leading-relaxed text-content-soft">
-              V1 先交付阅读三种题型的确定性判分训练。写作与翻译需要主观评分，听力需要音频交互 ——
-              做一半的训练模式比不做更糟，因此它们保持「浏览结构」，不假装可以作答。
+              返回试卷即可选择选词填空、长篇阅读或仔细阅读。练习听力、写作和翻译时，可以在纸上作答，再到「今日」记录结果。
             </p>
             <div className="mt-4">
               <Link href={`/practice/papers/${paperId}`}>
@@ -85,7 +68,7 @@ export default async function TrainPage({
   }
 
   // 会话可用：工作区接管整屏
-  if (training.ok) {
+  if (training.ok && (!training.session.result || !planned)) {
     return (
       <div className="min-h-dvh bg-surface">
         {error ? (
@@ -95,7 +78,7 @@ export default async function TrainPage({
             </Notice>
           </div>
         ) : null}
-        <Reader paperId={paperId} sectionId={sectionId} session={training.session} />
+        <Reader paperId={paperId} sectionId={sectionId} session={training.session} taskId={planned?.task.id} />
       </div>
     );
   }
@@ -164,10 +147,11 @@ export default async function TrainPage({
         questionCount={target.questionCount}
         groupCount={target.groupCount}
         paperTitle={listed!.paperTitle}
+        taskId={planned?.task.id}
         /* 内容版本不一致时也要把原因显示出来 —— 用户需要知道
            为什么上次的未完成训练不能继续，而不是看到一个没有解释的开始屏。 */
         issue={
-          training.code === "unavailable" || training.code === "content_changed"
+          !training.ok && (training.code === "unavailable" || training.code === "content_changed")
             ? training.error
             : null
         }
@@ -195,7 +179,7 @@ function BackLink({ paperId }: { paperId: string }) {
   return (
     <Link
       href={`/practice/papers/${paperId}`}
-      className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-content-soft transition-colors hover:text-content"
+      className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-content-soft transition-colors hover:text-accent"
     >
       <ArrowLeft className="size-3.5" />
       返回试卷
@@ -218,6 +202,7 @@ function StartPanel({
   groupCount,
   paperTitle,
   issue,
+  taskId,
 }: {
   paperId: string;
   sectionId: string;
@@ -226,18 +211,18 @@ function StartPanel({
   groupCount: number;
   paperTitle: string;
   issue: string | null;
+  taskId?: string;
 }) {
   return (
     <div>
-      <p className="text-[12px] font-medium text-content-faint">
+      <p className="text-sm font-medium text-accent [overflow-wrap:anywhere]">
         {paperTitle} · 真实真题阅读训练
       </p>
-      <h1 className="mt-1.5 text-[24px] leading-tight font-semibold tracking-tight text-content sm:text-[28px]">
+      <h1 className="mt-2 text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[32px]">
         {label}
       </h1>
       <p className="mt-2.5 text-[14px] leading-relaxed text-content-soft">
-        用这份真题的这一部分作答。共 {questionCount} 题，分 {groupCount} 组，
-        题目与答案都来自真题本身。
+        共 {questionCount} 题，分 {groupCount} 组。题目与答案都来自这份真题。
       </p>
 
       {issue ? (
@@ -246,38 +231,37 @@ function StartPanel({
         </Notice>
       ) : null}
 
-      <section className="mt-6 rounded-md border border-edge bg-surface-raised px-4 py-4 sm:px-5 sm:py-5">
+      <section className="coach-panel mt-6 rounded-lg border border-edge bg-surface-raised p-5 sm:p-7">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold text-content">
-          <BookOpen className="size-4 text-content-faint" />
-          这次训练是什么样
+          <BookOpen className="size-5 text-accent" aria-hidden />
+          开始前看一下
         </h2>
-        <ul className="mt-3 space-y-2 text-[13.5px] leading-relaxed text-content-soft">
+        <ul className="mt-4 space-y-3 text-sm leading-relaxed text-content-soft">
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-content-faint" />
+            <CheckCircle2 className="mt-1 size-4 shrink-0 text-accent" aria-hidden />
             <span>
-              <span className="font-medium text-content">原文与题目并排显示。</span>
-              作答时原文始终在视野内，两者各自滚动 —— 不需要为了看一句话往回翻几屏。
+              <span className="font-semibold text-content">电脑上左右对照，手机上点按切换。</span>
+              阅读材料可以切换为大字。
             </span>
           </li>
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-content-faint" />
+            <CheckCircle2 className="mt-1 size-4 shrink-0 text-accent" aria-hidden />
             <span>
-              <span className="font-medium text-content">一次一题，可随时跳转。</span>
-              底部的上一题 / 下一题常驻，题号按钮可以打开导航器直接跳到任意一题，
-              也能看到哪几题还没答、哪几题被你标记过。
+              <span className="font-semibold text-content">一次一题，可随时跳转。</span>
+              点右上角题号，查看未答题和已标记的题。
             </span>
           </li>
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-content-faint" />
+            <CheckCircle2 className="mt-1 size-4 shrink-0 text-accent" aria-hidden />
             <span>
-              <span className="font-medium text-content">交卷之前不会显示答案。</span>
-              提前看到答案会让这次训练失去意义。交卷后给出确定性的对错结果与正确答案。
+              <span className="font-semibold text-content">交卷之前不会显示答案。</span>
+              交卷后可核对自己的选择和正确答案。
             </span>
           </li>
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-content-faint" />
+            <CheckCircle2 className="mt-1 size-4 shrink-0 text-accent" aria-hidden />
             <span>
-              <span className="font-medium text-content">每次交卷都留下独立记录。</span>
+              <span className="font-semibold text-content">每次交卷都留下独立记录。</span>
               重复练习不会覆盖上一次的结果。
             </span>
           </li>
@@ -288,12 +272,10 @@ function StartPanel({
           草稿在 sessionStorage：切页面再回来还在，关掉标签页就清空。
           说成"不会丢"是过度声明。
         */}
-        <p className="mt-4 flex items-start gap-2 border-t border-edge pt-3 text-[12.5px] leading-relaxed text-content-faint">
+        <p className="mt-5 flex items-start gap-2 rounded-md bg-accent-soft p-3.5 text-[13px] leading-relaxed text-content-soft">
           <Info className="mt-px size-3.5 shrink-0" />
           <span>
-            草稿暂存在这个标签页的会话存储里：切到别的页面再回来没问题，
-            但关闭标签页或浏览器后草稿会清空。交卷之后结果会真实落库，那时就不再依赖标签页。
-            因此一次尽量做完；真做不完就先交卷，未作答的题会被如实记为「未作答」。
+            草稿只暂存在当前标签页。关闭标签页或浏览器可能丢失草稿。交卷后才保存训练记录，空着的题记为「未作答」。
           </span>
         </p>
 
@@ -301,7 +283,8 @@ function StartPanel({
           <form action={startReadingRunAction}>
             <input type="hidden" name="paperId" value={paperId} />
             <input type="hidden" name="sectionId" value={sectionId} />
-            <Button type="submit" size="lg" icon={<Play className="size-4" />}>
+            {taskId ? <input type="hidden" name="taskId" value={taskId} /> : null}
+            <Button type="submit" size="lg" block icon={<Play className="size-4" />}>
               开始训练
             </Button>
           </form>

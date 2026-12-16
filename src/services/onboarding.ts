@@ -1,21 +1,29 @@
-import type { ExamGoal, LearnerProfile, SkillProfile } from "@/domain/models";
+import type { ExamGoal, LearnerProfile, SkillProfile, StudyPreferences } from "@/domain/models";
 import type { Repositories } from "@/repositories/ports";
 import { onboardingSchema, type OnboardingFormValues } from "@/lib/validation";
 import { CET6_EXAM_DATE, CET6_EXAM_NAME } from "@/domain/exam-facts";
+import { addDays, todayISO } from "@/lib/date";
+import { shortenCyclePhases } from "@/domain/study-cycle";
 
-/**
- * Onboarding 服务。
- *
- * ── 预填值是中性默认值，不是某个人的设置 ──
- *
- * 表单需要预填，否则用户面对一排空输入框。早先版本的预填值来自本项目的
- * 第一位使用者：他的目标分与每周时间被写成了应用默认值。那是真实缺陷而非
- * 外观问题 —— 它把一个人的学习计划当成所有人的起点，也把个人数据写进了
- * 公开源码。
- *
- * 现在只预填真正共享的东西：考试日期与名称来自 `@/domain/exam-facts`
- * （单一事实来源）。其余字段刻意留空或取中性值，由使用者自己填写。
- */
+function applyExamDeadline(repos: Repositories, profile: LearnerProfile, goal: ExamGoal) {
+  const today = todayISO();
+  if (profile.preferences.examCountdownPaused || goal.examDate < today) return;
+  const cycle = repos.studyCycles.getLatest(profile.id);
+  if (!cycle || cycle.endOn < cycle.startOn || cycle.endOn < goal.examDate) return;
+  const endOn = addDays(goal.examDate, -1);
+  if (endOn < cycle.startOn) {
+    repos.studyCycles.shorten(profile.id, endOn);
+    return;
+  }
+  const startedToday = cycle.startOn <= today && (
+    repos.records.getActivity(profile.id, 1, today).some((day) => day.sessions || day.tasksCompleted) ||
+    repos.expert.readingActivity(profile.id, today, today).length > 0 ||
+    repos.plan.getPlan(profile.id, today)?.tasks.some((task) => task.status === "in_progress")
+  );
+  const lengths = shortenCyclePhases(cycle, endOn, startedToday ? addDays(today, 1) : today);
+  repos.studyCycles.shorten(profile.id, endOn, lengths);
+}
+
 
 export const DEFAULT_ONBOARDING = {
   /**
@@ -48,10 +56,11 @@ export function getOnboardingState(repos: Repositories): OnboardingState {
   if (!profile) {
     return { onboarded: false, profile: null, goal: null, skillProfile: null };
   }
+  const goal = repos.learner.getGoal(profile.id);
   return {
-    onboarded: true,
+    onboarded: goal !== null,
     profile,
-    goal: repos.learner.getGoal(profile.id),
+    goal,
     skillProfile: repos.skillProfile.get(profile.id),
   };
 }
@@ -70,42 +79,52 @@ export function completeOnboarding(
   }
   const values = parsed.data;
 
-  const existing = repos.learner.getProfile();
-  const profile = repos.learner.saveProfile(existing?.id ?? null, {
-    displayName: values.displayName,
-    preferences: {
-      weekdayMinutes: values.weekdayMinutes,
-      weekendMinutes: values.weekendMinutes,
-    },
-    examName: values.examName,
-    examDate: values.examDate,
-    targetScore: values.targetScore,
-  });
+  return repos.transaction(() => {
+    const existing = repos.learner.getProfile();
+    const profile = repos.learner.saveProfile(existing?.id ?? null, {
+      displayName: values.displayName,
+      preferences: {
+        weekdayMinutes: values.weekdayMinutes,
+        weekendMinutes: values.weekendMinutes,
+        examCountdownPaused: values.examCountdownPaused ?? existing?.preferences.examCountdownPaused,
+      },
+      examName: values.examName,
+      examDate: values.examDate,
+      targetScore: values.targetScore,
+    });
 
-  const goal = repos.learner.saveGoal(profile.id, {
-    examName: values.examName,
-    examDate: values.examDate,
-    targetScore: values.targetScore,
+    const goal = repos.learner.saveGoal(profile.id, {
+      examName: values.examName,
+      examDate: values.examDate,
+      targetScore: values.targetScore,
+    });
+    applyExamDeadline(repos, profile, goal);
+    return { ok: true, profile, goal };
   });
-
-  return { ok: true, profile, goal };
 }
 
 export function updateGoal(
   repos: Repositories,
   profileId: string,
-  patch: { examName: string; examDate: string; targetScore: number },
+  patch: { examName: string; examDate: string; targetScore: number; examCountdownPaused?: boolean },
 ): OnboardingResult {
-  const existing = repos.learner.getProfile();
-  if (!existing) return { ok: false, error: "尚未完成 onboarding" };
-  const goal = repos.learner.updateGoal(profileId, patch);
-  return { ok: true, profile: existing, goal };
+  return repos.transaction(() => {
+    const existing = repos.learner.getProfile();
+    if (!existing || existing.id !== profileId) return { ok: false, error: "请先完成学习设置。" };
+    const { examCountdownPaused, ...goalPatch } = patch;
+    const goal = repos.learner.updateGoal(profileId, goalPatch);
+    const profile = examCountdownPaused === undefined
+      ? existing
+      : repos.learner.updatePreferences(profileId, { ...existing.preferences, examCountdownPaused });
+    applyExamDeadline(repos, profile, goal);
+    return { ok: true, profile, goal };
+  });
 }
 
 export function updatePreferences(
   repos: Repositories,
   profileId: string,
-  preferences: { weekdayMinutes: number; weekendMinutes: number },
+  preferences: StudyPreferences,
 ): LearnerProfile {
   return repos.learner.updatePreferences(profileId, preferences);
 }

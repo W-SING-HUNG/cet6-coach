@@ -3,16 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SECTION_IS_NUMBERED, type PaperSectionType } from "@/domain/paper";
 
-/**
- * 试卷包测试夹具构造器。
- *
- * 为什么放在 `scripts/` 而不是 `tests/`：
- * 单元测试与浏览器 E2E **两者**都需要它，而 Playwright 禁止 spec 之间互相 import，
- * 也不该去 import 测试目录。放在 scripts/ 下两边都能用。
- *
- * 硬性约束：这里构造出的每一份试卷，`sourceKind` 恒为 `test_fixture`。
- * 参数里不提供覆盖它的选项 —— 让"夹具冒充真题"在构造层面就不可能发生。
- */
 
 const TEST_FIXTURE_SOURCE_KIND = "test_fixture" as const;
 
@@ -57,27 +47,6 @@ interface FixtureOptions {
   /** 缺失的部分大题，用于构造"部分内容"包。 */
   omitSections?: string[];
   audioLabel?: string;
-  /**
-   * **长文本布局模式（仅用于视觉评审）**，默认 `false`。
-   *
-   * ── 为什么需要它 ──
-   * 默认模式下每份篇章只有一句占位文本（`"Fixture careful-reading passage."`）。
-   * 那足以验证"数据能走到界面"，但**无法评估布局**：
-   * 分栏比例、段落换行、长选项折行、词库密度、长文滚动、
-   * 粘性头尾是否遮挡内容 —— 这些全都要有真实量级的文本才看得出来。
-   *
-   * ── 它的边界（三条硬约束）──
-   * 1. **不是面向学习者的内容**：文本是合成的、通用话题，
-   *    不是任何真实考试的材料。来源类型仍由写死常量
-   *    `TEST_FIXTURE_SOURCE_KIND` 决定（界面上有显眼的「测试夹具」徽标），
-   *    因此它不可能冒充真题（由架构门禁固定）。
-   * 2. **不进生产内容路径**：只在 E2E 内容根（`.e2e/content`）下使用；
-   *    `private-content/` 与 `pnpm content:import` 都不会遇到它。
-   * 3. **不成为 Expert 证据**：它是软件测试夹具，不产生任何学习者观测。
-   *
-   * 真正需要它的是 `e2e/review-visual.spec.ts` —— 那套截图的意义就是
-   * "在接近真实的文本量级下检查布局"，用一句话的篇章是拍不出结论的。
-   */
   longForm?: boolean;
   /**
    * 覆盖仔细阅读大题的篇章正文（**默认 null = 用内置占位句子**）。
@@ -427,7 +396,7 @@ export function buildFixturePackage(options: FixtureOptions = {}): FixturePackag
     verificationStatus: "unverified",
     provenance: {
       note: options.longForm
-        ? "自动化测试夹具（长文本布局模式）：结构仿照官方试卷，内容为合成通用说明文，用于视觉评审中的布局检查。不是真题。"
+        ? "自动化测试夹具（长文本布局模式）：结构仿照官方试卷，内容为合成通用说明文，用于布局测试中的布局检查。不是真题。"
         : "自动化测试夹具：结构仿照官方试卷，但内容为合成文本，不是真题。",
       reference: "scripts/paper-fixture.ts",
       verificationNote: null,

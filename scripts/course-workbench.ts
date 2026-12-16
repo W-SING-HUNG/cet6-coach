@@ -1,55 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:workbench` —— **A1 只读课程检查工作台**（本地、回环、零写入）。
- *
- * ── 它是什么 ──
- *
- * 同一个本地服务器（与 `pnpm course:segment` 同一个进程架构、同一套守卫、
- * 同一个 token），但**不需要 course-id / source 参数**：
- * 目录由 使用者 在浏览器里经**系统原生文件夹选择窗口**指定。
- *
- *     pnpm course:workbench
- *     → 终端打印 http://127.0.0.1:<port>/#token=…
- *     → 浏览器打开 → 选文件夹 → 勾范围 → 「检查所选材料」
- *
- * ── 它**绝不**做什么（每一条都由测试或门禁守护）──
- *
- * - **不写任何文件**：不生成候选、不写复核记录、不写分段计划、
- *   不写临时文件、不建目录；
- * - **不打开数据库**（不 import 任何数据库 / 仓库模块）；
- * - 不做 Git 操作；
- * - 不晋升 / 不导入 / 不建链 / 不改候选；
- * - 不做 OCR、不调用任何远程服务 / AI、不发起任何外部网络请求；
- * - **不把课程正文写进终端**（终端输出会被记录进自动化上下文）。
- *
- * ── 它凭什么能声称"零写入" ──
- *
- * 不是纪律，是**结构**：
- *
- * | 保证 | 机制 |
- * | --- | --- |
- * | 不可能写候选 | 本文件与 `inspection.ts` **都不 import** 候选写出器 |
- * | 不可能写数据库 | 两者都不 import 数据库 / 仓库层 |
- * | 不可能晋升 / 导入 / 建链 | 不 import 那几个服务 |
- * | 不可能碰 Git | 源码里没有任何 `git` 调用 |
- *
- * 因此"跑完 A1 之后磁盘一字未改"是一条**可静态审计**的性质。
- * `scripts/course-a1-workbench-proof.ts` 另在真实进程层做前后快照对照。
- *
- * ── 为什么它只监听回环 ──
- *
- * 这个页面显示的是**付费私有材料**。绑定到 `0.0.0.0` 会让同一局域网里的
- * 任何设备都能触发本机读盘。因此监听地址是硬编码的 `127.0.0.1`，
- * 并由源码级门禁禁止出现 `0.0.0.0`。
- *
- * 用法：
- *   pnpm course:workbench [选项]
- *
- * 选填：
- *   --port <n>     监听端口（默认 0 = 系统分配空闲端口）
- *   --no-open      只打印 URL，不尝试打开浏览器
- *   --source <dir> 跳过选取窗口，直接用这个目录（自动化/排查用；**仍然只读**）
- */
 
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -163,7 +112,6 @@ async function main(): Promise<void> {
   if (args.source !== null) {
     const resolved = resolve(args.source);
     if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
-      // 只打印**目录名**，绝不打印绝对路径
       console.error(`源目录不存在或不是目录：${labelOf(resolved)}`);
       process.exit(1);
     }
@@ -182,17 +130,6 @@ async function main(): Promise<void> {
     courseId: "a1-readonly-inspection",
     sourceDigest: "",
     config: { courseId: "a1-readonly-inspection", sourceDigest: "", assets: [], existingPlan: null },
-    /**
-     * ── A1 模式下的 `/api/plan`：**结构性不可用** ──
-     *
-     * 任务书要求："the existing `/api/plan` save capability must be
-     * inaccessible in A1 mode **at the server layer**, regardless of
-     * whether a button is visible."
-     *
-     * 这里的实现不是"界面不放按钮"，而是**这个回调拒绝一切写入**。
-     * 注意它连"计划形状是否合法"都不看 —— 一个形状完全合法的计划
-     * 在 A1 模式下同样被拒。那条判据与"按钮在不在"没有任何关系。
-     */
     savePlan() {
       return {
         ok: false,
@@ -227,7 +164,7 @@ async function main(): Promise<void> {
    */
   const workbenchUrl = `http://${handle.boundAddress}:${handle.port}/intake#token=${handle.token}`;
 
-  console.log("CET-6 Coach · 课程材料只读检查工作台（course:workbench · A1）");
+  console.log("Summit Six · 课程材料只读检查工作台（course:workbench · A1）");
   console.log(`模式：**只读检查**（只监听 ${handle.boundAddress}；不打开数据库；不写任何文件）`);
   console.log("");
   console.log("【打开工作台】");

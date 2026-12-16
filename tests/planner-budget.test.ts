@@ -24,7 +24,7 @@ import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixtu
  * "计划占用"是学习者用来判断"今天做不做得完"的数字。
  * **谎报等于给他一个办不到的承诺**（对 F8 的同一条理由）。
  *
- * ── 实测缺陷（评审 B 项）：64 > 60 ──
+ * ── 实测缺陷：64 > 60 ──
  *
  * `ensurePlan` 把**整个当天预算**交给 `planDay`（它只排**新**任务），
  * 随后再把**已完成**的任务原样保留进来。已完成的那部分于是被算了两次：
@@ -69,6 +69,7 @@ function seed(): string {
     weekendMinutes: 120,
   });
   const profileId = repos.learner.getProfile()!.id;
+  repos.learner.updatePreferences(profileId, { weekdayMinutes: 60, weekendMinutes: 120, weeklyRestDay: null });
 
   const session = startDiagnostic(repos, profileId);
   submitDiagnostic(repos, {
@@ -156,6 +157,7 @@ function seedLegacyState(profileId: string, date: string, options?: { withComple
     repos.plan.savePlan(profileId, {
       date,
       availableMinutes: 60,
+      todayMinutesOverride: 60,
       plannedForMinutes: 12,
       generatedBy: "deterministic_planner",
       notes: [],
@@ -202,7 +204,7 @@ afterEach(() => {
 // 原始缺陷：已完成任务必须先占预算
 // ===========================================================================
 
-describe("计划预算 · 已完成任务不得被重复计入（评审 B 项原始缺陷）", () => {
+describe("计划预算 · 已完成任务不得被重复计入", () => {
   for (const [label, date] of [
     ["周一（工作日 60 分钟）", MONDAY],
     ["周六（周末 120 分钟）", SATURDAY],
@@ -250,7 +252,6 @@ describe("计划预算 · 已完成任务不得被重复计入（评审 B 项原
     expect(view.completedMinutes, "已完成分钟数应如实计入").toBe(12);
 
     // 而它的 12 分钟也必须在计划占用里只出现**一次**。
-    // 修复前：12（已完成）+ 52（新排，按全额预算） = 64。
     expect(view.availableMinutes).toBe(60);
     expect(view.plannedMinutes).toBeLessThanOrEqual(60);
   });
@@ -292,7 +293,6 @@ describe("计划预算 · 已完成任务不得被重复计入（评审 B 项原
     expect(done.displayMinutes).toBe(12);
     expect(done.effectiveMinutes).toBe(12);
 
-    // 且**不得**被冒充成真实真题（F9 的核心）：它是合成历史，不是真题。
     expect(done.isHistoricalCompleted).toBe(true);
     expect(done.isRealPaperReading).toBe(false);
     expect(done.canonicalKey).toBeNull();
@@ -325,7 +325,7 @@ describe("计划预算 · 已完成任务不得被重复计入（评审 B 项原
 // 同族第二条：逾期补做任务的投影差额
 // ===========================================================================
 
-describe("计划预算 · 逾期补做任务的投影差额必须先预留", () => {
+describe("计划预算 · 按逾期补做任务投影后的时长分配", () => {
   /**
    * 逾期任务的历史时长与投影后的真实排练预算**不同**。
    *
@@ -363,7 +363,7 @@ describe("计划预算 · 逾期补做任务的投影差额必须先预留", () 
     });
   }
 
-  it("投影**放大**时确实会产生差额（证明预留是必要的，不是装饰）", () => {
+  it("投影放大时按真实任务时长占用预算，保留历史时长", () => {
     const profileId = seed();
     importPaper();
 
@@ -382,10 +382,9 @@ describe("计划预算 · 逾期补做任务的投影差额必须先预留", () 
     const overdue = view.tasks.find((t) => t.task.title.startsWith("补做"));
 
     expect(overdue, "逾期任务应被补做").toBeDefined();
-    // 装箱依据（历史值）与计数依据（真实预算）在投影放大时确实不同。
-    expect(overdue!.task.estimatedMinutes).toBe(3);
+    expect(repos.plan.getTask("overdue")?.estimatedMinutes).toBe(3);
+    expect(overdue!.task.estimatedMinutes).toBe(7);
     expect(overdue!.effectiveMinutes).toBe(7);
-    expect(overdue!.effectiveMinutes!).toBeGreaterThan(overdue!.task.estimatedMinutes);
 
     // 而这不影响总预算 —— 差额已被预留。
     expect(view.plannedMinutes).toBeLessThanOrEqual(45);
@@ -410,7 +409,8 @@ describe("计划预算 · 逾期补做任务的投影差额必须先预留", () 
     const view = getTodayView(repos, profileId, MONDAY);
     const overdue = view.tasks.find((t) => t.task.title.startsWith("补做"));
 
-    expect(overdue!.effectiveMinutes).toBeLessThan(overdue!.task.estimatedMinutes);
+    expect(repos.plan.getTask("overdue")?.estimatedMinutes).toBe(26);
+    expect(overdue!.task.estimatedMinutes).toBe(overdue!.effectiveMinutes);
     // 缩减方向不应导致预算被过度扣除。
     expect(view.plannedMinutes).toBeLessThanOrEqual(60);
     expect(view.plannedMinutes).toBe(sumEffective(view));
@@ -488,7 +488,7 @@ describe("计划预算 · 边界与既有语义不回归", () => {
     expect(weekday.availableMinutes).toBe(60);
   });
 
-  it("补做任务仍然沿用原时长、且排在复习之后（planner 既有语义不变）", () => {
+  it("重新安排的补做采用真实时长，原计划保留历史时长", () => {
     const profileId = seed();
     importPaper();
     seedLegacyState(profileId, MONDAY);
@@ -497,7 +497,8 @@ describe("计划预算 · 边界与既有语义不回归", () => {
     const makeup = view.tasks.find((t) => t.task.title.startsWith("补做"));
     expect(makeup, "逾期任务应被补做").toBeDefined();
     // 历史值仍在库里（投影不改写历史行）。
-    expect(makeup!.task.estimatedMinutes).toBe(12);
+    expect(repos.plan.getTask("legacy-synthetic-reading-task")?.estimatedMinutes).toBe(12);
+    expect(makeup!.task.estimatedMinutes).toBe(makeup!.effectiveMinutes);
   });
 
   it("课程曝光不得影响计划预算或任何表现证据（边界不回归）", () => {

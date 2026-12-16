@@ -9,38 +9,6 @@ import {
   E2E_LEGACY_SYNTHETIC_TITLE,
 } from "./config";
 
-/**
- * 阅读训练收敛 · **使用者 真实历史状态**的端到端验证。
- *
- * ── 使用者 报告的现象（本次改动的起点）──
- *
- * 打开 Today 的阅读任务，看到「补做：阅读训练 12 分钟」，
- * 点进去是一个标题为「为什么城市需要树」的窄居中文章页 ——
- * 那是 `src/content/practice-library.ts` 里的**合成**篇目，不是任何真题。
- *
- * ── 本文件为什么只用独立实例（评审 F5）──
- *
- * 验收对象是 使用者 库里的**真实形态**：一条更早生成、至今 pending、
- * `contentRef` 指向合成篇章的历史阅读任务。主 E2E 实例（3199）**没有**这个对象 ——
- * planner 现在产出的全是 `reading_target`；而且它的库被全部 spec 共享、
- * 按文件名字母序串行执行，因此早先的写法只能靠 `zz-` 前缀把本 spec 排到最后。
- * 那是**顺序依赖**，不是契约：单独跑、或先于其它 spec 跑，前提就不成立。
- *
- * 现在改用两个**专用实例**（`scripts/e2e-server-legacy.ts`），它们在启动时
- * 就把那条历史行写死：
- *
- * - `3230` eligible：库里有可训练的真实阅读大题
- * - `3231` reserved_only：卷子全部设为模考保留
- *
- * 因此本文件与其它 spec **零共享状态**，单跑 / 先跑 / 后跑结果相同。
- * 文件名也刻意不再用 `zz-` 前缀 —— 顺序不再是正确性的一部分。
- *
- * ── 数据诚实性 ──
- *
- * 两个实例写入的试卷都由夹具构造器生成，`sourceKind` 恒为 `test_fixture`，
- * 面内文字是明显的夹具文本，**不含任何真题正文**。
- * 因此本文件产出的截图可以安全提交进 Git。
- */
 
 const ELIGIBLE = E2E_LEGACY_BASE_URL;
 const RESERVED_ONLY = E2E_LEGACY_RESERVED_BASE_URL;
@@ -81,33 +49,11 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${ELIGIBLE}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "接下来做什么" })).toBeVisible();
 
     // ---------------------------------------------------------------- F1
-    /*
-     * 关键断言 0：**那条历史任务真的进入了今天**。
-     *
-     * ── 为什么必须显式断言它（实测踩到的坑）──
-     *
-     * 本实例的存在意义就是复现 使用者的状态。但早先的种子脚本先跑了
-     * `seed-diagnostic`（它会为今天生成计划），而 `ensurePlan` 在
-     * "当天已有计划"时直接返回既有计划 —— 于是**补做逻辑根本没跑**，
-     * 那条历史任务压根没进 Today。
-     *
-     * 那时 E2E 仍然"通过"了：它断言的是 planner 自己排出来的真实阅读任务。
-     * 那证明的是"新任务被投影正确"，**不是** 使用者的路径
-     * （"引用合成篇章的历史任务被投影正确"）。两者是不同的对象 ——
-     * 这正是截图复核（F3）发现的：图上 Today 里没有那条历史任务。
-     *
-     * ── 判据为什么用 rationale ──
-     *
-     * 补做任务的**标题**会被投影改写（这正是 F1 要做的），因此"补做"这两个字
-     * 不再出现在标题里。但 planner 为 tier 1 生成的 **rationale** 是稳定的
-     * 领域文案（"之前安排了但没有完成的核心训练"），且投影**不修改 rationale**
-     * —— 它是"为什么今天有这条任务"的事实说明，不是素材描述。
-     */
     await expect(
-      page.getByText("之前安排了但没有完成的核心训练", { exact: false }).first(),
+      page.getByText("接着做之前安排的练习", { exact: false }).first(),
       "历史未完成的核心任务必须进入 Today 的补做区（否则本 spec 没有复现该历史状态）",
     ).toBeVisible();
 
@@ -115,7 +61,7 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     // 且不得再暴露历史合成素材的标题
     const makeupRow = page
       .locator("li")
-      .filter({ hasText: "之前安排了但没有完成的核心训练" })
+      .filter({ hasText: "接着做之前安排的练习" })
       .first();
     await expect(makeupRow).toContainText("真实真题");
     await expect(makeupRow).not.toContainText("阅读训练 12 分钟");
@@ -139,7 +85,9 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     const primaryReadingLinks = primary.locator('a[href*="/train/"]');
     await expect(primaryReadingLinks.first()).toBeVisible();
     const primaryHref = await primaryReadingLinks.first().getAttribute("href");
-    expect(primaryHref, "历史任务必须投影为 canonical 真实真题路由").toMatch(CANONICAL_TRAIN_ROUTE);
+    const primaryURL = new URL(primaryHref ?? "", ELIGIBLE);
+    expect(primaryURL.pathname, "历史任务必须投影为 canonical 真实真题路由").toMatch(CANONICAL_TRAIN_ROUTE);
+    expect(primaryURL.searchParams.get("taskId"), "计划入口应保留实际任务身份").toBeTruthy();
 
     // "真实历年真题" 徽标可见（来源类型对学习者透明）
     await expect(primary.getByText("真实历年真题").first()).toBeVisible();
@@ -148,7 +96,7 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     /*
      * 关键断言 2：**主导区内只有一个阅读动作**。
      *
-     * 评审指出的重复是这两个：
+     * 重复显示的内容如下：
      *   A. 主导动作（"下一步" / "补做：阅读训练 12 分钟"）
      *   B. 同容器里的「真实真题 · 随时可做」块
      * 两者指向同一个目的地，却挂着不同文案 —— 学习者要先做一次无意义的取舍。
@@ -170,35 +118,13 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
 
     // 主导区里恰好一个阅读动作，且是 canonical 路由
     expect(primaryReadingHrefs.length, "主导区应恰好有一个阅读动作").toBe(1);
-    expect(primaryReadingHrefs[0]).toMatch(CANONICAL_TRAIN_ROUTE);
+    expect(new URL(primaryReadingHrefs[0], ELIGIBLE).pathname).toMatch(CANONICAL_TRAIN_ROUTE);
     // 且它就是上面那条主导标题
     expect(await primaryReadingHrefs[0]).toBe(primaryHref);
 
     await expectNoSyntheticContent(page, "Today（eligible）");
     await shotViewport(page, "legacy-01-today-truthful-cta");
 
-    /*
-     * ── 计划占用不得谎报（F8 的边界）──
-     *
-     * "计划占用"是学习者用来判断"今天做不做得完"的数字。它必须只统计
-     * **可单独执行的**工作量：
-     * · 同一 canonical 目标的重复项只算一次（界面本来就不给第二个 CTA）；
-     * · 不可执行的投影阅读任务不计入。
-     *
-     * 修复前实测出现过"计划占用 1 小时 4 分"而可用时间只有 60 分钟 ——
-     * 那句数字是用户办不到的，因此是假的。
-     *
-     * 判据是**数值比较**：从页面把两个时长解析成分钟再比。
-     *
-     * ── 定位为什么用"整页文本 + 正则" ──
-     *
-     * "今天有多少时间"的可用分钟数是**裸数字**（`{shown}`）加一个独立的
-     * 「分钟」span —— 它不是「60 分钟」这样的整串。我先后试过文本正则与
-     * `span` 过滤，都在这个面板上超时（实测三次）。
-     *
-     * 整页 `innerText` 一次就能拿到，且这两个标签在页面里各自唯一，
-     * 因此用正则从整页文本里取比逐层定位 DOM 更可靠。
-     */
     const parseMinutes = (label: string): number => {
       const hours = /(\d+)\s*小时/.exec(label);
       const mins = /(\d+)\s*分/.exec(label);
@@ -241,11 +167,10 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     expect(beforeHref).not.toMatch(/^\/practice\/[^/]+$/);
 
     await link.click();
-    await page.waitForURL(/\/practice\/papers\/[^/]+\/train\/[^/]+$/);
+    await page.waitForURL((destination) => CANONICAL_TRAIN_ROUTE.test(destination.pathname));
 
     const url = new URL(page.url());
     expect(url.pathname, "必须落在 canonical Expert Training 路由上").toMatch(CANONICAL_TRAIN_ROUTE);
-    // 绝不能是旧的合成练习执行器
     expect(url.pathname).not.toMatch(/^\/practice\/[^/]+$/);
 
     // 这一页必须说清它练的是真题的某个阅读大题
@@ -307,7 +232,7 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${RESERVED_ONLY}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "接下来做什么" })).toBeVisible();
 
     /*
      * 关键断言：历史阅读任务在这里**不可用**，而且原因必须说明
@@ -318,7 +243,6 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     expect(body, "必须说明具体原因是模考保留").toContain("模考保留");
     expect(body, "必须解释为什么保留（后面要做模考）").toContain("没做过");
 
-    // 绝不消耗保留材料：不得提供任何指向该卷训练的入口
     const trainLinks = page.locator('a[href*="/train/"]');
     expect(
       await trainLinks.count(),
@@ -342,7 +266,7 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
      */
     const unavailableRow = page
       .locator("li")
-      .filter({ hasText: "之前安排了但没有完成的核心训练" })
+      .filter({ hasText: "接着做之前安排的练习" })
       .first();
     await expect(unavailableRow, "不可用的补做任务应可见").toBeVisible();
     await expect(
@@ -403,7 +327,7 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${ELIGIBLE}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "接下来做什么" })).toBeVisible();
 
     /*
      * 那条已完成的历史合成任务在"今天的任务"里以**历史原貌**出现：
@@ -493,7 +417,6 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
       "保留卷仍应提供「查看结构」",
     ).toBeGreaterThan(0);
 
-    // 关键断言 3：**没有任何「开始训练」入口**（这才是本次修复的核心）
     expect(
       await page.locator('a[href*="/train/"]').count(),
       "模考保留卷不得暴露任何训练入口",
@@ -515,12 +438,6 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
 
     await expectNoHorizontalOverflow(page, "reserved paper detail");
 
-    /*
-     * 截图分两张：首屏（来源与版本 + 池徽标）与**阅读部分**。
-     * 后者是本次修复的落点 —— 必须能看到阅读大题行显示的是锁定态、
-     * 而不是「开始训练」按钮。只拍首屏会漏掉听力/写作部分，
-     * 看不到真正改动的那几行（实测踩到）。
-     */
     await shotViewport(page, "legacy-06-reserved-paper-detail");
     await page.getByRole("heading", { name: "阅读", exact: true }).scrollIntoViewIfNeeded();
     await shotViewport(page, "legacy-06b-reserved-reading-section");
@@ -602,5 +519,36 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
         E2E_LEGACY_SYNTHETIC_CONTENT_ID,
       );
     }
+  });
+
+  test("从今日计划交卷后，已完成任务数增加一项并保留到重新打开", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ELIGIBLE}/today`);
+    const before = await page.getByText(/^任务 \d+\/\d+$/).innerText();
+    const completedBefore = Number(before.match(/\d+/)?.[0]);
+    expect(Number.isInteger(completedBefore)).toBe(true);
+
+    const entry = page.getByRole("region", { name: "接下来做什么" }).locator('a[href*="/train/"]');
+    await expect(entry).toBeVisible();
+    await entry.click();
+    await page.waitForURL((destination) => CANONICAL_TRAIN_ROUTE.test(destination.pathname));
+    const taskId = new URL(page.url()).searchParams.get("taskId");
+    expect(taskId).toBeTruthy();
+
+    const start = page.getByRole("button", { name: "开始训练", exact: true });
+    if (await start.isVisible()) await start.click();
+    const answer = page.locator("fieldset label:has(input[type='radio'])").first();
+    await expect(answer).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("taskId")).toBe(taskId);
+    await answer.click();
+    await page.getByRole("button", { name: "交卷", exact: true }).click();
+    await page.getByRole("button", { name: "确认交卷", exact: true }).click();
+    await expect(page.getByRole("link", { name: "返回今日计划" })).toBeVisible();
+
+    await page.getByRole("link", { name: "返回今日计划" }).click();
+    const after = page.getByText(new RegExp(`^任务 ${completedBefore + 1}/\\d+$`));
+    await expect(after).toBeVisible();
+    await page.reload();
+    await expect(after).toBeVisible();
   });
 });

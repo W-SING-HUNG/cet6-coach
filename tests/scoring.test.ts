@@ -34,13 +34,6 @@ function dimensionResult(
   };
 }
 
-/**
- * 诊断评分测试。
- *
- * 重点验证两件事：
- * 1. 规则本身正确（计分、置信度、弱项、权重）。
- * 2. 诚实性约束成立 —— 证据不足时必须降级而不是给出自信的结论。
- */
 
 function answerFor(item: DiagnosticItem, correct: boolean): DiagnosticAnswer {
   return {
@@ -108,7 +101,6 @@ describe("诊断题库结构", () => {
       expect(item.dimension, item.id).toBe("vocabulary");
       expect(item.tags.some((t) => t.startsWith("listening.")), item.id).toBe(false);
     }
-    // 这些题仍可计分（它们对词汇/语音意识有真实价值），只是不再冒充听力
     for (const item of phonetic) {
       expect(item.type, item.id).toBe("mcq");
       expect(item.correctChoiceId, item.id).toBeTruthy();

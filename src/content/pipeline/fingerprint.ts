@@ -251,23 +251,6 @@ export function shortFingerprint(fingerprint: string): string {
   return fingerprint.slice(0, 12);
 }
 
-/**
- * 候选内容校验和：人工复核将绑定到它。
- *
- * ── 定义只覆盖**候选内容**，不含派生的诊断信息 ──
- *
- * 早先把复核项清单（`review`）也纳入摘要，产生了一个循环依赖：
- * 人工写 `corrections.json` → 复核项被化解 → 清单变化 → 校验和变化 →
- * 刚写的复核记录立刻被判"陈旧"。那样人工永远追不上这个值。
- *
- * 正确的语义是"**内容**校验和"：它只取决于包本身。
- * `paper.json` 已经包含最终内容（含已应用的修正、已绑定的题干），
- * 因此对它取 sha256 就足以表达"这份候选的内容是什么"。
- * 派生诊断（复核项、绑定细节）不参与 —— 它们描述的是内容的问题，不是内容。
- *
- * 放这里而不是脚本里：验证脚本与本模块都要用它，
- * 而测试不应为了算校验和去 import 一个 CLI 入口脚本。
- */
 export function candidateContentChecksum(paperJson: string): string {
   return createHash("sha256").update(paperJson).digest("hex");
 }

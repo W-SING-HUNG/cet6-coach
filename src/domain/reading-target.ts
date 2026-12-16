@@ -89,6 +89,11 @@ export function readingTrainingHref(paperId: string, sectionId: string): string 
   return `/practice/papers/${encodeURIComponent(paperId)}/train/${encodeURIComponent(sectionId)}`;
 }
 
+/** 保留本次从计划进入的任务，供服务端核对交卷归属。 */
+export function plannedReadingHref(href: string, taskId: string): string {
+  return `${href}?${new URLSearchParams({ taskId })}`;
+}
+
 /** 从引用直接得到 URL；引用不合法时返回 null。 */
 export function readingTargetHrefOf(ref: TaskContentRef | null): string | null {
   if (!ref || ref.contentType !== "reading_target") return null;
@@ -97,20 +102,7 @@ export function readingTargetHrefOf(ref: TaskContentRef | null): string | null {
   return readingTrainingHref(target.paperId, target.sectionId);
 }
 
-/**
- * 一个计划任务应该跳到哪。
- *
- * ── 为什么这条规则必须收敛到一处 ──
- *
- * 同一个决定（"点这个任务会去哪"）被三个界面消费：Today 的主导动作、
- * Today 的任务清单、Practice 的"今天计划里的训练"。
- * 早先它们各自写死 `/practice/${task.id}` —— 于是当阅读任务改走
- * Expert Training 之后，只要有一处漏改，学习者就会从那个入口回到
- * 已经被替换掉的旧阅读执行器。把规则写成这个函数，就不存在"某处漏改"。
- *
- * 非阅读任务仍然走旧执行器：写作、翻译、复习、词汇在本次收敛中**保持不变**
- * （它们依赖的是内容库里各自的素材，与真实真题无关）。
- */
 export function taskHrefOf(taskId: string, ref: TaskContentRef | null): string {
+  if (ref?.contentType === "reading_retest") return `/review?${new URLSearchParams({ taskId })}`;
   return readingTargetHrefOf(ref) ?? `/practice/${taskId}`;
 }

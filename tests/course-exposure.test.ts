@@ -17,19 +17,6 @@ import { buildCourseFixture, writeCourseFixture } from "../scripts/course-fixtur
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
 import { planImport, commitImport } from "@/services/paper-import";
 
-/**
- * 课程曝光的**只追加**与**语义边界**测试。
- *
- * 这是本阶段最容易被悄悄破坏的一条约束，因此从三个层面分别固定：
- *
- * 1. **数据库层**：UPDATE / DELETE 必须被 BEFORE 触发器 `RAISE(ABORT)` 阻断
- *    （repository"不提供 update/delete"挡不住直接执行的 SQL）。
- * 2. **服务层**：`course-exposure` 只写曝光，绝不触碰 Expert 台账或旧闭环。
- * 3. **语义层**：曝光**不引用 canonical 题目**作为主身份 ——
- *    一段今天在"未匹配"状态下被学过的材料，日后人工核验出对应关系时，
- *    历史曝光必须仍能被投影到那道题上。若曝光当初写死了 canonical 目标，
- *    这份信息就已经丢了。
- */
 
 let contentRoot: string;
 let db: DbHandle;
@@ -226,21 +213,6 @@ describe("曝光：数据库层只追加（触发器，不是应用层约定）"
   });
 
   it("resetDb 对曝光历史的行为与 Expert 台账**完全一致**（同一条既存约束）", async () => {
-    /**
-     * 实测发现（**既存行为，非本轮引入**）：
-     * `resetDb` 会先删 `learner_profile`，而只追加的观测表以 `profile_id`
-     * 外键引用它，因此当库里存在任何观测行时 `resetDb` 会抛
-     * `FOREIGN KEY constraint failed`。
-     *
-     * 已用对照实验确认这与 Expert 台账的表现**逐字相同**：
-     * 只放一条 `performance_event` 时 `resetDb` 同样失败，
-     * 报错信息一模一样。因此这不是课程层引入的新问题，而是既存工具的一个
-     * 固有边界 —— 本阶段**不修**（超出范围），但如实断言它，
-     * 避免将来有人误以为"课程层让 resetDb 坏了"。
-     *
-     * 它的实际含义是好的那一面：**持有 db 句柄的代码无法借 resetDb
-     * 抹掉只追加的历史** —— 无论是 Expert 观测还是课程曝光。
-     */
     importCourse();
     recordExposure();
     expect(countRows("course_exposure_event")).toBe(1);

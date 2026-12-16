@@ -10,7 +10,6 @@ export type ISODateTime = string; // ISO 8601
 export const SKILLS = ["listening", "reading", "writing", "translation"] as const;
 export type Skill = (typeof SKILLS)[number];
 
-/** CET-6 官方分值权重。用于 planner 分配训练预算，也用于结果的诚实表述。 */
 export const SKILL_WEIGHTS: Record<Skill, number> = {
   listening: 0.35,
   reading: 0.35,
@@ -171,6 +170,7 @@ export const TASK_KINDS = [
   "listening_comprehension",
   "translation_drill",
   "writing_drill",
+  "guided_drill",
   "review",
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
@@ -196,9 +196,10 @@ export type ContentType = (typeof CONTENT_TYPES)[number];
 /**
  * 任务可以引用的目标类型。
  *
- * 三类，且只有第一类是**内容库素材**：
+ * 只有 `ContentType` 对应内容库素材：
  * - `ContentType`：`src/content/practice-library.ts` 的素材。
- * - `review_deck`：复习队列（不是内容文件）。
+ * - `review_deck`：原有复习队列。
+ * - `reading_retest`：当日计划分配的真题阅读复做题目，引用由 JSON 数组编码。
  * - `reading_target`：**真实试卷里某个可训练的阅读大题**。
  *
  * ── 为什么 `reading_target` 不在 `CONTENT_TYPES` 里 ──
@@ -212,4 +213,4 @@ export type ContentType = (typeof CONTENT_TYPES)[number];
  *
  * `contentId` 的编码由 `domain/reading-target.ts` 定义（`paperId::sectionId`）。
  */
-export type TaskContentType = ContentType | "review_deck" | "reading_target";
+export type TaskContentType = ContentType | "review_deck" | "reading_target" | "reading_retest" | "guided_drill";

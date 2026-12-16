@@ -1,31 +1,4 @@
 #!/usr/bin/env node
-/**
- * **本地标注页面**的 E2E 服务启动器（端口 3240）。
- *
- * ── 它存在的唯一理由 ──
- *
- * 被验收的对象是 `GET /` **真实响应字节**里那段内联脚本 ——
- * 也就是 使用者 真正打开的那个页面。要有真实浏览器证据，就必须有一个
- * **真实的回环服务**在监听，并走一次**真实的 token 握手**。
- * 在 spec 里自己 `new Function(...)` 执行脚本只能证明"脚本可执行"，
- * 证明不了"Chromium 加载这个页面时它确实工作"。
- *
- * ── 它绝不碰真实材料 ──
- *
- * - 可标注的正文是**写死的合成字符串**（下面 `SYNTHETIC_PAGES`），
- *   不是任何真实讲义/真题；它带显眼的「合成夹具」标识；
- * - 计划写到 `.e2e/annotation-plan.json`，**不是** `private-content/`；
- * - 不打开数据库（标注服务器在结构上就没有这个能力）。
- *
- * ── token 怎么交给 spec ──
- *
- * `startAnnotationServer` 生成随机 token 并放在 URL 的 **fragment** 里
- * （fragment 不发给服务器）。这里把那条 URL 写进
- * `.e2e/annotation-handoff.json`（**只有 URL，没有任何正文**），
- * spec 读它并导航 —— 因此测到的是真实凭据流程，而不是旁路。
- *
- * 进程常驻，直到 Playwright 关掉它。
- */
 
 import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -43,14 +16,6 @@ import {
   E2E_ANNOTATION_PORT,
 } from "../e2e/config";
 
-/**
- * **原子写盘**：临时文件 + rename。
- *
- * 与 `scripts/course-segment.ts` 的 `writeFileAtomic` 语义相同。
- * 这里内联而不是 import：那个模块在导入时会执行它自己的 CLI 主流程
- * （它是个可执行脚本），导入它会直接 `process.exit(2)`。
- * 语义保持"要么旧内容、要么新内容，绝不出现半截 JSON"。
- */
 function writeFileAtomic(target: string, content: string): void {
   mkdirSync(dirname(target), { recursive: true });
   const temporary = join(dirname(target), `.${Date.now()}.${process.pid}.tmp`);

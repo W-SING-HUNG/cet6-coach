@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes 
 import { cn } from "@/lib/utils";
 
 const fieldBase =
-  "w-full rounded-sm border bg-surface-raised px-3 text-content placeholder:text-content-faint transition-colors disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-70";
+  "coach-field w-full min-w-0 rounded-sm border bg-surface-raised px-3 text-content placeholder:text-content-faint transition-colors disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:opacity-70";
 
 export function Field({
   label,
@@ -22,10 +22,10 @@ export function Field({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-content">
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
+      <label htmlFor={htmlFor} className="text-sm font-medium text-content">
         {label}
-        {suffix ? <span className="ml-1 font-normal text-content-faint">{suffix}</span> : null}
+        {suffix ? <span className="ml-2 text-[13px] font-medium text-accent">{suffix}</span> : null}
       </label>
       {children}
       {error ? (
@@ -57,48 +57,10 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   );
 }
 
-/** 时间选择：常用档位一键切换，避免手输数字。 */
-export function MinuteChips({
-  value,
-  onChange,
-  options = [0, 10, 20, 30, 45, 60, 90, 120],
-  disabled,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-  options?: number[];
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {options.map((option) => {
-        const active = option === value;
-        return (
-          <button
-            key={option}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(option)}
-            aria-pressed={active}
-            className={cn(
-              "tabular h-8 min-w-11 rounded-sm border px-2 text-[13px] font-medium transition-colors",
-              active
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:text-content",
-              disabled && "cursor-not-allowed opacity-55",
-            )}
-          >
-            {option === 0 ? "0" : option}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function ToggleChip({
   active,
   children,
+  className,
   ...props
 }: { active: boolean; children: React.ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
@@ -110,6 +72,7 @@ export function ToggleChip({
         active
           ? "border-accent bg-accent-soft text-accent"
           : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:text-content",
+        className,
       )}
       {...props}
     >

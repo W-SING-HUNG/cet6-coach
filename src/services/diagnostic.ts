@@ -1,6 +1,7 @@
 import { DIAGNOSTIC_ITEMS } from "@/content/diagnostic-bank";
 import {
   applyVocabularyInfluence,
+  asDiagnosticEvidence,
   deriveRecommendations,
   deriveUnassessedNotices,
   deriveWeaknesses,
@@ -59,94 +60,119 @@ export interface SubmitDiagnosticError {
 }
 
 /**
- * 提交诊断并落库。
- *
- * 注意：dimensionResults / weaknesses / recommendations **不落库**，
- * 它们在读取时由确定性规则从原始作答重算。这样做的原因：
- * 避免"规则改了但库里的旧结论没更新"这类静默不一致。
+ * 诊断会话保存原始作答和完成状态。评分结论由作答重算，
+ * 与学习者的当前画像一起提交。
  */
 export function submitDiagnostic(
   repos: Repositories,
   input: { sessionId: string; answers: DiagnosticAnswerInput[] },
 ): SubmitDiagnosticResult | SubmitDiagnosticError {
-  const session = repos.diagnostic.getSession(input.sessionId);
-  if (!session) {
-    return { ok: false, error: "诊断会话不存在，可能已被清理。请重新开始诊断。" };
-  }
+  return repos.transaction(() => {
+    const session = repos.diagnostic.getSession(input.sessionId);
+    if (!session) {
+      return { ok: false, error: "诊断会话不存在，可能已被清理。请重新开始诊断。" };
+    }
 
-  const validAnswers = input.answers.filter((answer) => findItem(answer.itemId) !== null);
-  if (validAnswers.length === 0) {
-    return { ok: false, error: "没有有效的作答内容。" };
-  }
+    const allowed = new Set(session.itemIds);
+    const validAnswers = input.answers.filter((answer) => allowed.has(answer.itemId) && findItem(answer.itemId));
+    if (validAnswers.length === 0) {
+      return { ok: false, error: "没有有效的作答内容。" };
+    }
 
-  const timestamp = nowISO();
-  repos.diagnostic.saveAnswers(
-    session.id,
-    validAnswers.map((answer) => ({
-      itemId: answer.itemId,
-      dimension: answer.dimension,
-      choiceId: answer.choiceId,
-      text: answer.text,
-      skipped: answer.skipped,
-      submittedAt: timestamp,
-    })),
-  );
+    const timestamp = nowISO();
+    repos.diagnostic.saveAnswers(
+      session.id,
+      validAnswers.map((answer) => ({
+        itemId: answer.itemId,
+        dimension: findItem(answer.itemId)!.dimension,
+        choiceId: answer.choiceId,
+        text: answer.text,
+        skipped: answer.skipped,
+        submittedAt: timestamp,
+      })),
+    );
 
-  const graded = gradeSession(repos, session.id);
-  if (!graded) {
-    return { ok: false, error: "诊断评分失败。" };
-  }
-
-  return { ok: true, sessionId: session.id };
+    if (!gradeSession(repos, session.id)) throw new Error("诊断评分失败。");
+    return { ok: true, sessionId: session.id };
+  });
 }
 
 /**
- * 从落库的作答计算完整结论并写入能力画像。
- * 这是唯一会更新 skill_profile 的地方，保证画像与作答始终一致。
+ * 从已保存的作答重新评分，同时更新会话完成状态和能力画像。
  */
 export function gradeSession(repos: Repositories, sessionId: string) {
   const session = repos.diagnostic.getSession(sessionId);
   if (!session) return null;
 
-  const answers = session.answers;
-  const results = scoreDimensions(DIAGNOSTIC_ITEMS, answers);
-  const influenced = applyVocabularyInfluence(results);
-  const weaknesses = deriveWeaknesses(influenced);
-  const recommendations = deriveRecommendations(influenced);
-  // 未评估模块单独成列：它是"重要但尚未测量"，不是弱项，不允许混入 weaknesses
-  const unassessedNotices = deriveUnassessedNotices(influenced);
+  const outcome = scoreSession(session, nowISO());
+  const profile = repos.transaction(() => {
+    repos.diagnostic.completeSession(sessionId, {
+      results: outcome.abilityEvidence.flatMap((r) => r.evidence),
+      dimensionResults: outcome.abilityEvidence,
+      weaknesses: outcome.weaknesses,
+      recommendations: outcome.recommendations,
+      partial: outcome.partial,
+    });
 
-  const answeredCount = answers.filter((a) => !a.skipped).length;
-  const partial = answeredCount < DIAGNOSTIC_ITEMS.length;
-
-  const timestamp = nowISO();
-  const skills = toSkillStates(influenced, answeredCount, timestamp);
-
-  repos.diagnostic.completeSession(sessionId, {
-    results: results.flatMap((r) => r.evidence),
-    dimensionResults: influenced,
-    weaknesses,
-    recommendations,
-    partial,
+    return repos.skillProfile.save(session.profileId, {
+      skills: outcome.skills,
+      dimensions: outcome.abilityEvidence,
+      weaknesses: outcome.weaknesses,
+      recommendations: outcome.recommendations,
+      unassessedNotices: outcome.unassessedNotices,
+      basedOnDiagnosticId: sessionId,
+    });
   });
 
-  const profile = repos.skillProfile.save(session.profileId, {
-    skills,
-    dimensions: influenced,
-    weaknesses,
-    recommendations,
-    unassessedNotices,
-    basedOnDiagnosticId: sessionId,
+  return { ...outcome, profile };
+}
+
+function scoreSession(session: DiagnosticSession, timestamp: string) {
+  // 历史会话按当时实际出现的题目核对。未提供的音频和后来新增的题均不算漏答。
+  const ids = new Set(session.itemIds);
+  const items = DIAGNOSTIC_ITEMS.filter((item) => ids.has(item.id));
+  const byId = new Map(session.answers.map((answer) => [answer.itemId, answer]));
+  const answers = items.flatMap((item) => {
+    const answer = byId.get(item.id);
+    if (!answer || answer.skipped || item.type === "pending_media") return [];
+    const usable = item.type === "mcq"
+      ? item.choices?.some((choice) => choice.id === answer.choiceId)
+      : answer.text?.trim();
+    return usable ? [answer] : [];
+  });
+  const partial = answers.length < items.filter((item) => item.type !== "pending_media").length;
+  // dimensionResults 保留原任务汇总，写译只可用其作答数量。画像与排课单独使用可评估证据。
+  const dimensionResults = applyVocabularyInfluence(scoreDimensions(items, answers));
+  const abilityEvidence = dimensionResults.map(asDiagnosticEvidence);
+  const weaknesses = deriveWeaknesses(abilityEvidence);
+  const recommendations = deriveRecommendations(abilityEvidence);
+  const unassessedNotices = deriveUnassessedNotices(abilityEvidence);
+  const skills = toSkillStates(abilityEvidence, answers.length, timestamp);
+  const review = answers.map((answer) => {
+    const item = findItem(answer.itemId)!;
+    const selected = item.choices?.find((choice) => choice.id === answer.choiceId);
+    const expected = item.choices?.find((choice) => choice.id === item.correctChoiceId);
+    return {
+      id: item.id,
+      dimension: item.dimension,
+      prompt: item.prompt,
+      passage: item.passage,
+      response: selected?.label ?? answer.text!,
+      expected: expected?.label,
+      correct: selected && expected ? selected.id === expected.id : null,
+      explanation: item.explanation,
+    };
   });
 
   return {
-    sessionId,
-    dimensionResults: influenced,
+    sessionId: session.id,
+    dimensionResults,
+    abilityEvidence,
+    review,
     weaknesses,
     unassessedNotices,
     recommendations,
     skills,
-    profile,
     partial,
   };
 }
@@ -154,11 +180,13 @@ export function gradeSession(repos: Repositories, sessionId: string) {
 export type DiagnosticOutcome = NonNullable<ReturnType<typeof gradeSession>>;
 
 /**
- * 读取诊断结果。优先从 skill_profile 读取（那是唯一权威），
- * 但维度明细按当前规则从作答重算，避免历史结果与当前规则不一致。
+ * 读取诊断基线。按当前规则从历史作答重算显示值，保留训练后更新的画像。
  */
 export function getDiagnosticOutcome(repos: Repositories, profileId: string): DiagnosticOutcome | null {
   const profile = repos.skillProfile.get(profileId);
   if (!profile || !profile.basedOnDiagnosticId) return null;
-  return gradeSession(repos, profile.basedOnDiagnosticId);
+  const session = repos.diagnostic.getSession(profile.basedOnDiagnosticId);
+  if (!session || session.profileId !== profileId) return null;
+  const outcome = scoreSession(session, session.completedAt ?? session.startedAt);
+  return { ...outcome, profile };
 }

@@ -44,18 +44,6 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync, openSync, closeSync, readSync } from "node:fs";
 import { join, relative } from "node:path";
 
-/**
- * A fingerprint: a truncated SHA-256 digest plus the token count it was built
- * from.
- *
- * **Digests are deliberately one-way.** They let the guard recognise a phrase
- * without storing it. Do not "helpfully" add the plaintext next to a hash — that
- * would restore the original defect in full.
- *
- * Provenance of this set: recorded in the internal engineering record, which is
- * not part of this distribution. The public repository only needs to know *that*
- * these hashes denote real exam material, not which phrases they denote.
- */
 export interface Fingerprint {
   /** 32 hex characters = 16 bytes of SHA-256 over the normalised tokens. */
   digest: string;
@@ -246,9 +234,8 @@ const BINARY_EXTENSIONS = [
  *
  * ── Why this is not just the extension allow-list ──
  *
- * An independent review (finding F-4) demonstrated the hole: exam prose
- * planted in `leak.md.bak` was invisible to both scanners, because `.bak`
- * was in neither list. A closed allow-list means "every extension nobody
+ * Both scanners need to detect exam prose in files such as `leak.md.bak`.
+ * The `.bak` extension was absent from both lists. A closed allow-list means "every extension nobody
  * thought of is unscanned", and an attacker chooses the extension.
  *
  * The rule is therefore **deny-by-default with a content check**:

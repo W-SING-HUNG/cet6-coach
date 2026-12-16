@@ -44,24 +44,6 @@ import {
   wrapCjk,
 } from "../scripts/course-source-scenarios";
 
-/**
- * 人工分段计划（Manual Segmentation Plan）的合成测试。
- *
- * ── 测试方法学（与 course-intake.test.ts 同源）──
- *
- * - **全部合成夹具**：`multiUnitTranslationFixture` 是虚构的中文练习与英文译文，
- *   不是任何真实 CET 材料，也不是任何真实课程材料。**绝不使用真实 RSVP 文本。**
- * - **真实磁盘 + 真实 PDF 字节**：抽取→分段这条链路真的被走过，
- *   因此"行号越界""覆盖率"这类判据是在真实抽取产物上被验证的。
- * - **断言落在行为上**：不是"函数存在"，而是"这份计划产出了两个段"
- *   "这一行没被指派时门禁拒绝"。
- *
- * ── 为什么这些用例值得存在 ──
- *
- * 人工分段是**唯一会静默丢课程内容**的入口（一份漏掉几行的计划会产出
- * 一份看起来正常、实则缺内容的课程包）。因此覆盖率的负例、
- * 陈旧的负例、重叠的负例比正例更重要。
- */
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -145,23 +127,6 @@ function resolveFixturePlan(
   return resolution.resolved;
 }
 
-/**
- * 构造一份**完整覆盖**的计划（6 页，含页眉家具）。
- *
- * 结构（与夹具的页布局一一对应）：
- *
- * | 单元 | source | reference_translation | notes |
- * | --- | --- | --- | --- |
- * | 1 | p1:2–4 | p2:2–5 | p3:2–5 |
- * | 2 | p4:2–4 | p5:2–5 | —（刻意没有讲解）|
- * | 3 | p6:2–4 | —（**刻意没有参考译文**）| — |
- *
- * 每页的第 1 行是页眉，被**显式**标为 `ignored_furniture`
- * —— 注意它只挂在**第一个单元**下：同一行被两个单元同时认领会是
- * "跨单元重叠"（那确实是错误状态，由另一条用例专门覆盖）。
- *
- * 工具绝不会自己推断"这行是页眉" —— 这条正是被测试守护的语义。
- */
 function fullPlan(assetKey: string, input: {
   courseId: string;
   sourceDigest: string;
@@ -591,7 +556,6 @@ describe("人工分段计划 · 应用（正例）", () => {
       for (const segment of segments) {
         expect(segment.text, "每段必须有原文").toBeTruthy();
         expect(segment.referenceTranslation, "每段必须有参考译文").toBeTruthy();
-        // 页眉绝不出现在正文里
         expect(segment.text ?? "").not.toContain(MULTI_UNIT_HEADER);
       }
     } finally {
@@ -682,7 +646,6 @@ describe("人工分段计划 · 应用（正例）", () => {
       const { result } = await runIntake(env, { plan, courseId: "notes", sourceRoot });
       const first = result.archive.manifest.segments.find((s) => s.title === "翻译练习 1")!;
       expect(first.notes, "单元 1 有讲解范围 ⇒ notes 非空").toBeTruthy();
-      // 人写的语言点必须真的在 notes 里
       expect(first.notes!, "讲解正文必须来自计划指定的范围").toContain("语言点");
       // 系统说明与人的说明分开（都在 notes 里，但都是可分辨的段）
       expect(first.notes!, "系统语义说明必须同时存在").toContain("课程材料");
@@ -709,7 +672,6 @@ describe("人工分段计划 · 应用（正例）", () => {
       expect(result.segmentationPlan.unassigned.length, "显式家具满足覆盖率").toBe(0);
       expect(result.segmentationPlan.channelLineCounts.ignoredFurniture, "6 页各 1 行页眉").toBe(6);
 
-      // 页眉文字**绝不**出现在任何段正文里
       for (const segment of result.archive.manifest.segments) {
         expect(segment.text ?? "", "家具文字不得进入段正文").not.toContain(MULTI_UNIT_HEADER);
         expect(segment.referenceTranslation ?? "").not.toContain(MULTI_UNIT_HEADER);
@@ -1012,18 +974,6 @@ describe("人工分段计划 · 覆盖率与失败关闭（负例）", () => {
       // 证据里只有坐标，**没有正文**
       expect(blocking[0].evidence ?? "", "证据只能含页码/行号，绝不含正文").not.toContain(MULTI_UNIT_HEADER);
 
-      /*
-       * ── 门禁：不可晋升（**因果断言**）──
-       *
-       * F7 指出：早先这里用 `gateOf(...)`（它传 `review: null`），
-       * 而 `review: null` 让 PROMOTABLE **在原理上不可能** ——
-       * 于是 `not.toBe("PROMOTABLE")` 与"未指派内容"无关，
-       * 即使去掉未指派守卫它照样通过。那是**假信心**。
-       *
-       * 现在给一份**把一切能接受的都接受**的复核记录：唯一剩下的
-       * 阻断来源就是 `plan_unassigned_content`（它不可被裁决化解）。
-       * 因此这条断言在"未指派守卫被去掉"时**确实会变红**。
-       */
       const stored = readStoredCandidate("nofurniture", env.candidatesDir);
       const signedReview = acceptAllReviewFor(stored);
       const { gate } = gateWithReview(env, "nofurniture", signedReview);
@@ -1146,13 +1096,6 @@ describe("人工分段计划 · 陈旧与绑定（负例）", () => {
       const ok = await runIntake(env, { plan, courseId: "drift", sourceRoot, writeCandidate: false });
       expect(ok.result.segmentationPlan.applied, "基准计划必须被采用").toBe(true);
 
-      /*
-       * 现在**把源件换掉**（文件名不变，字节变）。
-       *
-       * 这正是任务书要求的那条："源字节一变就必须让计划陈旧。"
-       * 若流水线还在用旧选择器，它会把第 1 页第 2–4 行的**新内容**
-       * 当成练习 1 的原文 —— 一个完全静默的错误结构。
-       */
       const pdfPath = join(sourceRoot, ...pdf.relativePath.split("/"));
       const original = readFileSync(pdfPath);
       writeFileSync(pdfPath, Buffer.concat([original, Buffer.from("\n% mutated bytes\n", "utf8")]));
@@ -1383,7 +1326,6 @@ describe("人工分段计划 · 候选身份", () => {
       expect(evidence.channelLineCounts.ignoredFurniture).toBe(6);
       expect(evidence.unassignedLineCount).toBe(0);
 
-      // 证据里**绝不含**绝对路径，也绝不含正文
       const serialized = JSON.stringify(evidence);
       expect(serialized).not.toMatch(/[A-Za-z]:\\\\/);
       expect(serialized).not.toContain(MULTI_UNIT_SOURCE_1);
@@ -1474,15 +1416,6 @@ describe("人工分段计划 · 候选身份", () => {
  */
 describe("人工分段计划 · F7 计划改动使已签复核陈旧（端到端）", () => {
   it("**投影/计数一致性守卫**本身有效（纯函数，可被直接驱动）", () => {
-    /*
-     * ── 这条用例是为了让那条守卫**可被单独验证** ──
-     *
-     * 它是 F2/F3 的兜底：早先它是 `index.ts` 里的一段内联 `if`，
-     * 于是只有**同时**破坏投影才可能触发它 —— "这条守卫有没有用"
-     * 无法被单独立验证（实测：单独去掉它，任何测试都不变红）。
-     *
-     * 抽成纯函数后可以在这里直接喂给它一对不一致的计数。
-     */
     const counted = { source: 9, referenceTranslation: 8, notes: 4 };
 
     // 完全一致 ⇒ 无偏差
@@ -1556,7 +1489,6 @@ describe("人工分段计划 · F7 计划改动使已签复核陈旧（端到端
 
       expect(checksumB, "计划结构改动必须改变候选校验和").not.toBe(checksumA);
 
-      // 分段摘要必须真的不同（证明 modeEvidence/段结构确实进了摘要）
       expect(
         storedB.recomputed.segmentationDigest,
         "计划改动必须改变分段摘要",
@@ -1847,11 +1779,6 @@ describe("人工分段计划 · 与既有语义的关系", () => {
 
       const { result } = await runIntake(env, { plan, courseId: "matching", sourceRoot, writeCandidate: false });
 
-      /*
-       * 匹配只允许看**主体文本**（翻译段的 text = 中文原文）。
-       * 若参考译文（课程英文译文）进入了匹配投影，那就让"课程答案"
-       * 变成了身份证据 —— 而任务书与既有语义都明确禁止这一点。
-       */
       const segmentTexts = result.archive.metadata.segmentation.materials
         .flatMap((m) => m.segments)
         .map((s) => s.text ?? "");
@@ -2080,11 +2007,10 @@ describe("人工分段计划 · 应用层低层 API", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 10b) F2 / F3 / F6 —— 规范解析结构（每一个范围都进投影、绝不重复、单资产）
 // ---------------------------------------------------------------------------
 
 /**
- * 这一组是 Level-C 评审 F2 / F3 / F6 的**直接回归**。
+ * 本组覆盖服务端操作的回归场景。
  *
  * 三条缺陷都被实测过（真实浏览器代理 / CLI 复现）：
  *
@@ -2459,7 +2385,6 @@ describe("人工分段计划 · F2/F3/F6 规范解析结构（范围不丢、不
 });
 
 // ---------------------------------------------------------------------------
-// 11) Git 忽略（计划绝不进 Git）
 // ---------------------------------------------------------------------------
 
 describe("人工分段计划 · 绝不进 Git", () => {

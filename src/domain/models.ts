@@ -10,6 +10,12 @@ export interface StudyPreferences {
   weekdayMinutes: number;
   /** 周末常规可投入分钟数 */
   weekendMinutes: number;
+  /** 0 为星期日，null 为每周不固定休息。 */
+  weeklyRestDay?: number | null;
+  /** 用户提前留出的休息日期。 */
+  restDates?: readonly ISODate[];
+  /** 保留原目标，但暂停按考试日期排计划。 */
+  examCountdownPaused?: boolean;
 }
 
 export interface LearnerProfile {
@@ -26,7 +32,6 @@ export interface ExamGoal {
   examName: string; // 例如 "CET-6 2026-12"
   examDate: ISODate;
   targetScore: number;
-  /** 历史成绩仅作参考，绝不参与预测；记录它是为了之后的真实基线对比。 */
   scoreHistory: ScoreRecord[];
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
@@ -192,18 +197,70 @@ export interface SkillProfile {
 // 计划与任务
 // ---------------------------------------------------------------------------
 
+export interface StudyCycle {
+  id: string;
+  profileId: string;
+  startOn: ISODate;
+  endOn: ISODate;
+  /** 按摸底、专项、换题、复测的顺序保存天数。旧轮次没有记录时按起止日计算。 */
+  phaseLengths?: number[] | null;
+  /** 强化周期每日的学习预算。普通周期沿用个人设置。 */
+  intensiveMinutes?: number | null;
+  createdAt: ISODateTime;
+}
+
+/** 自备整卷的手动记录。听力、阅读保存答对题数，不换算六级分数。 */
+export interface FullMockResult {
+  cycleId: string;
+  date: ISODate;
+  paper: string;
+  elapsedMinutes: number;
+  listening: number;
+  reading: number;
+  fresh: boolean;
+  strict: boolean;
+  writingPassed: boolean;
+  translationPassed: boolean;
+  /** 仅明确收到未通过的批改结果时标记，未批改不推断失败。 */
+  reviewFailed?: true;
+}
+
+export interface NoteCheck {
+  taskId: string;
+  date: ISODate;
+  outcome: "missed" | "recalled" | "transfer";
+  evidence: string;
+}
+
+export interface MaintenancePreferences {
+  paused: boolean;
+  minutes: number | null;
+  days: number | null;
+  mockDate?: ISODate | null;
+}
+
+export interface MaintenanceLog {
+  date: ISODate;
+  kind: string;
+  title: string;
+  minutes: number;
+  note: string;
+  mock?: FullMockResult;
+}
+
 export interface DailyPlan {
   id: string;
   profileId: string;
   date: ISODate;
   /** 当天实际可用分钟数（可能被用户临时修改） */
   availableMinutes: number;
+  /** 用户仅为这一天选择的时长，null 表示按日历和常规设置。 */
+  todayMinutesOverride?: number | null;
   /** 生成计划时采用的分钟数，用于对比"原计划 vs 实际可用" */
   plannedForMinutes: number;
   tasks: StudyTask[];
   createdAt: ISODateTime;
   updatedAt: ISODateTime;
-  /** 计划被重排的次数。用于呈现"我为你重排过 N 次"这种诚实信息。 */
   revisionCount: number;
   /** 该计划由哪次生成策略产生 */
   generatedBy: "diagnostic_initial" | "deterministic_planner" | "carry_over";
@@ -216,9 +273,20 @@ export interface DailyPlan {
   warnings: string[];
 }
 
+/** 在提交时固定当天的自动名额。旧版无此字段的记录保留原有三轮安排。 */
+export interface NotePlan {
+  intent: "auto" | "pin" | "journal";
+  limit: 0 | 1 | 2;
+  promotedOn?: ISODate;
+}
+
 export interface TaskContentRef {
   contentType: import("./types").TaskContentType;
   contentId: string;
+  /** 仅已完成的闭卷练习使用。空数组表示没有核对笔记，旧版记录无此字段。 */
+  recalledTaskIds?: string[];
+  notePlan?: NotePlan;
+  paperPractice?: import("./paper-practice").PaperPractice;
 }
 
 export interface StudyTask {
@@ -365,7 +433,6 @@ export interface PerformanceEvent {
   responseKind: string;
   responseValue: string | null;
   outcome: "correct" | "incorrect" | "skipped";
-  /** 可靠测量到才有值；未测到为 null，绝不猜。 */
   durationSeconds: number | null;
   /** 真实观测到改答案才为 true。 */
   answerChanged: boolean;
@@ -410,25 +477,6 @@ export const LOCAL_RUBRIC_VERSION = "reading-v1";
 // 课程层（Course Layer）：只追加的课程曝光
 // ---------------------------------------------------------------------------
 
-/**
- * 课程曝光观测。**学习者见过/学过一段课程材料。**
- *
- * ── 它与 `PerformanceEvent` 的区别是本类型存在的全部理由 ──
- *
- * 课程曝光**不是表现证据**。它不含 outcome / score / correct / mastery，
- * 也不指向某道真题 —— 因为一段课程材料完全可能在"还不知道它对应哪道题"
- * 的时候就被学过了（课程层允许未匹配无限期存在）。
- *
- * 一旦把 canonical 目标写进曝光的主身份，那段历史就永久无法在日后
- * 人工核验出对应关系时被**回溯投影**到那道真题上 —— 信息在那时被丢弃了。
- * 因此曝光只引用 `(profile, course, segment, 当时看到的内容版本)`，
- * 链接关系留在 `course_canonical_link`，投影属于后续阶段。
- *
- * 与 `PerformanceEvent` 共享的两条纪律：
- * - **只追加**（数据库触发器守护，不是应用层约定）；
- * - **内容版本参与引用** —— 课程升版后旧曝光仍指向它当时的那一版，
- *   绝不合并成一条。
- */
 export interface CourseExposureEvent {
   id: string;
   profileId: string;

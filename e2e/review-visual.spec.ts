@@ -2,36 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot, shotViewport } from "./helpers";
 import { E2E_REVIEW_BASE_URL, E2E_REVIEW_PAPER_ID } from "./config";
 
-/**
- * **可提交的视觉评审证据**（review-safe）。
- *
- * ── 这套截图解决什么问题 ──
- * 评审需要"能看出布局好坏"的截图，而现有两套都不适合提交：
- *
- * · 主 E2E 实例的篇章只有一句 `"Fixture careful-reading passage."` ——
- *   文本太短，**分栏比例、段落换行、长选项折行、长文滚动、粘性头尾遮挡**
- *   全都看不出来，拍出来是"内容很空"的假象，不能作为布局证据。
- * · 真实试卷实例能拍出真实布局，但截图**含真题正文**，
- *   提交进 Git 会直接违反内容门禁（`tests/architecture.test.ts` 有指纹守卫）。
- *
- * 因此本文件使用**长文本合成夹具**（`scripts/e2e-server-review.ts`）：
- * 语料是合成的通用说明文（每篇约 420 词 / 7 段、选项有整句长度、
- * 长篇阅读 A–O 共 15 段），文本量级接近真实 CET-6 长阅读，
- * 但 **不含任何真实考试内容**，因此可以安全提交。
- *
- * ── 隔离保证 ──
- * · 独立内容根 `.e2e/review-content`、独立数据库 `.e2e/cet6-review.db`、
- *   独立端口 3220。
- * · 内容 `sourceKind` 写死为 `test_fixture`，界面有显眼的「测试夹具」徽标 ——
- *   **不可能冒充真题**。
- * · 这些夹具**从不进入** `private-content/`，也不被 `pnpm content:import` 触及，
- *   更不产生任何学习者观测（不进 Expert 台账）。
- *
- * ── 截图方法 ──
- * · 工作区（固定高度 + 内部滚动）用 `shotViewport`，否则 `fullPage` 会把
- *   `100dvh` 一起放大，拍出"页面被拉长"的失真图。
- * · 文档流页面（Today / Practice / Papers）用 `shot`。
- */
 
 const BASE = E2E_REVIEW_BASE_URL;
 const PAPER = E2E_REVIEW_PAPER_ID;
@@ -119,13 +89,13 @@ async function answerCurrent(page: Page): Promise<boolean> {
   return true;
 }
 
-test.describe("评审视觉证据：桌面 1440×900", () => {
+test.describe("布局测试：桌面 1440×900", () => {
   test("Today — 单一主导动作与宽画布", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${BASE}/today`);
     await page.waitForLoadState("networkidle");
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "接下来做什么" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "review today 1440");
     await shot(page, "review-01-today-1440");
     expect(pageErrors, pageErrors.join("\n")).toHaveLength(0);
@@ -304,7 +274,7 @@ test.describe("评审视觉证据：桌面 1440×900", () => {
   });
 });
 
-test.describe("评审视觉证据：1024×768", () => {
+test.describe("布局测试：1024×768", () => {
   test("仔细阅读 — 分栏仍成立", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 1024, height: 768 });
@@ -321,7 +291,7 @@ test.describe("评审视觉证据：1024×768", () => {
   });
 });
 
-test.describe("评审视觉证据：交叉空转移 / 移动粘性 / 触摸几何（F-1~F-4 回归）", () => {
+test.describe("布局测试：交叉空转移 / 移动粘性 / 触摸几何", () => {
   test("F-1 选词填空：跨空转移后只有一个持有者，且可提交且无重复用词", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -354,7 +324,7 @@ test.describe("评审视觉证据：交叉空转移 / 移动粘性 / 触摸几�
 
     /*
       读回 sessionStorage 的**真相层**：统计该词在全组的持有者数量。
-      评审复现的旧缺陷是这里会看到 2 个持有者。
+      回归测试的旧缺陷是这里会看到 2 个持有者。
     */
     const holders = async () =>
       page.evaluate((word) => {
@@ -411,7 +381,7 @@ test.describe("评审视觉证据：交叉空转移 / 移动粘性 / 触摸几�
     const headerBefore = await header.boundingBox();
     await expect(switcher, "找不到移动端分段控件").toBeVisible();
 
-    // 训练头高度必须稳定（评审实测旧实现会因换行变高）
+    // 训练头高度必须稳定（原布局会因换行变高）
     expect(headerBefore!.height, "训练头高度应等于 --workspace-header-height（52px）").toBeGreaterThanOrEqual(50);
     expect(headerBefore!.height, "训练头不得因换行而变高").toBeLessThanOrEqual(56);
 
@@ -436,11 +406,6 @@ test.describe("评审视觉证据：交叉空转移 / 移动粘性 / 触摸几�
 
     // 粘性条不遮挡正文：材料区在滚动位置下仍有可见文本
     await page.getByRole("tab", { name: /查看原文/ }).click();
-    /*
-      "正文仍可见"的判据用 `caretAnchor`（见文件顶部说明）：
-      早先的 TreeWalker 版本对"整段是单个文本节点"的长文永远返回 0，
-      在滚动位置为 0 时凑巧为真，因此是个假通过。
-    */
     const anchor = await caretAnchor(page);
     expect(anchor.insideMaterial, "分段控件下方命中的不是阅读材料区").toBe(true);
     expect(anchor.snippet.length, "分段控件下方没有可见正文 —— 可能被遮挡").toBeGreaterThan(0);
@@ -525,7 +490,7 @@ test.describe("评审视觉证据：交叉空转移 / 移动粘性 / 触摸几�
   });
 });
 
-test.describe("评审视觉证据：移动端工作面滚动位置记忆（最终验收）", () => {
+test.describe("布局测试：移动端工作面滚动位置记忆", () => {
   /**
    * 移动端两个工作面是**互斥显示**的，而滚动发生在 **document 文档流**上
    * （实测：材料面 `document.scrollHeight` 约 2875px，`window.scrollY` 可达 1200）。
@@ -660,7 +625,7 @@ test.describe("评审视觉证据：移动端工作面滚动位置记忆（最�
   });
 });
 
-test.describe("评审视觉证据：390×844", () => {
+test.describe("布局测试：390×844", () => {
   test("仔细阅读 — 材料态 / 题目态 / 导航器", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 390, height: 844 });

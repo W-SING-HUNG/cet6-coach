@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm papers:review` —— 复核汇总与晋升。
- *
- * ── 本命令的核心原则：机器事实必须**现场重算** ──
- *
- * 早先的实现信任 `candidate.json` 里缓存的值（`verified`、`sourceChecksumDrift`、
- * 旧的门禁结论）。那样一份被手工编辑过的候选文件就能让"已通过"这件事
- * 与磁盘实际状态脱钩。现在：
- *
- * | 来源 | 处理 |
- * | --- | --- |
- * | 源件校验和 / 漂移 | **从磁盘重算** |
- * | 资产字节与校验和 | **从磁盘重算** |
- * | 源保真 / 源完整性 / 结构完整性 / 跨来源绑定 | **从磁盘重算** |
- * | 实体冲突 | **从磁盘重算** |
- * | 候选内容校验和 | **现场计算** |
- * | 人工裁决（`corrections.json` / `review.json`） | 读取（它是**人的决定**，不是机器事实） |
- *
- * 人工裁决只对它**复核过的那份候选校验和**有效；候选内容一变即判定陈旧。
- */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -67,7 +47,6 @@ function verifyAssetsOnDisk(
   let totalBytes = 0;
   for (const asset of assets) {
     // 内存模型用 `relativePath`，磁盘契约用 `path`。
-    // 早先只读 `relativePath`，于是复核时路径为 undefined 并抛
     // "path argument must be of type string"（实测踩到）。
     // 两种形态都要接受 —— 因为同一份数据在内存与磁盘上字段名不同。
     const relativePath = asset.relativePath ?? asset.path;
@@ -125,7 +104,7 @@ async function main(): Promise<void> {
   const metadataPath = join(candidateDir, "candidate.json");
   const paperPath = join(candidateDir, "paper.json");
 
-  console.log("CET-6 Coach · 候选包复核汇总（机器事实现场重算）");
+  console.log("Summit Six · 候选包复核汇总（机器事实现场重算）");
   console.log(`候选：${relative(process.cwd(), candidateDir)}`);
   console.log("");
 
@@ -245,7 +224,6 @@ async function main(): Promise<void> {
 
   // ── 内容身份：必须在**修正应用之后**重算（实测缺陷）──────────────────
   //
-  // 早先在这一步之前算指纹，于是"修正改变了内容、指纹却仍是修正前的值"：
   // 记录与实际内容不符，而流水线只在控制台打一行 `!` 就继续放行。
   //
   // 正确语义：指纹描述的是**当前发布内容**。修正之后它就是新的内容身份，
@@ -607,17 +585,6 @@ async function main(): Promise<void> {
     const sameFingerprint = existingFp === incomingFp;
     const sameBytes = existing.checksum === validated.checksum;
 
-    /**
-     * 版本前进 + 指纹相同 + **字节不同** ⇒ 合法升级。
-     *
-     * 这是本项目的真实情形，不是边缘情况：指纹刻意排除**第三方口语题干**，
-     * 因此"修正听力题干"会让包字节改变、而指纹保持不变。
- * 那类改动是**学习者可见内容**，按策略必须升版本，
-     * 却又不会改变内容身份 —— 于是"指纹相同但版本前进"是**正确**的组合。
-     *
-     * 早先的实现见指纹相同就一律走元数据路径，把这种修正误判为"内容未变"
-     * 并拒绝升级（实测踩到：Q21 噪声修复无法晋升）。
-     */
     if (upgrades && sameFingerprint && !sameBytes) {
       const backupDir = join(getPapersDir(), `.backup-${paperId}-v${existingVersion}`);
       cpSync(targetDir, backupDir, { recursive: true });

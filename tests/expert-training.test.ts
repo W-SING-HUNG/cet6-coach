@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterAll, afterEach } from "vitest";
+import { describe, expect, it, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { TempCleanupError } from "../tools/temp-workspace.mjs";
 import { tmpdir } from "node:os";
@@ -22,17 +22,6 @@ import { commitAnswer, isAnswerChangedForSubmission } from "@/domain/expert-trai
 import { RunNotCompletableError } from "@/repositories/ports";
 import type { PaperQuestion } from "@/content/paper";
 
-/**
- * Expert Training V1 的门禁测试。
- *
- * 覆盖三件事，每件都对应任务里的一条硬要求：
- * 1. **确定性判分** —— 判据只来自真题答案，且未作答不等于答错；
- * 2. **不可变台账** —— 历史观测不能被就地改写，重评只能追加；
- * 3. **真实试卷训练链路** —— 开始 → 作答 → 提交 → 结果 → 回看，且旧路径不受影响。
- *
- * 测试用**合成夹具**（`sourceKind: "test_fixture"`，由夹具构造器写死）。
- * 见 content-policy/PRODUCT_PRINCIPLES.md 第 6.1 节：夹具可合成，但绝不作为学习者内容出现。
- */
 
 let repoDir: string;
 let db: DatabaseSync;
@@ -482,6 +471,49 @@ describe("真实真题阅读训练：开始 → 作答 → 提交 → 回看", (
     expect(reloaded!.result!.summary.skipped).toBe(0);
   });
 
+  it("交卷后进入阅读历史与当地日期的活动统计，重练按完整历史识别", () => {
+    const profileId = onboard();
+    const paper = repos.papers.listPapers()[0];
+    const sectionId = readingSectionId("reading.careful_reading");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 0, 5, 0, 5));
+      const first = startReadingRun(repos, profileId, paper.id, sectionId);
+      if (!first.ok) throw new Error(first.error);
+
+      const session = getReadingSession(repos, profileId, first.run.id)!;
+      const questionId = session.groups[0].questions[0].id;
+      const value = rawAnswerValue(sectionId, questionId);
+      if (value === null) throw new Error("夹具有未配置的答案");
+      const responses = [{ questionId, value }];
+      expect(repos.expert.listCompletedReadingRuns(profileId, 10)).toEqual([]);
+      expect(submitReadingRun(repos, profileId, {
+        runId: first.run.id,
+        responses,
+        elapsedSeconds: 90,
+      }).ok).toBe(true);
+
+      const second = startReadingRun(repos, profileId, paper.id, sectionId);
+      if (!second.ok) throw new Error(second.error);
+      expect(submitReadingRun(repos, profileId, { runId: second.run.id, responses }).ok).toBe(true);
+
+      expect(repos.expert.listCompletedReadingRuns(profileId, 10).map(({ run, repeated }) => ({
+        id: run.id,
+        repeated,
+      }))).toEqual([
+        { id: second.run.id, repeated: true },
+        { id: first.run.id, repeated: false },
+      ]);
+      expect(repos.expert.listCompletedReadingRuns(profileId, 1)[0]?.repeated).toBe(true);
+      expect(repos.expert.readingActivity(profileId, "2026-01-05", "2026-01-05")).toEqual([
+        { date: "2026-01-05", durationSeconds: 90, sessions: 2 },
+      ]);
+      expect(repos.expert.readingActivity(profileId, "2026-01-01", "2026-01-04")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("重复提交被拒绝（一次作答只产生一组事实）", () => {
     const profileId = onboard();
     const paper = repos.papers.listPapers()[0];
@@ -610,7 +642,6 @@ describe("真实真题阅读训练：开始 → 作答 → 提交 → 回看", (
     if (!second.ok) return;
 
     // **关键断言**：页面状态必须指向新会话，且它是进行中的、没有结果。
-    // 修复前这里会返回旧的那个已完成会话，result 非空 —— 用户看到旧结果。
     const state = getSectionTrainingState(repos, profileId, paper.id, sectionId);
     expect(state.ok, state.ok ? "" : state.error).toBe(true);
     if (!state.ok) return;
@@ -1049,7 +1080,7 @@ describe("历史内容版本不匹配时失败关闭", () => {
 // 恰好一次提交
 //
 // 一次提交必须在数据库事务边界上恰好生效一次：重放不翻倍，失败不半写。
-// 这组用例固定住该语义，而不是固定住某次评审的结论。
+// 这组用例固定住该语义，覆盖不同输入下的行为。
 // ---------------------------------------------------------------------------
 
 describe("提交在数据库事务边界上恰好一次", () => {

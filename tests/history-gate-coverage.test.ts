@@ -4,39 +4,6 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/**
- * 历史门禁的**覆盖完整性**回归。
- *
- * ── 它守的那个真实缺陷 ──
- *
- * `.github/workflows/verify.yml` 使用 `actions/checkout@v4` 的默认检出，即
- * **只取 1 个提交**。`audit-history.mjs` 扫的是 `git log --all`，在 depth-1 克隆
- * 上只能看到那一个提交，于是它报 `no internal process vocabulary in 1 message(s)`
- * 并 **PASS** —— 而当时的可达历史有 16 个提交。`audit-object-database.mjs` 确实
- * 会 unshallow，但它在同一 Job 里**排在历史审计之后**，所以绿灯已经发出去了。
- *
- * 实测（4 提交探针仓库，第 3 个提交带合成状态代号）：
- *
- *   历史审计（浅克隆）      → exit 0，"in 1 message(s)"     ← 缺陷
- *   对象审计（触发 unshallow）
- *   历史审计（历史已完整）  → exit 1，"in 4 message(s)"
- *
- * 这不是"已确认发生了新泄露"，但它违反"公开历史必须完整检查"这一验收标准：
- * 绿色的历史结论不能建立在一个被截断的图上。
- *
- * ── 修复的两层 ──
- *
- *   1. workflow 用 `fetch-depth: 0` 取全量历史（把常见情形做对）；
- *   2. `audit-history.mjs` 自带完成度检查：先尝试 unshallow，**然后验证**历史
- *      确实完整；仍不完整就 **fail-closed**。
- *
- * 两层都要有：只有 1，离线/部分成功的 fetch 仍会留下截断图；只有 2，CI 会因为
- * 检出配置而非代码变红，那种红最终会被人关掉。
- *
- * ── 样本只用合成标识 ──
- *
- * 所有代号都是明显虚构的 `PROBE`/`ZPROBE` 系列，不重现任何真实内部状态代号。
- */
 
 const REPO_ROOT = process.cwd();
 const TOOLS = ["audit-history.mjs", "internal-status-code-scan.mjs"];
@@ -124,10 +91,6 @@ function patchAcceptance(repoDir: string, body: string): void {
 
 describe("历史门禁 · 覆盖完整性", () => {
   it("浅克隆上运行历史审计会补齐历史并拒绝祖先违规", () => {
-    /*
-     * 修复前：这里 exit 0、"in 1 message(s)"，祖先违规完全不可见。
-     * 修复后：审计自己 unshallow，看到 4 个提交并拒绝。
-     */
     const probe = makeProbe("hg-ancestor");
     try {
       const before = Number.parseInt(git(probe.shallow, "rev-list", "--count", "HEAD").trim(), 10);
@@ -139,7 +102,6 @@ describe("历史门禁 · 覆盖完整性", () => {
       expect(status, `必须拒绝。输出：\n${out}`).not.toBe(0);
       /* 拒绝原因必须是**祖先提交的说明违规**，而不是别的东西。 */
       expect(out, "必须点名状态代号违规").toMatch(/internal status code/);
-      /* 而且必须真的看到了 4 个提交，而不是 1 个。 */
       expect(out, "必须覆盖全部 4 个提交").toMatch(/in 4 message\(s\)/);
       expect(out, "不得只扫 1 个提交就报结论").not.toMatch(/in 1 message\(s\)/);
 

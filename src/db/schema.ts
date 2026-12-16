@@ -4,7 +4,7 @@
  * 设计原则：
  * - 单一事实来源。派生结果（如诊断维度分）不落库，读时按确定性规则重算，避免状态不一致。
  * - 表数量克制，只覆盖当前阶段真实需要，不做"未来可能有"的空表。
- *   实际数量：**21 张**（20 张业务表 + schema_meta）。以本文件的 DDL 为准 ——
+ *   实际数量：**31 张**（30 张业务表 + schema_meta）。以本文件的 DDL 为准 ——
  *   修改 DDL 后请同步更新此处数字与 README 的 schema 说明。
  * - 字段名与 `src/domain/models.ts` 对齐，未来迁移 Postgres 时改动可控。
  *
@@ -12,7 +12,7 @@
  * `grep -c "^CREATE TABLE IF NOT EXISTS" src/db/schema.ts`
  */
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 16;
 
 /**
  * 连接级 PRAGMA。
@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS learner_profile (
   display_name      TEXT NOT NULL,
   weekday_minutes   INTEGER NOT NULL,
   weekend_minutes   INTEGER NOT NULL,
+  weekly_rest_day   INTEGER DEFAULT 0 CHECK (weekly_rest_day BETWEEN 0 AND 6),
+  rest_dates        TEXT NOT NULL DEFAULT '[]',
+  exam_countdown_paused INTEGER NOT NULL DEFAULT 0 CHECK (exam_countdown_paused IN (0, 1)),
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
 );
@@ -121,6 +124,7 @@ CREATE TABLE IF NOT EXISTS daily_plan (
   profile_id          TEXT NOT NULL REFERENCES learner_profile(id) ON DELETE CASCADE,
   plan_date           TEXT NOT NULL,
   available_minutes   INTEGER NOT NULL,
+  today_minutes_override INTEGER CHECK (today_minutes_override BETWEEN 0 AND 600),
   planned_for_minutes INTEGER NOT NULL,
   generated_by        TEXT NOT NULL,
   revision_count      INTEGER NOT NULL DEFAULT 0,
@@ -609,6 +613,148 @@ BEFORE DELETE ON course_exposure_event
 BEGIN
   SELECT RAISE(ABORT, 'course_exposure_event 是只追加的课程曝光观测，不允许 DELETE');
 END;
+
+-- 阅读错题复做只保存题目身份和调度状态。到期日期为空表示已结束此题的复做。
+CREATE TABLE IF NOT EXISTS reading_retest (
+  id                TEXT PRIMARY KEY,
+  profile_id        TEXT NOT NULL REFERENCES learner_profile(id) ON DELETE CASCADE,
+  paper_id          TEXT NOT NULL REFERENCES exam_paper(id),
+  content_version   INTEGER NOT NULL,
+  section_id        TEXT NOT NULL,
+  group_id          TEXT NOT NULL,
+  question_id       TEXT NOT NULL,
+  question_number   INTEGER,
+  due_on            TEXT,
+  correct_streak    INTEGER NOT NULL DEFAULT 0,
+  lapses            INTEGER NOT NULL DEFAULT 0,
+  last_reviewed_on  TEXT,
+  UNIQUE(profile_id, paper_id, content_version, section_id, group_id, question_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reading_retest_due ON reading_retest(profile_id, due_on);
+
+-- 创建顺序独立于用户选择的日期，也能区分在同一毫秒写入的两轮计划。
+-- 考期提前到未来计划开始之前时，保留原开始日，让服务层显示该轮已提前结束。
+CREATE TABLE IF NOT EXISTS study_cycle (
+  sequence    INTEGER PRIMARY KEY,
+  id          TEXT NOT NULL UNIQUE,
+  profile_id  TEXT NOT NULL REFERENCES learner_profile(id) ON DELETE CASCADE,
+  start_on    TEXT NOT NULL CHECK (date(start_on) IS start_on),
+  end_on      TEXT NOT NULL CHECK (date(end_on) IS end_on),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_cycle_profile ON study_cycle(profile_id, sequence DESC);
+
+-- 单独存储阶段安排，使尚未记录阶段天数的旧轮次继续使用原始的日历分配。
+CREATE TABLE IF NOT EXISTS study_cycle_phases (
+  cycle_id         TEXT PRIMARY KEY REFERENCES study_cycle(id) ON DELETE CASCADE,
+  baseline_days    INTEGER NOT NULL CHECK (baseline_days >= 0),
+  targeted_days    INTEGER NOT NULL CHECK (targeted_days >= 0),
+  transfer_days    INTEGER NOT NULL CHECK (transfer_days >= 0),
+  checkpoint_days  INTEGER NOT NULL CHECK (checkpoint_days >= 0)
+) STRICT;
+
+-- 仅强化计划有独立的时间预算，普通计划和旧记录沿用学习者偏好。
+CREATE TABLE IF NOT EXISTS study_cycle_intensive (
+  cycle_id       TEXT PRIMARY KEY REFERENCES study_cycle(id) ON DELETE CASCADE,
+  daily_minutes  INTEGER NOT NULL CHECK (daily_minutes BETWEEN 60 AND 300)
+) STRICT;
+
+-- 以学习者为单位跨轮次去重。缩短周期只更新 study_cycle 的截止日，保留此前的实测结果。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_study_cycle_owner ON study_cycle(id, profile_id);
+CREATE TABLE IF NOT EXISTS study_cycle_mock (
+  cycle_id            TEXT NOT NULL REFERENCES study_cycle_intensive(cycle_id) ON DELETE CASCADE,
+  profile_id          TEXT NOT NULL,
+  mock_on             TEXT NOT NULL CHECK (date(mock_on) IS mock_on),
+  paper               TEXT NOT NULL CHECK (length(trim(paper)) BETWEEN 1 AND 80),
+  paper_key           TEXT NOT NULL CHECK (length(paper_key) > 0),
+  elapsed_minutes     INTEGER NOT NULL CHECK (elapsed_minutes BETWEEN 1 AND 360),
+  listening           INTEGER NOT NULL CHECK (listening BETWEEN 0 AND 25),
+  reading             INTEGER NOT NULL CHECK (reading BETWEEN 0 AND 30),
+  fresh               INTEGER NOT NULL CHECK (fresh IN (0, 1)),
+  strict              INTEGER NOT NULL CHECK (strict IN (0, 1)),
+  writing_passed      INTEGER NOT NULL CHECK (writing_passed IN (0, 1)),
+  translation_passed  INTEGER NOT NULL CHECK (translation_passed IN (0, 1)),
+  review_failed       INTEGER NOT NULL DEFAULT 0 CHECK (review_failed IN (0, 1)),
+  PRIMARY KEY (profile_id, mock_on),
+  UNIQUE (profile_id, paper_key),
+  FOREIGN KEY (cycle_id, profile_id) REFERENCES study_cycle(id, profile_id) ON DELETE CASCADE
+) STRICT;
+
+-- 只订正当天同一人的整卷用时。补录没有对应任务的历史成绩时不新增训练记录。
+CREATE TRIGGER IF NOT EXISTS study_cycle_mock_correct_duration
+AFTER UPDATE OF elapsed_minutes ON study_cycle_mock
+WHEN NEW.elapsed_minutes <> OLD.elapsed_minutes
+BEGIN
+  UPDATE study_session SET duration_minutes = NEW.elapsed_minutes
+  WHERE profile_id = NEW.profile_id AND kind = 'guided_drill'
+    AND task_id IN (
+      SELECT t.id FROM study_task t JOIN daily_plan p ON p.id = t.plan_id
+      WHERE p.profile_id = NEW.profile_id AND p.plan_date = NEW.mock_on
+        AND t.kind = 'guided_drill' AND t.status = 'completed'
+        AND json_valid(t.content_ref)
+        AND json_extract(t.content_ref, '$.contentType') = 'guided_drill'
+        AND json_extract(t.content_ref, '$.contentId') = 'mock'
+    );
+END;
+
+-- 跨期核对以原始训练为单位，同一条每天只允许记录一次。
+CREATE TABLE IF NOT EXISTS note_check (
+  profile_id TEXT NOT NULL REFERENCES learner_profile(id) ON DELETE CASCADE,
+  task_id    TEXT NOT NULL REFERENCES study_task(id) ON DELETE CASCADE,
+  checked_on TEXT NOT NULL CHECK (date(checked_on) IS checked_on),
+  outcome    TEXT NOT NULL CHECK (outcome IN ('missed','recalled','transfer')),
+  evidence   TEXT NOT NULL CHECK (length(evidence) <= 160),
+  PRIMARY KEY (profile_id, task_id, checked_on)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS maintenance_preferences (
+  cycle_id   TEXT PRIMARY KEY REFERENCES study_cycle_intensive(cycle_id) ON DELETE CASCADE,
+  profile_id TEXT NOT NULL,
+  paused     INTEGER NOT NULL CHECK (paused IN (0,1)),
+  minutes    INTEGER CHECK (minutes BETWEEN 1 AND 600),
+  days       INTEGER CHECK (days BETWEEN 1 AND 7),
+  mock_date  TEXT CHECK (date(mock_date) IS mock_date),
+  FOREIGN KEY (cycle_id, profile_id) REFERENCES study_cycle(id, profile_id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS maintenance_log (
+  cycle_id   TEXT NOT NULL REFERENCES study_cycle_intensive(cycle_id) ON DELETE CASCADE,
+  profile_id TEXT NOT NULL,
+  study_on   TEXT NOT NULL CHECK (date(study_on) IS study_on),
+  kind       TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  minutes    INTEGER NOT NULL CHECK (
+    (kind = 'rest' AND minutes = 0) OR (kind <> 'rest' AND minutes BETWEEN 1 AND 600)
+  ),
+  note       TEXT NOT NULL,
+  mock_json  TEXT CHECK (mock_json IS NULL OR json_valid(mock_json)),
+  PRIMARY KEY (profile_id, study_on),
+  FOREIGN KEY (cycle_id, profile_id) REFERENCES study_cycle(id, profile_id) ON DELETE CASCADE
+) STRICT;
+
+-- 单日预设跟随强化轮次，不提前生成任务，也不改变其他轮次同一天的可用时间。
+CREATE TABLE IF NOT EXISTS study_cycle_day_override (
+  cycle_id   TEXT NOT NULL REFERENCES study_cycle_intensive(cycle_id) ON DELETE CASCADE,
+  plan_date  TEXT NOT NULL CHECK (date(plan_date) IS plan_date),
+  minutes    INTEGER NOT NULL CHECK (minutes BETWEEN 0 AND 600),
+  PRIMARY KEY (cycle_id, plan_date)
+) STRICT;
+
+-- 原创方法练习只记录各课进度，不写入真题证据或模考成绩。
+CREATE TABLE IF NOT EXISTS coach_progress (
+  profile_id TEXT NOT NULL REFERENCES learner_profile(id) ON DELETE CASCADE,
+  lesson_id TEXT NOT NULL,
+  answered INTEGER NOT NULL CHECK (answered > 0),
+  correct INTEGER NOT NULL CHECK (correct BETWEEN 0 AND answered),
+  first_choice INTEGER NOT NULL CHECK (first_choice BETWEEN 0 AND 3),
+  last_choice INTEGER NOT NULL CHECK (last_choice BETWEEN 0 AND 3),
+  last_on TEXT NOT NULL CHECK (date(last_on) IS last_on),
+  round_hits INTEGER NOT NULL CHECK (round_hits BETWEEN 0 AND (2 - answered % 2)),
+  streak INTEGER NOT NULL CHECK (streak BETWEEN 0 AND 2),
+  due_on TEXT CHECK (due_on IS NULL OR (date(due_on) IS due_on AND due_on > last_on)),
+  CHECK ((due_on IS NULL) = (answered % 2 = 1 OR streak = 2)),
+  PRIMARY KEY (profile_id, lesson_id)
+) STRICT;
 `;
 
 /**
@@ -700,23 +846,57 @@ export const MIGRATIONS: Array<{ from: number; to: number; description: string; 
       "该迁移只依赖 CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS，天然幂等",
     statements: [],
   },
+  {
+    from: 9,
+    to: 10,
+    description: "新增阅读错题复做队列，保留原有作答和复习记录",
+    statements: [],
+  },
+  {
+    from: 10,
+    to: 11,
+    description: "保存固定休息日、单独休息日期、考试倒计时偏好和临时学习时间",
+    statements: [
+      "ALTER TABLE learner_profile ADD COLUMN weekly_rest_day INTEGER DEFAULT 0 CHECK (weekly_rest_day BETWEEN 0 AND 6)",
+      "ALTER TABLE learner_profile ADD COLUMN rest_dates TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE learner_profile ADD COLUMN exam_countdown_paused INTEGER NOT NULL DEFAULT 0 CHECK (exam_countdown_paused IN (0, 1))",
+      "ALTER TABLE daily_plan ADD COLUMN today_minutes_override INTEGER CHECK (today_minutes_override BETWEEN 0 AND 600)",
+    ],
+  },
+  {
+    from: 11,
+    to: 12,
+    description: "按学习者保存每一轮的起止日期和阶段天数",
+    statements: [],
+  },
+  {
+    from: 12,
+    to: 13,
+    description: "新增强化计划的每日预算和整卷模考记录，保留原有周期与学习偏好",
+    statements: [],
+  },
+  {
+    from: 13,
+    to: 14,
+    description: "为每轮强化计划单独保存指定日期的学习时间，保留已生成的日计划",
+    statements: [],
+  },
+  {
+    from: 14,
+    to: 15,
+    description: "新增本地短课进度，独立保存练习和间隔复做状态",
+    statements: [],
+  },
+  {
+    from: 15,
+    to: 16,
+    description: "保留历史复习与模考数据，另存跨期核对、写译复核结果和开学维持记录",
+    statements: [
+      "ALTER TABLE study_cycle_mock ADD COLUMN review_failed INTEGER NOT NULL DEFAULT 0 CHECK (review_failed IN (0, 1))",
+    ],
+  },
 ];
 
-/**
- * 结构不变量：在**迁移之后**执行，幂等。
- *
- * 与 `SCHEMA_SQL` 的分工：那里是"表与列的形态"，这里是
- * "需要先整理数据才能成立的结构约束"。
- *
- * 为什么必须放在这一层：早先的查询缺陷（已完成优先）会让用户
- * 反复点"再练一次"却看不到新会话，从而真实积累出**同键多条 in_progress** 行。
- * 在这种库上直接建唯一索引会抛 `UNIQUE constraint failed`，
- * 而它发生在建库阶段 —— 后果是**整个库打不开**，比它要修的问题严重得多。
- * 因此先归一化（把让位的行标为 `abandoned`，不删数据），再建索引。
- *
- * 调用方必须把它与 `SCHEMA_SQL` + 迁移包在同一事务里（见 client.ts），
- * 失败时整体回滚，不留半迁移状态。
- */
 export const INVARIANT_STATEMENTS: Array<{ description: string; statements: string[] }> = [
   {
     description:

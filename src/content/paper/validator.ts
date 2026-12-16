@@ -267,7 +267,7 @@ function normalizeAssets(manifest: ParsedManifest, issues: PaperIssue[]): PaperA
       relativePath = normalizeRelativePath(asset.path);
     } catch (error) {
       /*
-       * ── 措辞纪律（独立评审 F-2 的同类根因）──
+       * ── 措辞纪律──
        *
        * `UnsafePathError` 的消息会回显 manifest 里声明的 `asset.path`。
        * 这些 issue 会出现在复核报告与（经 `packageIssue`）界面上，
@@ -751,7 +751,6 @@ function validatePaperLevel(
   //
   // 为什么是 55 而不是 57：源卷存档 PDF 的 KEYS 表只编号听力（1–25）与阅读（26–55）。
   // 写作与翻译是主观作答项，没有题号（见 SECTION_IS_NUMBERED）。
-  // 早先按 1–57 施加连续性，等于要求一份**不存在的**编号方式 ——
   // 那会让每一份真实试卷都校验失败。
   //
   // 为什么 partial 包允许缺口：题号是试卷上的官方编号，不是数组下标。

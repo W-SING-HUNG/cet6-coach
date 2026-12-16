@@ -13,7 +13,9 @@
  *   pnpm content:import --json             以 JSON 输出报告（便于脚本消费）
  */
 
-import { getRepositories } from "@/repositories/sqlite";
+import { lstatSync } from "node:fs";
+import { getDbFile, openDatabaseReadOnly } from "@/db/client";
+import { createSqliteRepositories, getRepositories } from "@/repositories/sqlite";
 import { planImport, commitImport, type ImportReport } from "@/services/paper-import";
 
 function parseArgs(argv: string[]): { commit: boolean; json: boolean; only: string[] } {
@@ -24,7 +26,7 @@ function parseArgs(argv: string[]): { commit: boolean; json: boolean; only: stri
 }
 
 function printReport(report: ImportReport, commit: boolean, written: number): void {
-  console.log("CET-6 Coach · 真题导入");
+  console.log("Summit Six · 真题导入");
   console.log(`内容根：${report.contentRoot}`);
   console.log(`试卷目录：${report.papersDir}`);
   console.log(`模式：${commit ? "写入（--commit）" : "预演（dry-run，不写数据库）"}`);
@@ -63,11 +65,10 @@ function printReport(report: ImportReport, commit: boolean, written: number): vo
 
   if (commit) {
     console.log(`已写入 ${written} 份试卷索引（同一年同一场次同一套卷只允许一条记录）。`);
-    console.log("");
-    console.log("结果：PASS");
   } else {
     console.log("");
-    if (report.counts.insert === 0 && report.counts.update === 0) {
+    const { insert, update, metadataOnly } = report.counts;
+    if (insert + update + metadataOnly === 0) {
       console.log("没有需要写入的内容（加 --commit 也是空操作）。");
     } else {
       console.log("这是预演。确认无误后加 --commit 真正写入。");
@@ -78,37 +79,40 @@ function printReport(report: ImportReport, commit: boolean, written: number): vo
   }
 }
 
+function previewImport(only: string[]): ImportReport {
+  const dbFile = getDbFile();
+  if (dbFile === ":memory:" || !lstatSync(dbFile, { throwIfNoEntry: false })) {
+    return planImport(null, { only }).report;
+  }
+
+  using db = openDatabaseReadOnly(dbFile);
+  // 较早的数据库还没有试卷索引，预演时按空索引处理，无需升级。
+  const index = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exam_paper'").get();
+  return planImport(index ? createSqliteRepositories(db) : null, { only }).report;
+}
+
 function main(): void {
   const { commit, json, only } = parseArgs(process.argv.slice(2));
-  const repos = getRepositories();
-
-  const plan = planImport(repos, { only: only.length > 0 ? only : undefined });
-
-  if (json) {
-    // 机器可读输出用于验证脚本；dry-run 与 commit 共用一个报告结构
-    if (commit) {
-      const result = commitImport(repos, plan);
-      console.log(JSON.stringify({ dryRun: false, ...result }, null, 2));
-      if (!result.ok) process.exitCode = 1;
-      return;
-    }
-    console.log(JSON.stringify({ dryRun: true, ok: true, report: plan.report, written: 0, error: null }, null, 2));
-    return;
-  }
-
   if (!commit) {
-    printReport(plan.report, false, 0);
+    const report = previewImport(only);
+    if (json) {
+      console.log(JSON.stringify({ dryRun: true, ok: true, report, written: 0, error: null }, null, 2));
+    } else {
+      printReport(report, false, 0);
+    }
     return;
   }
 
-  const result = commitImport(repos, plan);
-  printReport(result.report, true, result.written);
-
-  if (!result.ok) {
-    console.error("");
-    console.error(`导入失败：${result.error}`);
-    process.exitCode = 1;
+  const repos = getRepositories();
+  const result = commitImport(repos, planImport(repos, { only }));
+  if (json) {
+    console.log(JSON.stringify({ dryRun: false, ...result }, null, 2));
+  } else {
+    printReport(result.report, true, result.written);
+    if (!result.ok) console.error(`导入失败：${result.error}`);
+    else if (result.report.discovered > 0) console.log("\n结果：PASS");
   }
+  if (!result.ok) process.exitCode = 1;
 }
 
 main();

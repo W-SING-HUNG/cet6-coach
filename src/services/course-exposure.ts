@@ -234,7 +234,7 @@ function validateExposure(
   }
   if (!integrity.checksumMatches) {
     /*
-     * 措辞与揭示路径一致（P2-B）：**不给校验和片段**。
+     * 措辞与揭示路径一致：**不给校验和片段**。
      * 校验和判定本身完全保留，只是不把私有内容身份的指纹拼进消息。
      *
      * 这条路径当前没有 UI 调用方（`recordCourseExposure` 只被测试用），
@@ -294,19 +294,6 @@ export type RevealSegmentResult =
        * 此时仍然返回正文（学习者需要看到它），但不重复写观测。
        */
       recorded: boolean;
-      /**
-       * 本次下发正文所对应的 `course.json` 校验和。
-       *
-       * 它让"这份正文来自被校验的那一版"成为**可核对**的事实：
-       * 服务层调用方（测试、CLI）能证明下发的正文与索引登记的是同一份，
-       * 而不是漂移后的另一份。
-       *
-       * ── 它**不**出现在 HTTP 响应体里（P2-A）──
-       *
-       * 这是私有内容的**身份**信息。客户端不需要它做任何决定，
-       * 因此端点刻意不下发它（见 `route.ts` 的说明）。上一轮的服务层
-       * 注释声称响应包含它，那与实现不一致 —— 现已对齐。
-       */
       contentChecksum: string;
       /** 索引登记的内容版本（判定时已与请求版本精确比对）。同上，不下发。 */
       indexedContentVersion: number;
@@ -353,31 +340,6 @@ export interface CourseSegmentContent {
   notes: string | null;
 }
 
-/**
- * 揭示一段课程正文，并**先**把 `reveal_requested` 曝光落库。
- *
- * ── 三条不变式（每条都有测试与变异守护）──
- *
- * 1. **一个已验证快照。** 包只读**一次**，校验与下发共用同一份解析结果。
- *    绝不在曝光落库之后再读一次 `course.json` —— 那两次读取之间盘上的
- *    文件可以被换掉，"校验过的内容"与"下发的内容"就不是同一份。
- * 2. **先持久化、后返回正文。** 任何判定不过，返回里没有任何正文字节。
- * 3. **原子幂等。** 同一个揭示动作（同 profile / course / 内容版本 / 段）
- *    只留一条观测，由数据库的确定性身份 + `ON CONFLICT DO NOTHING` 保证，
- *    而不是"先查再插"的应用层竞态。
- *
- * ── 幂等命中**不跳过**校验 ──
- *
- * "此前记录过"只说明这个动作发生过，**不能**证明此刻包仍然完好。
- * 因此每次调用都重新做全部判定；判定不过时即使已有记录也失败关闭。
- *
- * ── 服务端重新确认风险（P0-1）──
- *
- * UI 的确认面板**不是**安全边界。学习者确认的是"页面渲染时他看到的那段
- * 警告"，而页面 GET 与揭示 POST 之间风险可能已经变了（新建链接、池归属
- * 调整、课程包漂移）。因此揭示前必须在服务端重新算一次风险，并把它与
- * 确认过的指纹比对；不一致 ⇒ 拒绝，且**不写任何曝光**。
- */
 export function revealCourseSegment(
   repos: Repositories,
   input: {
@@ -420,15 +382,6 @@ export function revealCourseSegment(
     };
   }
 
-  /*
-   * ③ 在**写入曝光之前**重新评估风险，并比对学习者确认过的指纹。
-   *
-   * 顺序是硬约束：风险判定必须发生在任何副作用之前。若放在落库之后，
-   * 一次被拒绝的揭示仍然留下了曝光记录 —— 而那个记录会让对应真题
-   * 失去严格未见资格，正是本设计要避免的事。
-   *
-   * 风险计算与包快照共用同一个 `cache`：课程包仍然只读一次（P0-3）。
-   */
   const risk = computeRevealRisk(repos, input.courseId, input.segmentId, cache);
   if (!riskFingerprintMatches(risk.fingerprint, input.confirmedRiskFingerprint)) {
     return {
@@ -454,12 +407,6 @@ export function revealCourseSegment(
     occurredAt: input.occurredAt ?? nowISO(),
   });
 
-  /*
-   * ⑤ 用**同一个快照**投影正文。
-   *
-   * 刻意不再调 `readSegmentContent`：那会重新解析 `course.json`，
-   * 于是校验与下发之间出现第二次读取（评审 P0-3 指出的缺陷）。
-   */
   return {
     ok: true,
     event,
@@ -514,7 +461,7 @@ function readVerifiedSnapshot(
   }
   if (!integrity.checksumMatches) {
     /*
-     * ── 措辞纪律（P2-B）：不给学习者看校验和片段 ──
+     * ── 措辞纪律：不给学习者看校验和片段 ──
      *
      * 上一版把 `索引 … / 磁盘 …` 两段截断的 manifest 校验和拼进了
      * 这条**会出现在浏览器里**的错误消息。

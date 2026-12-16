@@ -1,32 +1,30 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertTriangle, ArrowRight, Info, Target, TrendingUp } from "lucide-react";
+import {
+  ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, Headphones,
+  Languages, NotebookText, PenLine, RotateCcw,
+} from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
-import { getDiagnosticOutcome } from "@/services/diagnostic";
+import { getDiagnosticOutcome, type DiagnosticOutcome } from "@/services/diagnostic";
 import { getOnboardingState } from "@/services/onboarding";
 import { Panel, PageHeader } from "@/components/ui/panel";
 import { Notice } from "@/components/ui/states";
-import { Button } from "@/components/ui/button";
-import { DIMENSION_LABELS, MASTERY_LABELS, ASSESSMENT_STATUS_LABELS, SKILL_LABELS, SKILL_WEIGHTS, type AssessmentStatus, type DiagnosticDimension } from "@/domain/types";
-import type { ConfidenceLevel } from "@/domain/models";
+import { DIMENSION_LABELS, DIMENSION_EVIDENCE_REQUIREMENTS, SKILL_LABELS, SKILL_WEIGHTS } from "@/domain/types";
+import { DIAGNOSTIC_RECHECK_PERCENT } from "@/domain/scoring";
+import type { DimensionResult } from "@/domain/models";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "诊断结果" };
 // 结论来自数据库中的作答，必须请求时渲染
 export const dynamic = "force-dynamic";
 
-/**
- * 置信度文案。
- *
- * 关键：low confidence ≠ 没有结论。当 status 为 assessed 时，低置信度表示
- * "这是方向性估计，样本较少"，而不是"信息不足"。把两者说成同一件事，
- * 会让分数与文案互相矛盾（页面上出现"分数 75"却写"证据不足"）。
- */
-const CONFIDENCE_COPY: Record<ConfidenceLevel, { label: string; detail: string; tone: string }> = {
-  low: { label: "方向性估计", detail: "样本较少，方向可参考但不宜当定论", tone: "text-content-faint" },
-  medium: { label: "中等把握", detail: "足以决定先练什么，不足以定论", tone: "text-content-soft" },
-  high: { label: "较高把握", detail: "题量与表现都较一致", tone: "text-accent" },
-};
+const DIMENSIONS = [
+  { dimension: "vocabulary", icon: NotebookText },
+  { dimension: "reading", icon: BookOpen },
+  { dimension: "writing", icon: PenLine },
+  { dimension: "translation", icon: Languages },
+  { dimension: "listening", icon: Headphones },
+] as const;
 
 export default async function DiagnosticResultPage() {
   const repos = getRepositories();
@@ -36,310 +34,239 @@ export default async function DiagnosticResultPage() {
   const outcome = getDiagnosticOutcome(repos, state.profile.id);
   if (!outcome) redirect("/diagnostic");
 
-  const { dimensionResults, weaknesses, recommendations, unassessedNotices, partial } = outcome;
+  const { abilityEvidence, review, weaknesses, recommendations, unassessedNotices, partial } = outcome;
 
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
-        eyebrow="Diagnostic Result"
         title="你的能力画像"
-        lead="下面每个维度的分数是本次作答的稳健估计：答对率会向 50 收缩，题量越少收缩越强，避免把几道题的偶然结果当成能力结论。"
+        lead="先核对答案与原稿，再根据初诊结果选择第一项练习。"
       />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Link href="/today" className="group inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-surface-raised hover:bg-accent-hover">
+          去看今天的计划 <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+        <Link href="/plan" className="inline-flex min-h-11 items-center gap-2 rounded-sm px-3 text-sm font-medium text-accent hover:bg-accent-soft">
+          <CalendarDays aria-hidden className="size-4" /> 安排寒假强化计划
+        </Link>
+      </div>
 
       {partial ? (
         <Notice tone="warn" className="mt-5" title="这是一次部分完成的诊断">
-          有题目被跳过或未作答。跳过的题按「证据不足」处理，不会记为答错，但会降低对应维度的置信度。
-          你可以随时在 Settings 里重新做一次完整诊断。
+          有题目跳过、留空或没有有效选项，已从正确率中排除。音频缺失不计入漏答。
         </Notice>
       ) : null}
 
-      <section className="mt-6">
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-content">五个能力维度</h2>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {dimensionResults.map((result, i) => (
-            <DimensionCard key={result.dimension} result={result} delay={i} />
-          ))}
-        </div>
+      <section className="mt-7">
+        <h2 className="mb-3 text-lg font-semibold text-content">五个能力维度</h2>
+        <Panel as="div" className="divide-y divide-edge py-0 sm:py-0">
+          {DIMENSIONS.map(({ dimension, icon: Icon }) => {
+            const result = abilityEvidence.find((row) => row.dimension === dimension);
+            if (!result) return null;
+            const responses = review.filter((row) => row.dimension === dimension);
+            const notice = unassessedNotices.find((row) => row.dimension === dimension);
+            return (
+              <article key={dimension} className="py-5" data-testid={notice ? "unassessed-section" : undefined}>
+                <div className="flex items-center gap-2.5">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
+                    <Icon aria-hidden className="size-5" />
+                  </span>
+                  <h3 className="text-base font-semibold text-content">{DIMENSION_LABELS[dimension]}</h3>
+                  <DimensionStatus result={result} answered={responses.length > 0} />
+                </div>
+                <div className="mt-2 sm:pl-[46px]">
+                  {notice ? (
+                    <>
+                      <p className="text-sm leading-relaxed text-content-soft">
+                        {notice.detail}
+                      </p>
+                      <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+                        <span className="font-medium text-content">
+                          占卷面 {Math.round(SKILL_WEIGHTS[notice.dimension as keyof typeof SKILL_WEIGHTS] * 100)}%
+                        </span>
+                        {" · "}{notice.nextStep}
+                      </p>
+                    </>
+                  ) : (
+                    <Evidence result={result} review={responses} />
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </Panel>
       </section>
 
-      <section className="mt-8">
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-content">识别到的薄弱项</h2>
-        {weaknesses.length === 0 ? (
-          <Panel className="text-[13px] leading-relaxed text-content-soft">
-            本次诊断没有识别出置信度足够的薄弱项。这通常意味着两种可能：各维度表现接近且都在中等以上，
-            或者题量太少无法形成判断。无论哪种，都建议先按官方分值权重的默认计划练起来，几周后再用训练数据重新评估。
-          </Panel>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {weaknesses.map((weakness) => (
-              <Panel key={weakness.id} className="border-warn/22 bg-warn-soft">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[14px] font-medium text-content">{weakness.label}</p>
-                      <SeverityDots severity={weakness.severity} />
-                    </div>
-                    <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">{weakness.detail}</p>
-                    <p className="mt-2 text-[12px] text-content-faint">
-                      影响模块：
-                      {weakness.affectedSkills.map((skill) => SKILL_LABELS[skill]).join("、")}
-                      {" · "}
-                      来源：{weakness.source === "diagnostic" ? "本次诊断" : weakness.source === "practice" ? "训练记录" : "手动记录"}
-                    </p>
-                  </div>
-                </div>
-              </Panel>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {unassessedNotices.length > 0 ? (
-        <section className="mt-8" data-testid="unassessed-section">
-          <h2 className="mb-1.5 text-[15px] font-semibold tracking-tight text-content">
-            重要但尚未评估
-          </h2>
-          <p className="mb-3 text-[13px] leading-relaxed text-content-soft">
-            以下模块占卷面比重很高，但当前缺少有效测量手段，因此没有分数，也没有强弱结论。
-            它们不是弱项，只是还没有被测量过。
-          </p>
-          <div className="flex flex-col gap-2.5">
-            {unassessedNotices.map((notice) => (
-              <Panel key={notice.dimension} className="border-edge bg-surface-sunken/60">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-[14px] font-medium text-content">{notice.label}</p>
-                  <span
-                    className="rounded-sm border border-edge-strong bg-surface-raised px-1.5 py-0.5 text-[11px] text-content-soft"
-                  >
-                    {ASSESSMENT_STATUS_LABELS.unassessed}
-                  </span>
-                  <span className="font-mono text-[11px] text-content-faint">
-                    占卷面 {Math.round(SKILL_WEIGHTS[notice.dimension as keyof typeof SKILL_WEIGHTS] * 100)}%
-                  </span>
-                </div>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">{notice.detail}</p>
-                <p className="mt-2 text-[12px] leading-relaxed text-content-faint">
-                  下一步：{notice.nextStep}
-                </p>
-              </Panel>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      <section className="mt-8">
-        <h2 className="mb-1.5 text-[15px] font-semibold tracking-tight text-content">初始训练优先级</h2>
-        <p className="mb-3 text-[13px] leading-relaxed text-content-soft">
-          基准权重取 CET-6 官方分值（听力 35%、阅读 35%、写作 15%、翻译 15%），
-          再按诊断结果调整：低于 60 的模块提高占比，明显稳固的模块降低占比，最后归一化。
-          这个权重决定之后每天各模块的训练时长。
-        </p>
-        <div className="overflow-hidden rounded-md border border-edge bg-surface-raised">
-          {recommendations.map((rec, i) => (
-            <div
-              key={rec.skill}
-              className={cn(
-                "flex items-start gap-3 px-4 py-3.5",
-                i !== recommendations.length - 1 && "border-b border-edge",
-              )}
-            >
-              <div className="w-24 shrink-0">
-                <p className="text-[13px] font-medium text-content">{SKILL_LABELS[rec.skill]}</p>
-                <p className="tabular mt-0.5 font-mono text-[11px] text-content-faint">
-                  {Math.round(rec.weight * 100)}%
+      <section className="mt-7">
+        <h2 className="mb-3 text-lg font-semibold text-content">
+          {weaknesses.length ? "识别到的薄弱项 · 待新题验证" : "接下来怎么练"}
+        </h2>
+        <Panel as="div" className="space-y-4">
+          {weaknesses.length === 0 ? (
+            <p className="text-sm leading-relaxed text-content-soft">
+              本次没有需要优先复查的客观题项目。先按常规安排练习，再用未见过的题检查表现。
+            </p>
+          ) : weaknesses.map((weakness) => (
+            <article key={weakness.id} className="flex items-start gap-3">
+              <RotateCcw aria-hidden className="mt-0.5 size-5 shrink-0 text-accent" />
+              <div>
+                <h3 className="font-medium text-content">{weakness.label}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-content-soft">{weakness.detail}</p>
+                <p className="mt-2 text-[13px] leading-relaxed text-content-faint">
+                  相关练习 · {weakness.affectedSkills.map((skill) => SKILL_LABELS[skill]).join("、")}
+                  {" · "}
+                  依据为{weakness.source === "diagnostic" ? "本次诊断" : weakness.source === "practice" ? "训练记录" : "手动记录"}
+                  {" · "}复查优先级 {weakness.severity}/3
                 </p>
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="mb-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-sunken">
+            </article>
+          ))}
+          <p className="border-t border-edge pt-4 text-[13px] leading-relaxed text-content-soft">
+            词汇和阅读分开判断，某一项至少答完 3 题且正确率低于 {DIAGNOSTIC_RECHECK_PERCENT}% 时，建议用新题复查。这条练习参考线无法确定具体错因。
+          </p>
+        </Panel>
+      </section>
+
+      <section className="mt-7">
+        <h2 className="mb-3 text-lg font-semibold text-content">初始训练优先级</h2>
+        <Panel as="div">
+          <p className="mb-4 text-sm leading-relaxed text-content-soft">
+            以下比例供分配练习时间时参考。实际任务还要考虑当天时间和到期复习。
+          </p>
+          <div className="space-y-5">
+            {recommendations.map((rec) => (
+              <div key={rec.skill}>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-content">{SKILL_LABELS[rec.skill]}</span>
+                  <span className={cn(
+                    "rounded-sm px-2 py-0.5 text-xs font-medium",
+                    rec.priority === "core" ? "bg-accent-soft text-accent" : "bg-surface-sunken text-content-soft",
+                  )}>
+                    {rec.priority === "core" ? "核心" : "推荐"}
+                  </span>
+                  <span className="tabular ml-auto text-sm font-semibold text-content">{Math.round(rec.weight * 100)}%</span>
+                </div>
+                <div className="my-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
                   <div
-                    className={cn("h-full", rec.priority === "core" ? "bg-accent" : "bg-content-faint")}
+                    className={cn("h-full rounded-full", rec.priority === "core" ? "bg-accent" : "bg-accent/55")}
                     style={{ width: `${Math.round(rec.weight * 100)}%` }}
                   />
                 </div>
-                <p className="text-[12px] leading-relaxed text-content-soft">{rec.reason}</p>
+                <p className="text-[13px] leading-relaxed text-content-soft">{rec.reason}</p>
               </div>
-              <span
-                className={cn(
-                  "shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-[10px]",
-                  rec.priority === "core"
-                    ? "border-accent/30 bg-accent-soft text-accent"
-                    : "border-edge-strong text-content-faint",
-                )}
-              >
-                {rec.priority === "core" ? "核心" : "推荐"}
-              </span>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </Panel>
       </section>
-
-      <section className="mt-8">
-        <Notice tone="info" title="这个结果能说明什么、不能说明什么">
-          <ul className="mt-1.5 space-y-1.5">
-            <li className="flex gap-2">
-              <Info className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                <strong className="font-medium text-content">能说明</strong>：哪些模块当前明显偏弱，第一批训练应该把时间放在哪里。
-              </span>
-            </li>
-            <li className="flex gap-2">
-              <Info className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                <strong className="font-medium text-content">不能说明</strong>：你的 CET-6 分数会是多少。这次诊断只有十几道题，
-                不足以支撑分数预测，本产品也不会做没有验证依据的预测。
-              </span>
-            </li>
-            <li className="flex gap-2">
-              <Info className="mt-0.5 size-3.5 shrink-0" />
-              <span>
-                <strong className="font-medium text-content">听力</strong>：CET-6 听力考的是音频理解，
-                当前没有音频素材，因此它<strong className="font-medium text-content">尚未有效评估</strong> ——
-                既不是低分，也不是高分，训练权重暂按官方基准保留。
-              </span>
-            </li>
-          </ul>
-        </Notice>
-      </section>
-
-      <div className="mt-8 flex flex-col items-start gap-3 border-t border-edge pt-6 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-2 text-[13px] text-content-faint">
-          <Target className="size-4" />
-          今日计划已根据这份画像生成。
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/progress">
-            <Button variant="secondary" icon={<TrendingUp className="size-4" />}>
-              查看完整进度
-            </Button>
-          </Link>
-          <Link href="/today">
-            <Button icon={<ArrowRight className="size-4" />}>去看今天的计划</Button>
-          </Link>
-        </div>
-      </div>
+      <Notice className="mt-5" title="为什么进度页的数字可能不同？">
+        这里展示初诊的实际正确率。进度中的能力估计会对少量作答作保守调整，阅读还会参考词汇表现。
+      </Notice>
+      <a href="#main" className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
+        回到顶部
+      </a>
     </div>
   );
 }
 
-function DimensionCard({
-  result,
-  delay,
-}: {
-  result: {
-    dimension: DiagnosticDimension;
-    rawScore: number;
-    adjustedScore: number;
-    mastery: string;
-    confidence: ConfidenceLevel;
-    status: AssessmentStatus;
-    unassessedReason: string | null;
-    gradedItems: number;
-    skippedItems: number;
-  };
-  delay: number;
-}) {
-  // 未评估：不给分数、不给强弱、不给置信度。
-  // 显示 0 分或"薄弱"都会把"没测过"曲解成"水平差"，这是测量有效性问题。
-  if (result.status === "unassessed") {
-    return (
-      <Panel className={cn("reveal border-edge bg-surface-sunken/60", `reveal-${Math.min(delay + 1, 4)}`)}>
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="text-[14px] font-medium text-content">{DIMENSION_LABELS[result.dimension]}</p>
-          <span
-            data-testid="unassessed-badge"
-            className="shrink-0 rounded-sm border border-edge-strong bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-content-soft"
-          >
-            尚未有效评估
-          </span>
-        </div>
-        <div
-          aria-hidden
-          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full border border-dashed border-edge-strong bg-transparent"
-        />
-        <p className="mt-2.5 text-[12px] leading-relaxed text-content-soft">
-          {result.unassessedReason ?? "该维度当前缺少有效测量手段。"}
-        </p>
-        <p className="mt-1.5 font-mono text-[11px] text-content-faint">无音频样本 · 不产生分数</p>
-      </Panel>
-    );
-  }
-
-  // 证据不足：测量机制存在，但本次会话没有足够有效证据 → 不显示分数。
-  if (result.status === "insufficient_evidence") {
-    return (
-      <Panel className={cn("reveal border-edge bg-surface-sunken/40", `reveal-${Math.min(delay + 1, 4)}`)}>
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="text-[14px] font-medium text-content">{DIMENSION_LABELS[result.dimension]}</p>
-          <span
-            data-testid="insufficient-badge"
-            className="shrink-0 rounded-sm border border-edge-strong bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-content-soft"
-          >
-            证据不足
-          </span>
-        </div>
-        <div
-          aria-hidden
-          className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full border border-dashed border-edge-strong bg-transparent"
-        />
-        <p className="mt-2.5 text-[12px] leading-relaxed text-content-soft">
-          这个维度可以测，但本次作答的有效样本不够，因此不给分数也不下结论。
-          完成该维度的题目后，这里会更新为可参考的估计。
-        </p>
-        <p className="mt-1.5 font-mono text-[11px] text-content-faint">
-          计分 {result.gradedItems} 题
-          {result.skippedItems > 0 ? ` · 跳过 ${result.skippedItems} 题` : ""} · 未形成结论
-        </p>
-      </Panel>
-    );
-  }
-
-  const confidence = CONFIDENCE_COPY[result.confidence];
+function DimensionStatus({ result, answered }: { result: DimensionResult; answered: boolean }) {
+  const { dimension, status } = result;
+  const subjective = dimension === "writing" || dimension === "translation";
+  const label = status === "unassessed" ? "尚未有效评估"
+    : subjective ? answered ? "待人工复核" : "未作答"
+    : status !== "assessed" ? "证据不足" : result.confidence === "low" ? "方向性估计" : "本次表现";
   return (
-    <Panel className={cn("reveal", `reveal-${Math.min(delay + 1, 4)}`)}>
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="text-[14px] font-medium text-content">{DIMENSION_LABELS[result.dimension]}</p>
-        <p className="tabular text-xl font-semibold text-content">{result.adjustedScore}</p>
-      </div>
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-        <div
-          className={cn(
-            "h-full transition-[width] duration-500",
-            result.confidence === "low"
-              ? "bg-content-faint/45"
-              : result.adjustedScore < 40
-                ? "bg-danger/70"
-                : result.adjustedScore < 58
-                  ? "bg-warn/70"
-                  : "bg-accent",
-          )}
-          style={{ width: `${result.adjustedScore}%` }}
-        />
-      </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-        <span className="text-content-soft">{MASTERY_LABELS[result.mastery as keyof typeof MASTERY_LABELS]}</span>
-        <span className={confidence.tone} title={confidence.detail}>
-          {confidence.label}
-        </span>
-      </div>
-      <p className="mt-1.5 font-mono text-[11px] text-content-faint">
-        计分 {result.gradedItems} 题{result.skippedItems > 0 ? ` · 跳过 ${result.skippedItems} 题` : ""} · 原始正确率{" "}
-        {result.rawScore}%
-      </p>
-    </Panel>
+    <span
+      data-testid={status === "unassessed" ? "unassessed-badge" : status !== "assessed" && !subjective ? "insufficient-badge" : undefined}
+      className={cn(
+        "ml-auto rounded-full px-2.5 py-1 text-xs font-medium",
+        subjective && answered ? "bg-warn-soft text-warn" : "bg-surface text-content-soft",
+      )}
+    >
+      {label}
+    </span>
   );
 }
 
-function SeverityDots({ severity }: { severity: number }) {
+type Review = DiagnosticOutcome["review"];
+
+function Evidence({ result, review }: { result: DimensionResult; review: Review }) {
+  const { dimension, status, skippedItems, gradedItems } = result;
+  const subjective = dimension === "writing" || dimension === "translation";
+  const answered = review.length;
+  const hits = review.filter((item) => item.correct === true).length;
+  const check = dimension === "writing"
+    ? "核对开头是否表达立场，理由和例子能否支持观点。"
+    : "逐句对照中文，检查时间、数量和逻辑关系有无遗漏或误译。";
   return (
-    <span aria-label={`严重程度 ${severity} / 3`} className="flex gap-0.5">
-      {[1, 2, 3].map((level) => (
-        <span
-          key={level}
-          aria-hidden
-          className={cn("size-1.5 rounded-full", level <= severity ? "bg-warn" : "bg-edge-strong")}
-        />
-      ))}
-    </span>
+    <>
+      {subjective ? (
+        <p className="text-sm leading-relaxed text-content-soft">
+          {answered ? `已保存 ${answered} 份作答。请找有批改经验的人一起` : "先独立写一份，再"}{check}
+          关键词命中无法判断表达质量，暂不给分。
+        </p>
+      ) : (
+        <>
+          <div className="tabular flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-content">
+            <span>
+              {answered ? `答对 ${hits}/${gradedItems} 题` : "暂无有效作答"}
+              {skippedItems ? ` · 未答 ${skippedItems} 题` : ""}
+            </span>
+            {status === "assessed" ? <span className="text-accent">本次正确率 {result.rawScore}%</span> : null}
+          </div>
+          {status === "assessed" ? (
+            <>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
+                <div className="h-full rounded-full bg-accent" style={{ width: `${result.rawScore}%` }} />
+              </div>
+              <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+                {dimension === "reading" ? "只测了一篇文章，建议用另一篇限时验证。" : "词义和音标题只反映这组题的表现。"}
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+              本次有效作答不足 {DIMENSION_EVIDENCE_REQUIREMENTS[dimension].minValidItems} 题，暂不判断强弱。
+            </p>
+          )}
+        </>
+      )}
+      {answered ? <AnswerReview items={review} /> : null}
+    </>
+  );
+}
+
+function AnswerReview({ items }: { items: Review }) {
+  const openResponse = items[0].correct === null;
+  return (
+    <details className="group mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 font-medium text-accent hover:underline">
+        {openResponse ? "查看我的原文" : "核对作答和解析"} · {items.length} 题
+        <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+      </summary>
+      {items[0].dimension === "reading" && items[0].passage ? (
+        <p className="prose-reading rounded-md bg-surface p-4 whitespace-pre-wrap text-content" lang="en">
+          {items[0].passage}
+        </p>
+      ) : null}
+      <ol className="divide-y divide-edge">
+        {items.map((item, i) => (
+          <li key={item.id} className="space-y-2 py-4 last:pb-0">
+            <p className="text-base font-medium text-content">
+              <span className="mr-2 text-accent">{i + 1}.</span>{item.prompt}
+            </p>
+            {item.passage && item.dimension !== "reading" ? <p>{item.passage}</p> : null}
+            <p className={cn(
+              "rounded-sm px-3 py-2",
+              item.correct === false ? "bg-warn-soft text-warn" : "bg-surface text-content",
+            )}>
+              {item.correct ? <Check aria-hidden className="mr-1 inline size-4 text-succ" /> : null}
+              {item.correct === null ? "我的原文" : item.correct ? "答对" : "我选了"}
+              {" · "}<span lang="en" className="whitespace-pre-wrap">{item.response}</span>
+            </p>
+            {item.correct === false ? <p className="font-medium text-accent">参考答案 · {item.expected}</p> : null}
+            {item.explanation ? <p className="text-content-soft">{item.explanation}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

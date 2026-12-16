@@ -149,7 +149,7 @@ export class NormalizedPackageImporter implements PaperPackageImporter {
         resolved = resolveWithinRoot(handle.absolutePath, asset.relativePath);
       } catch {
         /*
-         * ── 措辞纪律（独立评审 F-2 的同类根因）──
+         * ── 措辞纪律──
          *
          * `UnsafePathError` 的消息会回显被拒绝的 `asset.relativePath`。
          * 这个字符串最终会经 `packageIssue` 出现在界面上，而 manifest 是

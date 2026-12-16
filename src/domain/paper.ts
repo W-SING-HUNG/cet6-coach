@@ -38,13 +38,6 @@ export const PAPER_SESSION_LABELS: Record<PaperSession, string> = {
 // 来源与核验
 // ---------------------------------------------------------------------------
 
-/**
- * 内容来源类型。
- *
- * 这是产品内容策略的核心字段：**绝不允许**测试夹具或示例数据
- * 以 `real_past_paper` 的身份出现在生产界面里。
- * 三种值互斥，没有"看起来像真题"这种中间态。
- */
 export const PAPER_SOURCE_KINDS = ["real_past_paper", "sample", "test_fixture"] as const;
 export type PaperSourceKind = (typeof PAPER_SOURCE_KINDS)[number];
 
@@ -92,14 +85,6 @@ export const PAPER_POOL_LABELS: Record<PaperPool, string> = {
   mock_reserve: "模考保留",
 };
 
-/**
- * 试卷的练习状态。
- *
- * 诚实性约束：`partially_practiced` / `completed` 需要"试卷级作答记录"作为证据。
- * Phase 2 尚未把作答关联到试卷，因此仓库层只会返回 `untouched` 与 `reserved_mock`。
- * 这两个未接入的状态保留在类型里，是为了让接入时不改变调用方的类型契约 ——
- * 但**不得**在没有数据来源的情况下凭空产生它们。
- */
 export const PAPER_PROGRESS_STATES = ["untouched", "partially_practiced", "completed", "reserved_mock"] as const;
 export type PaperProgressState = (typeof PAPER_PROGRESS_STATES)[number];
 
@@ -117,32 +102,6 @@ export const PAPER_PROGRESS_STATES_WITH_EVIDENCE: PaperProgressState[] = ["untou
 // 训练池策略（唯一权威判定）
 // ---------------------------------------------------------------------------
 
-/**
- * 一份试卷是否**可以作为日常训练材料开始**。
- *
- * ── 为什么这必须是一个具名谓词，而不是散落的 `pool === "mock_reserve"` ──
- *
- * "模考保留"是一条**产品策略**，不是某个页面的显示细节：
- *
- *   刻意留住没做过的真题，后面才能用真正没见过的卷子做模考。
- *   未触碰的材料是有限资源，不是可随意消耗的余额。
- *   （PRODUCT_PRINCIPLES 第 7 条）
- *
- * 它曾经只在部分路径上被遵守：`/practice` 列表页排除了保留卷，
- * 但**试卷详情页仍渲染「开始训练」**，而 `startReadingRun` 也不看池归属 ——
- * 实测结果是保留卷能被真的开始并写入 `learning_run`，
- * 也就是"保留"只是界面上的说法，不是实际约束。
- *
- * 因此判据收敛到这一个函数：**服务层用它做权威守卫，页面用它决定显示什么**。
- * 页面各自写一份 `pool === "mock_reserve"` 必然漂移 —— 那正是本缺口产生的方式。
- *
- * ── 发现（listable）≠ 可开始（startable）──
- *
- * 保留卷的**结构**仍应可见（来源、核验状态、大题清单、查看结构），
- * 因为用户需要知道"库里有什么、它为什么被保留"。
- * 本谓词只回答"能不能**开始练**"，不回答"能不能看" ——
- * 调用方不要拿它去过滤浏览列表。
- */
 export function isPaperStartableForPractice(record: { pool: PaperPool }): boolean {
   return record.pool === "training";
 }
@@ -250,18 +209,6 @@ export const SECTION_QUESTION_COUNTS: Record<PaperSectionType, number> = {
   translation: 1,
 };
 
-/**
- * 哪些部分参与**官方题号编号**。
- *
- * 实测依据（2024-12 第 1 套**源卷存档 PDF** 第 9 页的 KEYS 表）：
- * 题号只覆盖 Part II 听力（1–25）与 Part III 阅读（26–55），
- * **写作（Part I）与翻译（Part IV）没有题号** —— 它们是主观作答项，
- * 存档 KEYS 表里也不出现（无客观答案）。
- *
- * 这个区分不是格式细节：它决定"题号连续性"这条校验该怎么施加。
- * 早先的模型假定整卷从写作编号到翻译（1–57），是**对考试本身的事实误判** ——
- * 真实试卷的作答项编号止于 55。现已按源卷材料纠正。
- */
 export const SECTION_IS_NUMBERED: Record<PaperSectionType, boolean> = {
   writing: false,
   "listening.long_conversation": true,

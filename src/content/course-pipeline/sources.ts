@@ -1,44 +1,3 @@
-/**
- * 源目录清点（raw private course directory → immutable inventory）。
- *
- * ── 这个模块是整条流水线的信任边界 ──
- *
- * 它是产品里唯一一处"用户可控路径直接决定读哪些文件"的地方之一
- * （另一处是既有的 `resolveWithinRoot`）。因此所有遍历与安全判定都收敛在这里。
- *
- * ── 清点必须是**不可变事实**，不是"尽量读一下" ──
- *
- * 每一个文件都记录 `bytes` + `sha256`。这两项 + 相对路径构成源快照摘要
- * （`SourceInventory.digest`）。由此：
- *
- *   **源字节一变，候选就必须陈旧。**
- *
- * 若只记文件名，那么"使用者 把 PDF 换成另一份、文件名没变"这件事
- * 会完全不可见 —— 而候选包的所有证据都建立在那份 PDF 的文本上。
- *
- * ── 安全模型 ──
- *
- * 威胁来自**目录内容**（它可能是从别处解压来的）：
- * - 符号链接指到源根之外（`lecture.pdf` 实为 `~/.ssh/id_rsa`）
- * - 目录联接 / 硬链接造成的重复与循环
- * - 极深的嵌套（磁盘上有，逻辑上没有）
- * - 非法设备文件（命名管道会让 `readFile` 永久挂住）
- *
- * 处置：**拒绝并登记**，不静默跳过。源根之外的内容绝不读取。
- *
- * ── 为什么遍历只有**一份实现**（A1 只读检查工作台引入）──
- *
- * A1 需要两种粒度：**只看元数据**（首屏目录树，不解析正文）与
- * **按字节检查**（用户勾选之后的抽取）。若为前者另写一个遍历函数，
- * 就会出现第二套"什么算逃逸、什么算越界"的判据 —— 而两套判据必然漂移，
- * 且漂移的那一套会静默地少拒一个形态。
- *
- * 因此本文件把遍历收敛成**唯一一个** `traverseSourceTree`：
- * 两道防线（`realpathSync` 后 `isWithin`、`fstat` 确认常规文件）、
- * 深度与数量上限、确定性的排序，全部只写一次。
- * `scanSourceDirectory`（读字节）与 `scanSourceTree`（只读元数据）
- * 都只是它的薄包装。
- */
 
 import { createHash } from "node:crypto";
 import { openSync, closeSync, fstatSync, readSync, readdirSync, realpathSync, statSync, existsSync } from "node:fs";
@@ -257,13 +216,6 @@ export function assetKeyOf(relativePath: string): string {
 // 文件读取（拒绝非普通文件）
 // ---------------------------------------------------------------------------
 
-/**
- * 读取一个普通文件的内容。
- *
- * 刻意**不用 `readFileSync`**：命名管道（FIFO）会让它永久阻塞，
- * 而"清点一个用户给的目录"绝不能因为目录里有个 FIFO 就挂住。
- * 因此先 `fstat` 确认是普通文件，再按已知长度读。
- */
 function readRegularFile(absolutePath: string): Buffer {
   const fd = openSync(absolutePath, "r");
   try {
@@ -316,7 +268,6 @@ interface TraversalSink {
 
 interface TraversalOptions {
   ignoreHidden: boolean;
-  /** **只读元数据**时为 false —— 绝不打开文件句柄。 */
   readContent: boolean;
   selection: SourceSelection | null;
 }
@@ -397,7 +348,6 @@ function traverseSourceTree(
           continue;
         }
         if (!isWithin(realRoot, realTarget)) {
-          // 这是最关键的一条：源目录里的软链接指向根外时，**绝不读取它**。
           sink.onRejected(
             childRelative,
             "符号链接指向源根之外 —— 拒绝读取（源根之外的内容不属于这次导入）",
@@ -465,7 +415,6 @@ function traverseSourceTree(
         sha256 = createHash("sha256").update(bytes).digest("hex");
         size = bytes.length;
       } else {
-        // 元数据模式：只取磁盘上的字节数，**绝不打开文件句柄**
         try {
           size = statSync(childPath).size;
         } catch (error) {
@@ -499,11 +448,6 @@ function traverseSourceTree(
 // ---------------------------------------------------------------------------
 
 export interface ScanSourceOptions {
-  /**
-   * 源根标签（**只有目录名**，不含绝对路径）。
-   *
-   * 它会被写进候选包，因此绝不允许是绝对路径 —— 见 `assertNoAbsolutePaths`。
-   */
   sourceRootLabel?: string;
   /** 忽略隐藏条目（`.` 开头）。默认 true，但会登记被忽略的数量。 */
   ignoreHidden?: boolean;
@@ -692,16 +636,6 @@ export function computeStructureDigest(files: SourceTreeFile[]): string {
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
 
-/**
- * **只读元数据**遍历：列出目录与文件，**绝不打开文件句柄**。
- *
- * 它存在的理由是具体的：真实课程目录可能有一份几十 MB 的 PDF 与整段音频。
- * 首屏"这个目录里有什么"不应该把每一个文件都哈希一遍 ——
- * 那既慢，又在用户**还没有选择**任何东西时就做了远超必要的 I/O。
- *
- * 安全保证与 `scanSourceDirectory` **完全同一份**（见 `traverseSourceTree`）：
- * 逃逸的符号链接、设备文件、深度与数量上限的处理一字不差。
- */
 export function scanSourceTree(
   sourceRoot: string,
   options: { ignoreHidden?: boolean; selection?: SourceSelection; sourceRootLabel?: string } = {},
@@ -854,7 +788,6 @@ export function assertNoAbsolutePaths(inventory: SourceInventory, sourceRoot: st
     if (isAbsolute(asset.relativePath)) {
       throw new SourceScanError(`清点结果里出现了绝对路径：${asset.relativePath}`);
     }
-    // 路径必须真的落在源根内（纯字符串检查）
     const rebased = resolve(absoluteRoot, asset.relativePath.split("/").join(sep));
     if (!isWithin(absoluteRoot, rebased)) {
       throw new SourceScanError(`清点结果里的路径逃出了源根：${asset.relativePath}`);

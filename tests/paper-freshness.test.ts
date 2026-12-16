@@ -38,24 +38,6 @@ import { planImport, commitImport } from "@/services/paper-import";
 import { listReadingTargetCandidates } from "@/services/reading-plan";
 import { startReadingRun } from "@/services/expert-training";
 
-/**
- * 模考**新鲜度**（Course Exposure → Mock Freshness）的行为矩阵。
- *
- * ── 这组测试守护的那条新语义 ──
- *
- * 系统此前已守住「课程曝光 ≠ 表现证据」。本阶段补上第二条：
- *
- *     **课程曝光到已核验的真题内容 ≠ 这份试卷仍然「完全没见过」。**
- *
- * ── 为什么每一例都要走**真实**的磁盘与数据库 ──
- *
- * 这条能力的全部风险在于「结论与实际事实脱钩」：库里写着 pristine，
- * 而学习者其实已经看过。因此每个用例都真实写入课程包 / 试卷包（临时目录），
- * 真实导入，真实记录曝光，真实核验链接 —— 不做任何 mock。
- * 唯一被直接调用（不经磁盘）的是 domain 层的纯函数，那正是它被抽出来的原因。
- *
- * ── 编号与任务书的 22 条行为用例一一对应 ──
- */
 
 let contentRoot: string;
 let db: DbHandle;
@@ -152,7 +134,6 @@ function countRows(table: string): number {
   return Number(row.c);
 }
 
-/** 所有与「表现证据 / 学习结论」相关的表 —— 曝光绝不允许写入它们。 */
 const EVIDENCE_TABLES = [
   "learning_run",
   "performance_event",
@@ -836,8 +817,8 @@ describe("新鲜度 · 目标粒度保留、整卷失败关闭（用例 12 / 13 
 
     const freshness = getPaperFreshness(repos, PROFILE_A, PAPER_A);
     const text = explainPaperFreshness(freshness);
-    // 必须说明「不代表会/不会做」，且不得出现掌握度 / 分数 / 弱项措辞。
-    expect(text).toContain("不代表");
+    // 已读记录与答题结果分开，文案只说明接触范围。
+    expect(text).toContain("接触记录与答题表现分开统计");
     for (const forbidden of ["掌握度", "正确率", "得分", "弱项", "水平", "能力分"]) {
       expect(text, `原因文案不得出现表现性措辞「${forbidden}」`).not.toContain(forbidden);
     }
@@ -1253,14 +1234,6 @@ describe("新鲜度 · 曝光事件种类登记表", () => {
   });
 
   it("**只有** reveal_requested ⇒ uncertain（潜在接触），绝不是 pristine 也不是 exposed", () => {
-    /*
-     * P0-5 的核心行为判据。
-     *
-     * 揭示请求只说明"学习者要求看"，不证明他读到了。因此：
-     * - 不是 `exposed`（那需要已证明接触）；
-     * - 更不是 `pristine`（请求本身就是反向证据）；
-     * - 只能是 `uncertain`（无法证明仍未见）。
-     */
     importBothPapers();
     importCourse();
 
@@ -1423,12 +1396,6 @@ describe("新鲜度 · 曝光事件种类登记表", () => {
   });
 
   it("`reveal_requested` 是潜在接触，其余四种是已确认接触", () => {
-    /*
-     * 这是 P0-5 的登记表级判据。
-     *
-     * 揭示只记录"学习者要求看"，它不证明正文被送达或被读 ——
-     * 因此它不能进入 `exposed`（已证明接触），只能进入 `uncertain`。
-     */
     for (const eventType of COURSE_EXPOSURE_EVENT_TYPES) {
       const basis = COURSE_EXPOSURE_SEEN_BASIS[eventType];
       if (eventType === "reveal_requested") {
@@ -1531,7 +1498,7 @@ describe("新鲜度 · domain 状态模型（纯函数）", () => {
     });
     const pristine = decidePaperFreshness({ paperId: PAPER_A, matches: [], unresolved: [] });
 
-    expect(explainPaperFreshness(exposed)).toContain("不再是新的");
+    expect(explainPaperFreshness(exposed)).toContain("这部分材料已读");
     expect(explainPaperFreshness(uncertain)).toContain("无法证明");
     expect(explainPaperFreshness(pristine)).toContain("尚未接触");
     expect(explainStrictMockIneligibility(exposed)).toContain("不再适合");
@@ -1552,16 +1519,6 @@ describe("新鲜度 · domain 状态模型（纯函数）", () => {
   });
 
   it("同样目标的多条证据合并：时刻取极值、种类升序去重、**计数不膨胀**", () => {
-    /*
-     * ── 计数为什么必须取 max 而不是求和 ──
-     *
-     * `exposureMatchKey` 把 (课程, 段, 课程版本, 目标) 全部纳入身份，因此同一个
-     * key 下的每条证据都由**完全相同的那一组曝光事件**构造 —— 计数本来就相等。
-     *
-     * 求和会引出一个具体错误：同一组映射被人工独立复核两次（两行不可变复核记录，
-     * 这是允许且预期的）时，计数会变成曝光次数的两倍 —— 于是"复核了几次"
-     * 伪装成"学习者多看了几次"，把审计元数据当成了学习者行为。
-     */
     const freshness = decidePaperFreshness({
       paperId: PAPER_A,
       matches: [
@@ -1610,11 +1567,6 @@ describe("新鲜度 · domain 状态模型（纯函数）", () => {
   });
 
   it("课程层未激活（v8 形态）⇒ 全部 pristine，且如实报告未激活", () => {
-    /*
-     * 用一个**不含课程层表**的库模拟 v8：直接删掉那三张表。
-     * 这是真实可能的状态（尚未 course:import --commit 的库），
-     * 而「读不到」必须表现为「课程层未激活」，不是崩溃、也不是假装有曝光。
-     */
     for (const table of ["course_exposure_event", "course_canonical_link", "course_package"]) {
       db.prepare(`DROP TABLE IF EXISTS ${table}`).run();
     }

@@ -42,23 +42,13 @@ const ROOT = process.cwd();
 function syntheticSecrets() {
   const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
   const repeat = (count) => alpha.repeat(Math.ceil(count / alpha.length)).slice(0, count);
-  /*
-   * The PEM header is assembled too, not written literally.
-   *
-   * Writing it literally made this very file the only thing the baseline scan
-   * reported �?the scanner correctly flagged a private-key header inside the file
-   * that plants private-key headers. The tempting "fix" would be to exempt this
-   * file from the scan, which is how a scanner ends up not scanning its own
-   * directory. Building the string at runtime keeps the scanner honest and keeps
-   * the control working.
-   */
   const pemHeader = ["-----BEGIN ", "RSA PRIVATE ", "KEY-----"].join("");
   const pemFooter = ["-----END ", "RSA PRIVATE ", "KEY-----"].join("");
   return {
     // GitHub classic personal access token shape: ghp_ + 36 alphanumerics.
     "gh-token.txt": `token = ghp_${repeat(36)}\n`,
-    // OpenAI-style key: sk- + 32 or more.
-    "openai-key.txt": `OPENAI_API_KEY=sk-${repeat(40)}\n`,
+    // Service key: sk- + 32 or more.
+    "service-key.txt": `SERVICE_API_KEY=sk-${repeat(40)}\n`,
     // AWS access key id: AKIA + 16 uppercase alphanumerics.
     "aws-key.txt": `aws_access_key_id = AKIA${repeat(16).toUpperCase()}\n`,
     // PEM private key header, which is the shape that matters most.

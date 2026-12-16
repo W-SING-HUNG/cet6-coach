@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:segment` 的**本地冒烟验证**（合成夹具，非真实材料）。
- *
- * 目的：证明"启动标注服务器 → 页面可达 → 守卫生效 → 保存计划"
- * 这条链路在**真实进程**上成立。它不是替代单元测试，
- * 而是补上"守卫函数接在请求路径上"这一层。
- *
- * ── Level-C 复评后新增的两类证明（F1 / F4 / F7）──
- *
- * 1. **F1：服务端真实发出的客户端脚本必须能被 JS 引擎编译。**
- *    旧的 HTTP-200 + 正则断言证明不了"页面能用" —— 实测缺陷正是
- *    HTTP 200、断言全绿、而 `new Function(script)` 抛 `SyntaxError`、
- *    整页交互全死。
- *
- *    这里从**真实 HTTP 响应字节**里抽出内联脚本，交给 **V8 自己**
- *    编译（`node:vm` 的 `Script`，与 `new Function` 等价）。
- *    "页面在真实 DOM 里执行、按钮真的有反应" 由
- *    `tests/course-segment-page-execution.test.ts`（jsdom 环境）覆盖。
- *
- * 2. **F4：未认证端点不得携带私有正文与 token。**
- *    断言 `GET /`（不带任何凭据）的字节里既没有课程正文、也没有 token、
- *    也没有源绝对路径；并断言 `GET /api/bootstrap` 无 token 时被拒。
- *
- * 全部内容为合成夹具；不触碰 使用者 真实 private-content 或数据库。
- */
 
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -191,11 +166,6 @@ async function main(): Promise<void> {
   check("HTML 不含外部 script src", !/<script\s+[^>]*\bsrc=/i.test(html));
   check("HTML 不含外部 link href", !/<link\s+[^>]*\bhref=/i.test(html));
 
-  /*
-   * ── F4 的核心断言：未认证 GET / 不得含私有内容与写凭据 ──
-   *
-   * 这三条正是被复评证明的缺陷形态（旧实现把正文与 token 都塞进了页面）。
-   */
   check("**未认证页面不含会话 token**", !html.includes(token));
   check(
     "**未认证页面不含课程正文**",

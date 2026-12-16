@@ -23,30 +23,6 @@
 // manifest 的序列化契约版本
 // ---------------------------------------------------------------------------
 
-/**
- * 课程 manifest（`course.json`）的**序列化契约版本**。
- *
- * ── 它与 `contentVersion` 回答的是两个完全不同的问题 ──
- *
- * | 字段 | 回答的问题 | 何时递增 |
- * | --- | --- | --- |
- * | `contentVersion` | 这是第几版**语义内容**？ | 课程正文/结构实质变化时 |
- * | `schemaVersion` | 这份 JSON 该按**哪一版契约**解析？ | JSON 形状/字段含义变化时 |
- *
- * 两者**绝不可互相替代**：
- *
- * - 把 `schemaVersion` 当 `contentVersion` 用 ⇒ 一次纯粹的序列化调整
- *   （例如新增一个可选字段、把某字段从字符串改成对象）会被误判成
- *   "课程内容变了"，于是**一批本来完全成立的人工复核链接被无谓地判失效**。
- * - 反过来把 `contentVersion` 当 `schemaVersion` 用 ⇒ 解析器失去
- *   "我能不能读懂这份文件"的判据，遇到未来格式会静默按旧契约解读。
- *
- * 因此：**manifest 升级不得自动使 canonical 链接失效**，
- * 而内容升级必须。
- *
- * 本字段**不参与内容指纹**（见 `content/course/fingerprint.ts`）：
- * 它描述的是文件的序列化形状，不是课程内容本身。
- */
 export const COURSE_MANIFEST_SCHEMA_VERSION = 1;
 
 /** 本实现能够解析的 manifest 契约版本集合。 */
@@ -146,23 +122,6 @@ export const COURSE_SEGMENT_KIND_LABELS: Record<CourseSegmentKind, string> = {
 // 曝光事件
 // ---------------------------------------------------------------------------
 
-/**
- * 曝光事件的种类。**它描述"发生了什么"，不描述"为什么"。**
- *
- * 与 `performance_event` 同一条纪律：一旦允许在观测里写解释，
- * 后续所有统计都会把解释当成事实（见 `content-policy/LEARNING_MODEL.md` 第 1 节）。
- * 因此这里没有 "understood" / "struggled" / "needs_review" 这类词。
- *
- * ── 第 5 种：`reveal_requested`（学习者**请求**揭示正文）──
- *
- * 它是**学习者的显式动作**，与 `declared_seen`（自述）不同：
- * `declared_seen` 是学习者对自己历史状态的声明，而 `reveal_requested`
- * 描述的是"我现在要求系统把这段材料的正文发给我"这一次操作。
- *
- * 它同样算"接触过"：请求揭示的人在拿到正文的那一刻就已经看过它了。
- * 系统没有资格把它排除在"见过"之外 —— 那会让 `pristine` 在最可疑的
- * 路径上 fail open（同 `declared_seen` 的理由）。
- */
 export const COURSE_EXPOSURE_EVENT_TYPES = [
   /** 学习者看到了内容本身（材料被呈现）。 */
   "content_rendered",

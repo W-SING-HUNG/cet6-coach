@@ -230,7 +230,6 @@ export function evaluateGate(input: GateInput): GateVerdict {
         : "听力题干全部来自主源",
   });
 
-  // 12) 答案证据强度（分歧须已裁定；单一来源是合法诚实状态）
   const verification = input.answerVerification;
   const unresolvedConflicts = verification?.conflicts ?? [];
   checks.push({

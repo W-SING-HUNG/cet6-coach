@@ -1,37 +1,3 @@
-/**
- * 课程段候选抽取（conservative, module-aware）。
- *
- * ── 这个模块的首要纪律是"不做什么" ──
- *
- * **不得把每个文件都强行切成详细段。** 一份写作思维导图没有"篇章级"边界，
- * 硬切只会产出看起来合理、实则无意义的段。因此本模块：
- *
- * - 只在**有结构线索**时才切段；
- * - 没有线索时退回**文档级**一个段（`method_note` / `writing_template`），
- *   并如实说明"这是文档级材料，不做精细分段"；
- * - 结构有歧义时**上报复核**，不发明精确边界。
- *
- * ── 源件编号可能是错的 ──
- *
- * 实测教训（真题流水线）：源件的题号会重号、跳号、乱序。
- * 因此**题号只是结构提示，永远不是身份证明**：
- * 它用来找边界，绝不用来断言"这段就是第 46 题"。
- * 编号缺陷原样保留并上报（`SourceAnomaly`），**不静默修正**。
- *
- * ── 段的种类由内容形态决定，不由文件夹名决定 ──
- *
- * 文件夹标签只给一个**候选**模块提示（`moduleHint`），用于选择"先试哪一族结构"。
- * 若模块提示与内容线索冲突，**内容线索赢**，且冲突必须被记下。
- *
- * ── 课程答案的语义 ──
- *
- * 阅读材料里常有"答案/解析"区块。它是 **SOURCE ASSERTION（源件主张）**，
- * 绝不是判分真相，也绝不是 canonical 身份证据。
- * 因此它：
- * - 不进入任何相似度计算（`FORBIDDEN_MATCH_FEATURES`）；
- * - 不进入 `course.json` 的段正文（那会把它变成"课程内容的一部分"）；
- * - 只作为匹配证据里的可见上下文出现。
- */
 
 import { createHash } from "node:crypto";
 import { joinTextLines } from "@/content/pipeline/text-utils";
@@ -256,7 +222,6 @@ export function extractSegmentsForMaterial(input: SegmentMaterialInput): Materia
 
   if (parsed === null) {
     // ── 没有可解析内容 ──
-    // 这是**合法**状态。绝不能凭空造段。
     return {
       materialProposalId: proposal.id,
       moduleHint: proposal.moduleHint,
@@ -337,7 +302,6 @@ export function extractSegmentsForMaterial(input: SegmentMaterialInput): Materia
 }
 
 // ---------------------------------------------------------------------------
-// 无内容时的诚实输出
 // ---------------------------------------------------------------------------
 
 function buildNoContentWarnings(proposal: MaterialGroupingProposal, documents: ParsedDocument[]): string[] {
@@ -1226,7 +1190,6 @@ function pickQuoteFromSliceLines(slice: LineRef[], pages: ExtractedPage[]): stri
     const page = pages.find((item) => item.page === candidate.page);
     if (!page) continue;
     const quote = candidate.text.trim().slice(0, 120);
-    // 回源核对：引文必须真的出现在该页文本里
     if (page.rawText.includes(quote)) return quote;
     // 行内空白与源件不一致时退一步核对（空白是 PDF 抽取的伪影）
     const squeezed = quote.replace(/\s+/g, " ");

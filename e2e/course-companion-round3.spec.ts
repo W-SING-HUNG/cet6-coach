@@ -9,7 +9,7 @@ import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpe
 import { REVEAL_ROUTE_PATH } from "../src/lib/course-reveal-route";
 
 /**
- * Round 3 独立审查所复现的**真实绕过**的回归测试。
+ * 确认步骤的回归测试。
  *
  * ── 被复现的缺陷（P0）──
  *
@@ -132,7 +132,7 @@ const SECTION_BY_SEGMENT: Record<string, string> = {
   "translation.1": "translation",
 };
 
-test.describe("Round 3 · 409 复确认绕过回归（P0）", () => {
+test.describe("409 复确认绕过回归（P0）", () => {
   /*
    * 本组按顺序执行：它们共享同一个合成实例的状态（链接是有状态的）。
    * 串行是**故意**的 —— 每个用例都在前一个留下的状态上继续，
@@ -231,7 +231,7 @@ test.describe("Round 3 · 409 复确认绕过回归（P0）", () => {
     await expect(page.getByText(/风险状态已变化/).first()).toBeVisible();
 
     /*
-     * ── 这是 Round 3 P0 的核心断言 ──
+     * ── 校验完整响应 ──
      *
      * 上一版 409 的 `papers` 只有三个字段，界面拿不到可读名字，
      * 于是"更新后的警告"实际上什么也没说 —— 学习者被要求重新确认，
@@ -334,11 +334,6 @@ test.describe("Round 3 · 409 复确认绕过回归（P0）", () => {
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}/segment/writing.1`);
     await page.waitForLoadState("networkidle");
 
-    /*
-     * 刷新后徽标来自**服务端**（不是客户端状态）。
-     *
-     * 措辞必须是「请求过阅读」而不是「已看过」—— 请求不证明读过（P0-5）。
-     */
     await expect(page.getByText("请求过阅读").first()).toBeVisible();
     await expect(page.getByText("已看过")).toHaveCount(0);
 
@@ -349,7 +344,7 @@ test.describe("Round 3 · 409 复确认绕过回归（P0）", () => {
   });
 });
 
-test.describe("Round 3 · 契约与边界变体", () => {
+test.describe("契约与边界变体", () => {
   test("无链接分段：确认面板如实说明「未匹配是合法状态」", async ({ page }) => {
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}/segment/method.1`);
     await page.waitForLoadState("networkidle");
@@ -504,7 +499,7 @@ test.describe("Round 3 · 契约与边界变体", () => {
   /**
    * P1-M / Final P2：多目标的**渲染结构**必须正确。
    *
-   * 独立审查复现的缺陷：`PaperTargetLine` 用 `" · "` 切分卷名与目标，
+   * 回归测试覆盖的缺陷：`PaperTargetLine` 用 `" · "` 切分卷名与目标，
    * 而**卷名本身含 `" · "`**（`2024 年 12 月 · set1` 是标准形态：
    * 年份 · 场次 · 套别）。于是：
    *
@@ -522,7 +517,7 @@ test.describe("Round 3 · 契约与边界变体", () => {
    * 因此这里断言 DOM 结构：标题元素里的**完整**卷名、bullet 的**精确**文本、
    * 以及 bullet 的数量。
    */
-  test("P1-M · 多目标：确认面板的**渲染结构**正确（卷名含套别）", async ({ page }) => {
+  test("多目标：确认面板的**渲染结构**正确（卷名含套别）", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}/segment/writing.1`);
     await page.waitForLoadState("networkidle");
@@ -617,7 +612,7 @@ test.describe("Round 3 · 契约与边界变体", () => {
     expect(panelText, "不得暴露试卷包 id").not.toContain(E2E_COMPANION_LINKED_PAPER_ID);
   });
 
-  test("P1-M · 多目标：**409 的更新警告**同样列出每一个目标", async ({ page }) => {
+  test("多目标：**409 的更新警告**同样列出每一个目标", async ({ page }) => {
     /*
      * 三个界面（课程页 / 段级页 / 409 更新警告）必须显示**同一份**完整信息。
      * 这一条专门验证 409 那条路径 —— 它走的是同一个投影，
@@ -666,7 +661,7 @@ test.describe("Round 3 · 契约与边界变体", () => {
     ).toHaveText(`共 ${expectedCount} 个目标`);
   });
 
-  test("P1-M · 多目标：课程页（列表）也显示每一个目标", async ({ page }) => {
+  test("多目标：课程页（列表）也显示每一个目标", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
     await page.waitForLoadState("networkidle");
@@ -694,7 +689,7 @@ test.describe("Round 3 · 契约与边界变体", () => {
     await expect(panel.locator("span.text-content-faint", { hasText: "个目标" }).first()).toBeVisible();
   });
 
-  test("P1-M · 多目标：移动端 390px 不横向溢出且卷名完整", async ({ page }) => {
+  test("多目标：移动端 390px 不横向溢出且卷名完整", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}/segment/writing.1`);
     await page.waitForLoadState("networkidle");

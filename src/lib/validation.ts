@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isISODate } from "@/lib/date";
 
 /**
  * 校验 schema。所有用户输入在进入 service 层之前必须经过这里。
@@ -8,12 +9,13 @@ import { z } from "zod";
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式必须是 YYYY-MM-DD")
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "日期无效");
+  .refine(isISODate, "日期无效");
 
 export const onboardingSchema = z.object({
   displayName: z.string().trim().min(1, "请填写称呼").max(40, "称呼过长"),
   examName: z.string().trim().min(1).max(60).default("CET-6 2026-12"),
   examDate: isoDate,
+  examCountdownPaused: z.boolean().optional(),
   targetScore: z.coerce
     .number()
     .int("目标分数必须是整数")
@@ -67,14 +69,17 @@ export const settingsGoalSchema = z.object({
   examName: z.string().trim().min(1).max(60),
   examDate: isoDate,
   targetScore: z.coerce.number().int().min(220).max(710),
+  examCountdownPaused: z.boolean().optional(),
 });
 
 export const settingsPreferencesSchema = z.object({
   weekdayMinutes: z.coerce.number().int().min(0).max(600),
   weekendMinutes: z.coerce.number().int().min(0).max(600),
+  weeklyRestDay: z.number().int().min(0).max(6).nullable().optional(),
+  restDates: z.array(isoDate).transform((dates) => [...new Set(dates)].sort()).optional(),
 });
 
-export const availableMinutesSchema = z.coerce
+export const availableMinutesSchema = z
   .number()
   .int()
   .min(0, "不能为负数")

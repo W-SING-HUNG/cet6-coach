@@ -1,52 +1,3 @@
-/**
- * 本地标注页面的**客户端脚本**（唯一一份，作为**原始文本**内联进单文件 HTML）。
- *
- * ── 为什么它必须单独成一个模块（F1 的根因）──
- *
- * 早先这段脚本是**外层模板字符串的一部分**。于是同一段源码里有**两层**转义：
- * TypeScript 先解析一层，浏览器再解析一层 —— 而作者只需要一层。
- * 后果是实测的阻断缺陷：`window.confirm("…\n" + …)` 里的 `\n` 在外层
- * 被消费成**真实换行**，于是**发给浏览器的**那段 JS 里字符串字面量
- * 被换行截断 ⇒ `new Function(script)` 抛 `SyntaxError` ⇒
- * 整页交互全死（"新建翻译单元"点了没反应），而 HTTP 仍然 200。
- *
- * 修法不是"把那几处补成 `\\n`"，而是**消除第二层转义**：
- *
- * - 这段脚本是 `String.raw` 的**原始文本**，工具链**逐字节**照发给浏览器；
- *   里面写的 `\n` 就是 JS 的换行转义，不会被 TypeScript 再解析一次。
- * - 它**不含任何插值**（`${…}` 一律禁止，由测试守）。因此不存在
- *   "把数据安全地嵌进脚本"这个问题 —— 数据根本不进脚本。
- * - 数据只经 `fetch('/api/bootstrap')` 以 **JSON** 取回，再用 `textContent`
- *   写进 DOM。**教材正文永远不进入 HTML 文档，也不进入可执行代码。**
- *
- * 这一条同时满足两个要求：客户端 JS 有**唯一一处**转义边界，
- * 且产出的脚本可被 JS 引擎机械地解析/执行（由 `tests/course-segment-tool.test.ts`
- * 与 `scripts/course-segment-smoke.ts` 的语法门禁守护）。
- *
- * ── 它**不**含什么 ──
- *
- * - 不含会话 token（token 经 URL **fragment** 交给页面，只在内存里）；
- * - 不含课程正文、不含计划内容、不含任何绝对路径；
- * - 不含 `console` 调用（终端输出会被记录进自动化上下文）；
- * - 不含任何外部资源引用。
- *
- * ── 这一版重写的是**交互模型**，不是数据契约 ──
- *
- * 使用者 第一次打开这个页面时看不懂它在干什么。因此这一版把界面从
- * "开发者标注控制台"改成**一条被引导的任务**：
- *
- * | 旧行为 | 新行为 |
- * | --- | --- |
- * | 需要先理解"单元 / 通道 / 家具 / 未指派" | 只有「新建一份练习」+「这一段属于什么」 |
- * | 先选行、再点通道按钮（且要 Shift+点击扩展） | 先点类别、再点第一行、再点最后一行 |
- * | 英文枚举名直接显示（`source`、`ignored_furniture`） | 一律中文产品语言，枚举名只留在不可见属性里 |
- * | `unassigned: 42` / `overlaps: 1` | 「还有 42 行没有处理」/「有 1 处内容被重复标记，需要处理」 |
- * | 报错说"重叠" | 「这几行已经被标成其他内容，请先取消原来的标记。」 |
- * | 校验和 / 坐标堆在侧栏 | 收进「高级信息」，证据一条不删 |
- *
- * **底层的选择器契约、覆盖率与重叠判定、fail-closed 语义完全没有改动** ——
- * 这一版只改"谁能看懂怎么用"。
- */
 
 /**
  * 客户端脚本原文。
@@ -602,16 +553,6 @@ export const ANNOTATION_CLIENT_SCRIPT = String.raw`
     progress.appendChild(bar);
 
     var headline = document.createElement("div");
-    /*
-     * ── 「还有 N 行没有处理」是**进度**，不是**错误** ──
-     *
-     * 早先这里在"还有未处理行"时加 bad（红色）。实测截图证明那会让人
-     * 一打开页面就以为"东西坏了" —— 而"还没标完"是流程中的正常状态。
-     *
-     * 因此：进度行只在**全部处理好**时用绿色（good）；
-     * "还有 N 行"用中性文字色。**红色只留给真的冲突**（重复标记），
-     * 那一条在下面单独渲染。
-     */
     headline.className = "progress-line " + (stats.unassigned.length === 0 ? "good" : "");
     headline.textContent = stats.total === 0
       ? "没有可处理的内容"
@@ -1079,23 +1020,12 @@ export const ANNOTATION_CLIENT_SCRIPT = String.raw`
 
     var next = document.createElement("div");
     next.className = "done-next";
-    next.textContent = "回到 ChatGPT 告诉我：“翻译分段已保存”。";
+    next.textContent = "分段结果已保存到本机。";
 
     done.appendChild(title);
     done.appendChild(close);
     done.appendChild(next);
 
-    /*
-     * ── 成功面板**必须真的出现在眼前**（实测截图证明的缺陷）──
-     *
-     * 「检查并保存」按钮在侧栏**底部**，而成功面板在侧栏**顶部**。
-     * 使用者 点完保存时侧栏多半已经滚到了底部 —— 于是成功提示渲染在
-     * 视野之外，看起来像"点了没反应"。这正是最坏的一类反馈失败：
-     * 保存其实成功了，人却以为没成。
-     *
-     * 因此这里显式把侧栏滚回顶部，并把成功面板滚进视野。
-     * scrollIntoView 在极老的浏览器里可能不存在，因此先判存在。
-     */
     var aside = document.querySelector("aside");
     if (aside) aside.scrollTop = 0;
     if (typeof done.scrollIntoView === "function") done.scrollIntoView({ block: "start" });

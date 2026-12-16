@@ -196,14 +196,6 @@ describe("A3 恢复 · 残留 WAL 不得被丢弃（原始缺陷）", () => {
       expect(settled.after.wal.bytes, "干净关闭后不应再有非空 WAL").toBe(0);
       expect(settled.after.shm.present, "干净关闭后 SHM 应消失").toBe(false);
 
-      /*
-       * 数据没有丢 —— WAL 里的事务已并入主库。
-       *
-       * 注意顺序：下面这次只读打开**会**在盘上重新造出 0 字节 `-wal`/`-shm`
-       * （本机实测：只读打开 WAL 模式库必然创建这两个文件）。因此所有关于
-       * 边车的断言都必须在它**之前**做完 —— 否则测的是"只读打开的副作用"，
-       * 而不是"settle 有没有把 WAL 收干净"。
-       */
       expect(readRows(crashed)).toEqual(["base", "committed-in-wal"]);
     } finally {
       cleanup();

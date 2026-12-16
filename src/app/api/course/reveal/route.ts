@@ -48,7 +48,6 @@ export const dynamic = "force-dynamic";
 /** 端点路径常量（UI 与测试共用，避免两处各写一个字面量）。 */
 export { REVEAL_ROUTE_PATH };
 
-/** 不允许的方法集合（显式拒绝比"fall through 到 404"更诚实）。 */
 function methodNotAllowed(): NextResponse {
   return NextResponse.json(
     { ok: false, error: "只接受 POST。" },
@@ -127,12 +126,6 @@ export async function POST(request: Request): Promise<Response> {
     courseId?: unknown;
     segmentId?: unknown;
     courseContentVersion?: unknown;
-    /**
-     * 学习者**确认过的**风险指纹。
-     *
-     * 它由页面渲染时随段一起下发，POST 原样回传。服务端据此判断
-     * "学习者看到的警告"是否仍然描述当前风险（P0-1）。
-     */
     confirmedRiskFingerprint?: unknown;
   };
 
@@ -191,7 +184,7 @@ export async function POST(request: Request): Promise<Response> {
         ok: false,
         /*
          * 在**显示边界**消毒：失败原因可能来自低层 `catch`，而那些消息
-         * 常常带磁盘路径（P2-B）。这里统一抹掉。
+         * 常常带磁盘路径。这里统一抹掉。
          */
         error: sanitizeDisplayText(result.error),
         code: result.code,
@@ -210,22 +203,6 @@ export async function POST(request: Request): Promise<Response> {
        * 本次下发所依据的风险指纹（UI 可据此核对与展示的一致性）。
        */
       riskFingerprint: result.risk.fingerprint,
-      /*
-       * ── 关于 `contentChecksum` / `indexedContentVersion`（P2-A）──
-       *
-       * 服务层算出这两个值（它需要它们来证明"下发的正文来自被校验的
-       * 那一版"），但**响应体刻意不带它们**。
-       *
-       * 理由是最小暴露面：这两个值标识的是私有内容的**身份**
-       * （manifest 校验和 + 内容版本）。客户端不需要它们做任何决定 ——
-       * 界面只渲染正文。把它们放进响应，等于让"这份私有内容的指纹"
-       * 出现在浏览器内存、开发者工具与任何日志里，而收益为零。
-       *
-       * 上一轮的服务层文档声称响应包含它们，那与实现不一致；
-       * 现在文档与实现对齐：**服务层有、响应体没有**，且写明理由。
-       *
-       * 需要核对的调用方（测试、CLI）直接在服务层取 —— 那里它们本来就有。
-       */
       event: {
         id: result.event.id,
         eventType: result.event.eventType,

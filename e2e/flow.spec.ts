@@ -4,6 +4,7 @@ import {
   SAMPLE_ESSAY,
   attachErrorCollectors,
   chooseFirstOptionPerGroup,
+  choosePracticeOnWeeklyRest,
   expectNoHorizontalOverflow,
   hasChoices,
   hasTextarea,
@@ -33,19 +34,58 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expect(page.getByRole("heading", { name: "先确认三件事" })).toBeVisible();
 
     // ---------------------------------------------------------------- onboarding
-    // Finding 1：官方考试日期必须是默认值
-    await expect(page.locator("#examDate")).toHaveValue(CET6_EXAM_DATE);
+    // 未选定考期的学习者可从长期备考开始，设置考期时需要主动填写日期。
+    const longTermMode = page.getByRole("radio", { name: "先学习，日期待定" });
+    await expect(longTermMode).toBeChecked();
+    await expect(page.locator("#examDate")).toHaveCount(0);
+    await page.getByRole("radio", { name: "已确定考试日期" }).check();
+    await expect(page.locator("#examDate")).toHaveValue("");
+    await expect(page.locator("#examDate")).toHaveAttribute("required", "");
+    await longTermMode.check();
     // 中性默认值：不是本项目第一位使用者的私人目标分（曾硬编码为 550）。
     await expect(page.locator("#targetScore")).toHaveValue("500");
+    await page.getByRole("button", { name: "600+ 冲刺" }).click();
+    await expect(page.locator("#targetScore")).toHaveValue("600");
+    await expect(page.getByText(/听力 23.*阅读 27/)).toBeVisible();
+    await page.locator("#targetScore").fill("500");
 
-    // 工作日 60 / 周末 120 预选（MinuteChips 用 aria-pressed 表达选中态）
-    await expect(page.locator('button[aria-pressed="true"]', { hasText: "60" }).first()).toBeVisible();
-    await expect(page.locator('button[aria-pressed="true"]', { hasText: "120" }).first()).toBeVisible();
+    const weekday = page.getByRole("slider", { name: "工作日每天" });
+    const weekend = page.getByRole("slider", { name: "周末每天" });
+    await expect(weekday).toHaveValue("60");
+    await expect(weekend).toHaveValue("120");
+    await expect(page.getByText("每周约 7 小时", { exact: true })).toBeVisible();
+
+    // 直接拖动原生滑杆，检查另一项保持不变。默认周日休息，只计一次周末时长。
+    const box = await weekday.boundingBox();
+    if (!box) throw new Error("未找到工作日滑杆");
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 3, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, y, { steps: 6 });
+    await page.mouse.up();
+    await expect(weekday).toHaveValue("90");
+    await expect(weekday).toHaveAttribute("aria-valuetext", "1 小时 30 分钟");
+    await expect(weekend).toHaveValue("120");
+    await expect(page.getByText("每周约 9 小时 30 分钟")).toBeVisible();
+    await weekday.press("Home");
+    await expect(weekday).toHaveAttribute("aria-valuetext", "休息");
+    await weekday.press("ArrowRight");
+    await expect(weekday).toHaveValue("5");
+    await weekday.fill("60");
+
+    // 在首次设置的外层表单中，手输回车只确认时长，不能直接进入诊断。
+    const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: /周末每天.*手动输入/ }).click();
+    await dialog.getByRole("textbox").fill("130");
+    await dialog.getByRole("textbox").press("Enter");
+    await expect(weekend).toHaveValue("130");
+    await expect(page).toHaveURL(/\/onboarding$/);
+    await weekend.fill("120");
 
     await shot(page, "flow-01-onboarding");
     await expectNoHorizontalOverflow(page, "onboarding");
 
-    await page.getByRole("button", { name: /开始诊断|保存并进入诊断/ }).click();
+    await page.getByRole("button", { name: "开始诊断" }).click();
     await expect(page).toHaveURL(/\/diagnostic$/, { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "能力诊断" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "diagnostic");
@@ -80,7 +120,6 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     // ---------------------------------------------------------------- result
     await expect(page.getByRole("heading", { name: "你的能力画像" })).toBeVisible();
 
-    // Finding 2：听力必须显示"尚未有效评估"，且不以任何形式给出分数或薄弱结论
     const unassessedSection = page.getByTestId("unassessed-section");
     await expect(unassessedSection).toBeVisible();
     await expect(unassessedSection).toContainText("听力");
@@ -92,20 +131,22 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     const weaknessSection = page.locator("section", { hasText: "识别到的薄弱项" });
     await expect(weaknessSection).not.toContainText("听力信息抓取");
 
+    await expect(page.getByText("待人工复核", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("这是一次部分完成的诊断")).toHaveCount(0);
+    const original = page.getByText(/查看我的原文/).first();
+    await original.click();
+    await expect(page.getByText(SAMPLE_ESSAY, { exact: true }).first()).toBeVisible();
+    await expectNoHorizontalOverflow(page, "diagnostic-evidence");
+    await original.click();
     await shot(page, "flow-03-diagnostic-result");
     await expectNoHorizontalOverflow(page, "diagnostic-result");
 
     // ---------------------------------------------------------------- Today
     await page.getByRole("link", { name: "去看今天的计划" }).click();
     await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
-    // 用 heading 角色限定：Next.js 的路由播报容器（#__next-route-announcer__，
-    // role=alert）也会把新页面标题写进去，因此 `getByText(/距离考试还有 \d+ 天/)`
-    // 会同时命中它和页面 <h1>，在严格模式下抛 strict mode violation。
-    // 播报容器不是 heading，因此按 heading 定位可唯一命中。
-    // （这是 SECURITY.md 隐私边界一节已登记的窄修正。）
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
-    // 倒计时基于官方日期
-    await expect(page.locator("body")).toContainText(CET6_EXAM_DATE);
+    await expect(page.getByRole("heading", { name: "六级长期备考" })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(CET6_EXAM_DATE);
+    await choosePracticeOnWeeklyRest(page);
     await expect(page.getByText("下一步")).toBeVisible();
 
     const beforeText = await page.getByText(/已完成 \d+ \/ \d+/).first().textContent();
@@ -160,14 +201,13 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     // 成功反馈（loading → success 状态链）
     await expect(page.getByText(/完成得不错|已经记录，继续加强/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText("反馈")).toBeVisible();
-    // 本地规则评分必须如实标注，不得冒充 AI
     await expect(page.getByText("本地规则评分").first()).toBeVisible();
 
     await shot(page, "flow-06-feedback");
     await expectNoHorizontalOverflow(page, "feedback");
 
-    // ---------------------------------------------------------------- 返回 Today
-    await page.getByRole("button", { name: "返回 Today" }).click();
+    // ---------------------------------------------------------------- 返回今日计划
+    await page.getByRole("button", { name: "返回今日计划" }).click();
     await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
 
     const afterText = await page.getByText(/已完成 \d+ \/ \d+/).first().textContent();
@@ -180,14 +220,14 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
 
     // ---------------------------------------------------------------- reload
     await page.reload();
-    await expect(page.getByText(/距离考试还有 \d+ 天/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "六级长期备考" })).toBeVisible({ timeout: 30_000 });
 
     const reloadText = await page.getByText(/已完成 \d+ \/ \d+/).first().textContent();
     const reloadMatch = reloadText?.match(/已完成 (\d+) \/ (\d+)/);
     expect(reloadMatch).not.toBeNull();
     expect(Number(reloadMatch![1]), "reload 后完成状态丢失").toBe(completedAfter);
-    // 考试日期不漂移
-    await expect(page.locator("body")).toContainText(CET6_EXAM_DATE);
+    // 长期备考偏好和训练结果在刷新后同时保留。
+    await expect(page.locator("body")).not.toContainText(CET6_EXAM_DATE);
 
     await shot(page, "flow-08-today-reloaded");
 

@@ -2,19 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { createTestDb, resetDb, transaction } from "@/db/client";
-import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
+import { completeOnboarding, DEFAULT_ONBOARDING, getOnboardingState } from "@/services/onboarding";
 import { startDiagnostic, submitDiagnostic } from "@/services/diagnostic";
 import { ensurePlan } from "@/services/plan";
 import { getTaskDetail, submitTask } from "@/services/practice";
 import { DIAGNOSTIC_ITEMS } from "@/content/diagnostic-bank";
 import type { Repositories } from "@/repositories/ports";
 
-/**
- * MAJOR-2 · submitTask 原子性验证。
- *
- * 这些测试刻意在中途注入失败，然后**直接查询数据库**确认所有写入都被回滚。
- * 不允许只 mock 返回值——那样无法证明持久层真的回到了提交前状态。
- */
 
 /** 包装 repository，使指定的第 N 次调用抛错。 */
 function injectFault(
@@ -155,10 +149,11 @@ function answersFor(fixture: Fixture) {
   });
 }
 
-describe("MAJOR-2 · submitTask 原子性（故障注入 + 真实数据库状态检查）", () => {
+describe("submitTask 原子性（故障注入 + 真实数据库状态检查）", () => {
   const fixtures: Fixture[] = [];
 
   afterEach(() => {
+    for (const fixture of fixtures) fixture.db.close();
     fixtures.length = 0;
   });
 
@@ -185,12 +180,30 @@ describe("MAJOR-2 · submitTask 原子性（故障注入 + 真实数据库状态
     expect(after.reviewItems).toBe(1); // 第一题答错
   });
 
+  it("同一任务的重叠提交只记一次作答与学习记录", async () => {
+    const f = makeFixture();
+    fixtures.push(f);
+    const answers = answersFor(f);
+    const input = { taskId: f.taskId, answers, writing: "", reviewedItemIds: [] };
+
+    const results = await Promise.all([
+      submitTask(f.repos, f.profileId, input),
+      submitTask(f.repos, f.profileId, input),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(snapshot(f.db, f.taskId)).toMatchObject({
+      sessions: 1,
+      attempts: answers.length,
+      taskStatus: "completed",
+    });
+  });
+
   it("注入点 1：任务完成状态写入失败 → 全部回滚，无孤儿 session/attempt", async () => {
     const f = makeFixture();
     fixtures.push(f);
     const before = snapshot(f.db, f.taskId);
 
-    f.repos = injectFault(f.repos, { repo: "plan", method: "updateTaskStatus" });
+    f.repos = injectFault(f.repos, { repo: "plan", method: "completeTask" });
 
     await expect(
       submitTask(f.repos, f.profileId, {
@@ -280,7 +293,7 @@ describe("MAJOR-2 · submitTask 原子性（故障注入 + 真实数据库状态
     fixtures.push(f);
 
     // 先注入一次失败
-    f.repos = injectFault(f.repos, { repo: "plan", method: "updateTaskStatus" });
+    f.repos = injectFault(f.repos, { repo: "records", method: "saveAttempts" });
     await expect(
       submitTask(f.repos, f.profileId, {
         taskId: f.taskId,
@@ -317,6 +330,68 @@ describe("MAJOR-2 · submitTask 原子性（故障注入 + 真实数据库状态
 
     const final = snapshot(f.db, f.taskId);
     expect(final.sessions, "重复提交不得新增 session").toBe(1);
+  });
+});
+
+describe("首次设置与诊断的事务", () => {
+  it("目标保存失败时回滚首次设置，重试可完成", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    db.exec(`CREATE TRIGGER fail_goal BEFORE INSERT ON exam_goal
+             BEGIN SELECT RAISE(ABORT, 'injected goal failure'); END`);
+
+    expect(() => completeOnboarding(repos, DEFAULT_ONBOARDING)).toThrow("injected goal failure");
+    expect(getOnboardingState(repos)).toMatchObject({ onboarded: false, profile: null, goal: null });
+
+    db.exec("DROP TRIGGER fail_goal");
+    expect(completeOnboarding(repos, DEFAULT_ONBOARDING).ok).toBe(true);
+    expect(getOnboardingState(repos).onboarded).toBe(true);
+  });
+
+  it("旧库只保存了学习者时仍可继续设置并保留原身份", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    const profile = repos.learner.saveProfile(null, {
+      ...DEFAULT_ONBOARDING,
+      preferences: { weekdayMinutes: 30, weekendMinutes: 60 },
+    });
+
+    expect(getOnboardingState(repos)).toMatchObject({ onboarded: false, profile, goal: null });
+    expect(completeOnboarding(repos, DEFAULT_ONBOARDING)).toMatchObject({
+      ok: true,
+      profile: { id: profile.id },
+    });
+  });
+
+  it("诊断画像保存失败时回滚作答与完成标记，重试可完成", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    const onboarding = completeOnboarding(repos, DEFAULT_ONBOARDING);
+    if (!onboarding.ok) throw new Error(onboarding.error);
+    const profileId = onboarding.profile.id;
+    const session = startDiagnostic(repos, profileId);
+    const item = DIAGNOSTIC_ITEMS.find((candidate) => candidate.type === "mcq")!;
+    const input = {
+      sessionId: session.id,
+      answers: [{
+        itemId: item.id,
+        dimension: item.dimension,
+        choiceId: item.correctChoiceId ?? null,
+        text: null,
+        skipped: false,
+      }],
+    };
+    db.exec(`CREATE TRIGGER fail_skill_profile BEFORE INSERT ON skill_profile
+             BEGIN SELECT RAISE(ABORT, 'injected skill profile failure'); END`);
+
+    expect(() => submitDiagnostic(repos, input)).toThrow("injected skill profile failure");
+    expect(repos.diagnostic.getSession(session.id)).toMatchObject({ completedAt: null, answers: [] });
+    expect(repos.skillProfile.get(profileId)).toBeNull();
+
+    db.exec("DROP TRIGGER fail_skill_profile");
+    expect(submitDiagnostic(repos, input).ok).toBe(true);
+    expect(repos.diagnostic.getSession(session.id)?.completedAt).not.toBeNull();
+    expect(repos.skillProfile.get(profileId)?.basedOnDiagnosticId).toBe(session.id);
   });
 });
 

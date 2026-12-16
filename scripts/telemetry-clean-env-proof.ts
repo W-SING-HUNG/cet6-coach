@@ -1,31 +1,4 @@
 #!/usr/bin/env node
-/**
- * **干净环境**下的 Next.js telemetry 证明（P1-T 的行为判据）。
- *
- * ── 它证明什么 ──
- *
- * 独立审查指出：上一轮的保护依赖**机器全局配置**。在一台干净机器上做全新
- * checkout、没有任何全局 opt-out 时，那份保护不成立 —— 也就是"无法从
- * 仓库本身复现"。
- *
- * 本脚本把 Next 的配置目录指到一个**临时空目录**，模拟一个从没用过
- * Next 的用户，然后在**同一个**干净环境里跑两遍：
- *
- * | 跑法 | 期望 | 证明什么 |
- * | --- | --- | --- |
- * | 裸 `next telemetry status` | **Enabled** | 干净环境的基线（没有设置时 Next 默认上报） |
- * | 经 `node scripts/next.mjs …` | **Disabled** | 仓库自身足以关掉它，与机器状态无关 |
- *
- * ── 隐私边界 ──
- *
- * - **不读也不写真实的全局配置**：只改子进程的 `APPDATA` / `XDG_CONFIG_HOME`
- *   指向临时目录，父进程（也就是本脚本自己）的环境不受影响；
- * - **不做任何真实的机器全局修改**：不调用 `next telemetry disable`；
- * - **不访问任何私有内容、真实数据库或真实派生物**：只 spawn Next 的
- *   telemetry CLI。
- *
- * 临时目录在结束时删除。
- */
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";

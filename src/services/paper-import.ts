@@ -6,20 +6,6 @@ import { getContentRoot, getPapersDir } from "@/content/paper/paths";
 import { PaperVersionConflictError } from "@/repositories/sqlite/papers";
 import { PAPER_SESSION_LABELS, type PaperSession } from "@/domain/paper";
 
-/**
- * 真题包导入编排。
- *
- * 两阶段，刻意分离：
- * 1. `planImport` —— 发现、校验、判定后果。**零写入。** 这就是 dry-run。
- * 2. `commitImport` —— 在**一个事务**内写入所有判定为 insert/update 的包。
- *
- * 为什么 dry-run 与真实导入必须共用同一段代码：
- * 如果它们各写一套，预演就可能与真实结果不一致 ——
- * 而"预演说没问题，真跑却写坏"正是用户无法信任导入的原因。
- *
- * 原子性：整批一个事务。任一条目写入失败则整批回滚。
- * 绝不出现"导了 3 个包，第 4 个坏在中间"的半成品状态。
- */
 
 export interface ImportEntryReport {
   packagePath: string;
@@ -95,7 +81,7 @@ function toRecord(
 }
 
 /** 校验 + 判定。纯读取，可在任何时刻安全执行。 */
-export function planImport(repos: Repositories, options: ImportOptions = {}): {
+export function planImport(repos: Pick<Repositories, "papers"> | null, options: ImportOptions = {}): {
   report: ImportReport;
   pending: PlannedEntry[];
 } {
@@ -171,7 +157,9 @@ export function planImport(repos: Repositories, options: ImportOptions = {}): {
     seenIdentities.set(identityKey, handle.relativePath);
 
     try {
-      const decision = repos.papers.decideImport({ ...record, importedAt: "", updatedAt: "", pool: "training" });
+      const decision: PaperImportDecision = repos?.papers.decideImport({
+        ...record, importedAt: "", updatedAt: "", pool: "training",
+      }) ?? { kind: "insert" };
       pending.push({
         report: {
           packagePath: handle.relativePath,

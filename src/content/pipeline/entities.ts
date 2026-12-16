@@ -92,15 +92,6 @@ const NON_NAME_LEAD = new Set([
   "Los", "San", "University", "College", "Institute",
 ]);
 
-/**
- * 称谓/头衔。它与 NON_NAME_LEAD 分开处理。
- *
- * 为什么必须分开：`Doctor Jane Foxton` 里的 `Doctor` 不是姓名的一部分，
- * 但**也不该让整个名字被丢弃** —— 早先把它并入 NON_NAME_LEAD 后，
- * 该匹配被整体 `continue`，结果 `Jane Foxton` 完全抽不到，
- * 实体冲突检测因此漏掉这个真实姓名（实测由测试发现）。
- * 正确做法是**剥掉称谓后继续匹配**。
- */
 const HONORIFICS = new Set([
   "Professor", "Doctor", "Doctorate", "Mister", "Mrs", "Ms", "Miss",
   "Sir", "Lord", "Lady", "Saint", "St", "Dr", "Prof",
