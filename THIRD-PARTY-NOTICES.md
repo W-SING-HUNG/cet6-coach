@@ -27,7 +27,7 @@ These ship in the application bundle or run on the server.
 
 | Package | Version | Licence | Project |
 | --- | --- | --- | --- |
-| `next` | 16.4.2 | MIT | <https://nextjs.org> |
+| `next` | 16.4.6 | MIT | <https://nextjs.org> |
 | `react` | 19.2.8 | MIT | <https://react.dev> |
 | `react-dom` | 19.2.8 | MIT | <https://react.dev> |
 | `zod` | 4.6.5 | MIT | <https://zod.dev> |
@@ -46,7 +46,7 @@ application runtime.
 | --- | --- | --- |
 | `typescript` | 5.9.3 | Apache-2.0 |
 | `eslint` | 9.39.5 | MIT |
-| `eslint-config-next` | 16.4.2 | MIT |
+| `eslint-config-next` | 16.4.6 | MIT |
 | `vitest` | 5.0.5 | MIT |
 | `jsdom` | 30.1.1 | MIT |
 | `@playwright/test` | 1.63.0 | Apache-2.0 |
@@ -114,7 +114,7 @@ Every dependency's full licence text is present in its own directory under
     top-level `node_modules` and is not reachable from application code.
   - the resolved `sharp` version is **0.35.5**, which is the version that
     carries the librsvg fix for CVE-2026-96889. The version is not chosen here:
-    `next@16.4.2` declares `sharp: ^0.35.5` as an optional dependency, so the
+    `next@16.4.6` declares `sharp: ^0.35.5` as an optional dependency, so the
     upgrade follows from the Next.js security update rather than from a
     separate decision. The resolved value is recorded in `pnpm-lock.yaml` and
     is checked by `pnpm audit`.
