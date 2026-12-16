@@ -214,30 +214,6 @@ export function resolveSegmentationPlan(input: {
 
   const referencedAssetKeys = referencedAssetKeysOf(plan);
 
-  /*
-   * ── 两类问题必须分开（这是本任务覆盖率语义的落点）──
-   *
-   * | 类别 | 例 | 计划是否被采用 | 后果 |
-   * | --- | --- | --- | --- |
-   * | **致命** | 绑定陈旧 / 越界 / **任何**重叠 / 多资产 | **不采用**（失败关闭）| 回退自动分段 + 阻断事项 |
-   * | **覆盖缺口** | 有内容行没被任何通道接住 | **采用** | 按计划产段 + 阻断事项 |
-   *
-   * 为什么覆盖缺口**不**阻止采用计划：
-   *
-   * - 任务书的语义是"未指派内容必须**可见**并且**阻断**候选验收"，
-   *   **不是**"整份计划作废"。若这里回退到自动分段，人看到的候选结构
-   *   就**不是**他自己标的那一份了 —— 他会以为自己的结构生效了，
-   *   而实际跑的是自动判据，那正是我们要避免的静默分叉。
-   * - 按计划产段 + 一条阻断事项，人能在**自己的结构**上看到那个缺口在哪，
-   *   补起来也直接（改计划 → 重新生成候选）。
-   *
-   * 致命问题则相反：坐标本身在这份源上无意义（陈旧/越界），
-   * 或者计划的结构对系统而言有歧义（重叠/多资产）——
-   * 强行按它产段会产出一份**看起来正常、实则错位或重复**的结构。
-   *
-   * 分类的**唯一实现**在 `segmentation-plan.ts`（与错误码同处一地）；
-   * 这里刻意不维护第二份清单 —— 两份必然漂移。
-   */
   const fatalIssues = content.issues.filter((issue) => isFatalPlanValidationCode(issue.code));
   const coverageIssues = content.issues.filter((issue) => !isFatalPlanValidationCode(issue.code));
 

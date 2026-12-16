@@ -1,41 +1,3 @@
-/**
- * A1 只读检查工作台 · 服务层（**零写入**）。
- *
- * ── 这个模块存在的理由 ──
- *
- * 既有流水线（`runCourseIntake`）已经把"源目录 → 清点 → 抽取 → 分组 → 分段
- * → canonical 候选"这条链路建成了，但它的入口是 CLI：需要手写
- * `--source` / `--id` / `--provider` / `--rights-note` 等参数。
- * 使用者 打不开它。
- *
- * A1 只补一件事：**让同一条链路可以从浏览器里按选定范围跑一遍并读懂**。
- *
- * ── 它**绝不**做什么（每一条都是结构性的，不是纪律要求）──
- *
- * | 不做 | 结构性理由 |
- * | --- | --- |
- * | 不 import 任何数据库 / 仓库模块 | 没有连接就**无法**写库 |
- * | 不 import 候选写出器 | 本模块根本没有写候选文件的能力 |
- * | 不 import 课程链接服务 | 因此不可能产生 `verified` 链接 |
- * | 不 import 晋升 / 导入服务 | 不可能晋升 / 导入 |
- * | 不调 `child_process` | 它不能起任何进程（选取器在另一个模块里） |
- *
- * 由 `tests/course-a1-workbench.test.ts` 的源码级门禁守护。
- *
- * ── "零写入"为什么可以是一个结论而不是承诺 ──
- *
- * 本模块从头到尾只调用**只读**函数：`scanSourceTree`（元数据）、
- * `scanSourceDirectory`（读字节但不写）、`extractPdfPages`（pdfjs 只读）、
- * `buildIndexFromDisk`（只读磁盘上的真题包）。它没有任何
- * `writeFileSync` / `mkdirSync` / `appendFile` 调用点 ——
- * 因此"没有写操作"是**可被静态审计**的事实，而不是运行期纪律。
- *
- * ── 为什么检查结果只在内存里 ──
- *
- * 结果**不落盘**（没有缓存、没有 temp 文件、没有 SQLite）。
- * 代价是"刷新页面要重跑一次"，但换来的是 A1 不可能留下任何痕迹 ——
- * 而这正是 A1 与 A2/A3 的分界线：A1 只读，写动作在 A2/A3 各自的显式授权之下。
- */
 
 import { join } from "node:path";
 import { buildIndexFromDisk } from "./canonical";
@@ -296,7 +258,6 @@ export interface InspectionIssueView {
   severity: "blocking" | "advisory";
   where: string;
   detail: string;
-  /** 人话的"怎么办"。**必须存在** —— 只报错不给处置是缺陷。 */
   recovery: string;
 }
 
@@ -331,27 +292,7 @@ export interface InspectionResult {
     readFailures: { packagePath: string; reason: string }[];
     complete: boolean;
   };
-  /**
-   * 匹配结论覆盖的**全部**不同目标数。
-   *
-   * 界面对它负责：不得因为列表长就悄悄截断（那会把"我只看到 3 个"
-   * 伪装成"只有 3 个"）。
-   */
   distinctTargetCount: number;
-  /**
-   * **跨段聚合的目标索引**（去重后按稳定身份排序）。
-   *
-   * ── 为什么必须有它，而不是只按段列建议 ──
-   *
-   * 匹配器每段最多保留 5 条建议（既有契约，A1 不改）。因此**单段**的
-   * 列表永远不超过 5 条 —— 而"长列表"这件事是真实存在的：
-   * 一次检查可以跨段覆盖 10+ 个不同目标（实测 12 份卷子的合成夹具）。
-   *
-   * 如果界面只按段列，用户就**没有一个地方**能看到"这次检查一共涉及
-   * 哪些真题目标" —— 那正是任务书要求"include total counts, stable
-   * target identity and expandable/paginated rendering for long lists"
-   * 所针对的场景。因此这里给出聚合索引，界面据它做诚实分页。
-   */
   targetIndex: InspectionTargetIndexEntry[];
 }
 
@@ -373,7 +314,6 @@ export interface InspectionTargetIndexEntry {
 }
 
 export interface RunInspectionInput {
-  /** 源目录的**绝对路径**。只在内存里使用，**绝不持久化、绝不下发**。 */
   sourceRoot: string;
   /** 课程 id（**只作展示与 slug 校验**，本函数不写任何文件）。 */
   courseId: string;
@@ -383,29 +323,6 @@ export interface RunInspectionInput {
   papersDir?: string;
 }
 
-/**
- * 跑一次**只读**检查。
- *
- * ── 它复用哪一份实现 ──
- *
- * - 清点：`scanSourceDirectory`（**同一份**带 sha256 的实现）
- * - 抽取：`extractPdfPages`（**同一个** pdfjs 适配器）
- * - 分组：`proposeMaterialGroupings`（**同一个**）
- * - 分段：`extractSegmentsForMaterial`（**同一个**；这里刻意不用
- *   `runCourseIntake` 的编排，因为 A1 **不接受**人工分段计划 ——
- *   计划是 A2 的产物，而 A1 连"提交计划"的能力都不应该有）
- * - 匹配：`matchSegments` + `buildIndexFromDisk`（**同一个**）
- *
- * 因此 A1 看到的数字与 `course:extract` 看到的**逐项相同**，
- * 差别只在于 A1 不把候选写出来。
- *
- * ── 为什么选择在**抽取之前**生效 ──
- *
- * 被排除的文件既不被读取、也不进 `inventory.assets`，因此它不参与
- * 源快照摘要、不参与分组、不参与匹配。这是任务书要求的
- * "排除不得影响选中范围的快照与匹配结果"，且它是**内容级**的
- * （而不是显示层的过滤）。
- */
 export async function runInspection(input: RunInspectionInput): Promise<InspectionResult> {
   const selection = input.selection == null ? null : buildSourceSelection(input.selection);
 
@@ -516,7 +433,6 @@ export interface AssembleInspectionInput {
   canonicalWarnings: string[];
   structureDigest: string;
   inspectedAt: string;
-  /** 源根下的**全部**文件数（含被排除的），用于诚实报告范围。 */
   totalFilesInRoot: number;
 }
 
@@ -558,13 +474,6 @@ export function isNotApplicableByDesign(segmentKind: string): boolean {
   return allowed === null || allowed === undefined;
 }
 
-/**
- * 把各阶段产物组装成界面视图。
- *
- * 刻意抽成**纯函数**：界面视图的每一条判据（"按设计不匹配"、
- * "歧义"、"未匹配合法"、"不可由复核化解"）都能被单元测试与变异测试
- * 直接驱动，而不需要跑一次真实磁盘检查。
- */
 export function assembleInspectionResult(input: AssembleInspectionInput): InspectionResult {
   const { inventory, documents, grouping, segmentation, matching } = input;
 
@@ -680,7 +589,6 @@ export function assembleInspectionResult(input: AssembleInspectionInput): Inspec
     };
   });
 
-  // 不同目标数（去重后）—— 界面据此诚实地报"共 N 个目标"
   const targetIndex = buildTargetIndex(matches);
   const distinctTargetCount = targetIndex.length;
 
@@ -782,16 +690,6 @@ export function buildTargetIndex(matches: InspectionMatchView[]): InspectionTarg
     .sort((a, b) => a.targetKey.localeCompare(b.targetKey));
 }
 
-/**
- * 冲突与警告。
- *
- * ── 每一条都必须同时给"为什么"和"怎么办" ──
- *
- * 既有 CLI 已经这么做（源漂移时打印不含真实路径的命令模板）。
- * A1 沿用同一套措辞纪律：**只报错不给处置**是反馈缺陷，不是简洁。
- *
- * `recovery` 里**绝不**出现绝对路径或真实目录名 —— 它们是人写的模板。
- */
 function buildIssues(input: {
   inventory: SourceInventory;
   documents: ParsedDocument[];

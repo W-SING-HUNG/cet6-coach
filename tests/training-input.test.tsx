@@ -560,7 +560,7 @@ describe("本地工作状态层（useTrainingSession）", () => {
  * 选词填空的"每词至多使用一次"（F-1）。
  *
  * ── 被修的真实缺陷 ──
- * 独立评审复现的路径：把 X 填进 A → 翻到 B → 点同一个 X
+ * 独立回归测试的路径：把 X 填进 A → 翻到 B → 点同一个 X
  * → 结果是 `values = { A: X, B: X }`，两空同时持有同一个词。
  * 这违反界面自己写下的规则，并把一个**不可能的状态**送进提交载荷。
  *
@@ -603,7 +603,7 @@ describe("选词填空：跨空转移（每词至多一次）", () => {
     });
     expect(result.current.state.values.A).toBe("X");
 
-    // 评审复现的确切一步：在 B 上点同一个 X
+    // 回归测试的确切一步：在 B 上点同一个 X
     act(() => {
       result.current.assignExclusiveValue("B", "X", SIBLINGS);
     });

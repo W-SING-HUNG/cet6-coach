@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
-import { isRealAIEnabled, getGradingProvider } from "@/ai";
-import { Notice } from "@/components/ui/states";
+import { BookOpenCheck, ChevronDown, Database, FileCheck } from "lucide-react";
+import { PageHeader, Panel } from "@/components/ui/panel";
 import { SettingsForms } from "./settings-forms";
 import { DEFAULT_ONBOARDING } from "@/services/onboarding";
+import { todayISO } from "@/lib/date";
 
 export const metadata = { title: "设置" };
 export const dynamic = "force-dynamic";
@@ -25,89 +26,58 @@ export default async function SettingsPage() {
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
-  const provider = getGradingProvider();
-  const realAI = isRealAIEnabled();
+  const startupBackup = process.env.SUMMIT_STARTUP_BACKUP;
+  const savedAt = startupBackup && /^\d{13}$/.test(startupBackup)
+    ? new Date(Number(startupBackup)).toLocaleString("zh-CN", { hour12: false })
+    : null;
 
   return (
-    <div className="flex flex-col gap-7">
-      <header className="border-b border-edge pb-5">
-        <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content">
-          设置
-        </h1>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-content-soft">
-          考试目标与常规学习时间会直接影响计划生成。改完立刻生效，不需要重建账号。
-        </p>
-      </header>
-
-      <SettingsForms profile={state.profile} goal={state.goal} defaults={DEFAULT_ONBOARDING} />
-
-      <section>
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-content">AI 批改服务</h2>
-        {realAI ? (
-          <Notice tone="success" title={`已接入：${provider.id}`}>
-            写作与翻译会由真实 AI 服务批改，反馈中会标注为「AI 批改」。
-          </Notice>
-        ) : (
-          <Notice tone="warn" title="未配置 AI 服务">
-            当前写作与翻译使用本地规则评分（provider：{provider.id}）。
-            它只检查字数、段落结构、衔接词和关键信息点覆盖率，
-            <strong className="font-medium text-content">不能评价表达质量、搭配和语体</strong>
-            ，也无法解释语义层面的错误原因。
-            <span className="mt-1.5 block">
-              所有本地评分结果都会明确标注来源，不会冒充 AI 批改。
-              接入真实服务只需在 provider 注册表中新增实现，领域层代码不需要改动。
-            </span>
-          </Notice>
-        )}
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-content">数据与存储</h2>
-        <ul className="space-y-3 rounded-md border border-edge bg-surface-raised px-4 py-4 text-[13px] leading-relaxed text-content-soft">
-          <li>
-            <span className="font-medium text-content">存储位置</span>：本地 SQLite 文件（开发环境为{" "}
-            <code className="rounded-sm bg-surface-sunken px-1 py-0.5 font-mono text-[12px]">
-              data/cet6.db
-            </code>
-            ）。所有 onboarding、诊断、计划、作答记录都真实落盘，刷新或重启不会丢失。
-          </li>
-          <li>
-            <span className="font-medium text-content">访问边界</span>：UI 与 domain 层不能直接访问数据库，
-            只能通过 repository 接口。这是为了将来迁移到 Supabase/Postgres 时不用改业务代码。
-          </li>
-          <li>
-            <span className="font-medium text-content">云同步</span>：尚未实现。本地优先是刻意的选择 ——
-            它让产品在没有账号和网络的情况下也能完整使用。
-          </li>
-          <li>
-            <span className="font-medium text-content">本地开发端口</span>：
-            <code className="mx-1 rounded-sm bg-surface-sunken px-1 py-0.5 font-mono text-[12px]">
-              pnpm dev
-            </code>
-            固定使用 <span className="tabular font-mono">3100</span>
-            （3000 留给其他项目），且只监听回环。因此开发地址是{" "}
-            <code className="rounded-sm bg-surface-sunken px-1 py-0.5 font-mono text-[12px]">
-              http://127.0.0.1:3100
-            </code>
-            。请用这个地址打开：<code className="rounded-sm bg-surface-sunken px-1 py-0.5 font-mono text-[12px]">
-              localhost
-            </code>
-            与它在本机浏览器里是两个不同来源，写操作只接受规范地址。
-          </li>
-        </ul>
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-content">当前使用范围</h2>
-        <ul className="space-y-2 rounded-md border border-edge bg-surface-raised px-4 py-4 text-[13px] leading-relaxed text-content-soft">
-          <li>
-            · 已实现：真实真题阅读训练（逐题作答、交卷判分、逐题回看）、诊断、能力画像、
-            确定性计划生成、翻译与写作反馈、错因记录、复习队列、进度统计
-          </li>
-          <li>· 未实现：真实听力训练（缺音频素材）、FSRS 自适应调度、云同步、口语</li>
-          <li>· 不会实现：没有验证依据的 CET 分数预测</li>
-        </ul>
-      </section>
+    <div className="flex flex-col gap-5">
+      <PageHeader title="设置" lead="目标和时间分别保存。只想调整今天的任务，可以直接在「今日」修改。" />
+      <SettingsForms profile={state.profile} goal={state.goal} defaults={DEFAULT_ONBOARDING} today={todayISO()} />
+      <Panel>
+        <h2 className="mb-2 text-lg font-semibold">使用说明</h2>
+        <div className="divide-y divide-edge">
+          <Help title="训练建议依据" icon={BookOpenCheck}>
+            <p>阅读和词汇按答案核对。初诊样本少时只展示本次表现。日常写译提供原文对照和检查清单，表达质量需要人工复核。</p>
+            <p>纸质卷按你登记的题数、用时和复核结果给出建议。在「阶段计划」可以查看判断依据和订正记录。答对题数不能直接换算成六级成绩。</p>
+          </Help>
+          <Help title="数据与存储" icon={Database}>
+            <p>学习记录默认存放在本机 <code>data/cet6.db</code>，没有云端同步。</p>
+            {startupBackup === "custom" ? (
+              <p>当前使用自定义学习库，请单独备份。下方恢复工具仅适用于默认学习库。</p>
+            ) : (
+              <>
+                <p>{savedAt ? `本次启动前已备份并校验（${savedAt}）。` : startupBackup === "pending"
+                  ? "本次启动时还没有学习记录可备份。" : "当前未检测到启动器的备份状态。"}
+                  使用 <code>Start-CET6.cmd</code> 时，启动前、运行中每 15 分钟和正常退出时都会自动备份已有记录。</p>
+                <p><code className="break-all">data/learning-backups</code> 保留最近 3 个备份日的记录，另留升级前、恢复前各 1 份。快照包含个人学习数据，请勿分享。</p>
+              </>
+            )}
+            <p>恢复默认库前先关闭启动窗口，双击 <code>Restore-Summit.cmd</code>，选择编号并输入 <code>RESTORE</code> 确认。需要撤回时，重新运行并选择「恢复之前」。</p>
+            <p>同一台电脑上的备份无法防止硬盘损坏，也不包含自备材料或下载的原稿。请定期关闭应用，将整个程序文件夹和原稿另存到安全的外部设备。</p>
+            <p>日常写作和翻译只保存练习时间及反馈摘要。离开反馈页前，请点「下载原稿」保存文本。初诊作答可在诊断结果里回看。</p>
+            <p>使用默认启动器时，请在同一台电脑打开 <code className="break-all">http://127.0.0.1:3100</code>。</p>
+          </Help>
+          <Help title="材料和批改" icon={FileCheck}>
+            <p>自备真题、原声和答案，完成纸质整卷后登记听读答对数。作文和翻译收到批改意见后，在原卷上更新复核结果。</p>
+          </Help>
+        </div>
+      </Panel>
     </div>
+  );
+}
+
+function Help({ title, icon: Icon, children }: {
+  title: string; icon: typeof Database; children: React.ReactNode;
+}) {
+  return (
+    <details className="group">
+      <summary className="flex min-h-12 items-center gap-2 text-sm font-medium">
+        <Icon className="size-4 text-accent" aria-hidden />{title}
+        <ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="space-y-2 pb-4 text-sm leading-relaxed text-content-soft">{children}</div>
+    </details>
   );
 }

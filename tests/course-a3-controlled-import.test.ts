@@ -37,7 +37,7 @@ import { createSqliteRepositories } from "@/repositories/sqlite";
 import type { Repositories } from "@/repositories/ports";
 import { runCourseIntake } from "@/content/course-pipeline";
 import { writeCourseCandidate } from "@/content/course-pipeline/candidate";
-import { SCHEMA_SQL } from "@/db/schema";
+import { SCHEMA_SQL, SCHEMA_VERSION } from "@/db/schema";
 import {
   checkAdjudicationOwnership,
   collectCandidateOwnership,
@@ -311,7 +311,7 @@ describe("A3 · 备份与恢复", () => {
 });
 
 describe("A3-b · 受保护导入", () => {
-  it("首次 v8 → v9 合成迁移正确：备份 → 验证 → 迁移 → 写入", () => {
+  it("从 v8 迁移到当前版本：备份 → 验证 → 迁移 → 写入", () => {
     const root = makeRoot("migration");
     const dbFile = seedV8File(root);
     const coursesDir = join(root, "courses");
@@ -329,8 +329,8 @@ describe("A3-b · 受保护导入", () => {
       expect(result.backup).not.toBe(null);
       expect(result.backup?.verified).toBe(true);
 
-      // 迁移真的发生了：v8 → v9
-      expect(schemaVersionOf(dbFile)).toBe(9);
+      // 显式导入迁移到当前版本
+      expect(schemaVersionOf(dbFile)).toBe(SCHEMA_VERSION);
       const check = new DatabaseSync(dbFile, { readOnly: true });
       const table = check
         .prepare("SELECT 1 AS hit FROM sqlite_master WHERE type='table' AND name='course_package'")

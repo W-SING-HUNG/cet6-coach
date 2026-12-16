@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:validate` —— 校验私有内容库中的全部课程包。
- *
- * 关键性质：**只读**。它不写数据库、不改内容包、不生成文件。
- * 因此在任何时候运行它都是安全的，并且在导入前运行它就是最自然的检查动作。
- *
- * 空库时必须诚实输出「0 份」并以成功退出 —— 空课程库是合法状态，
- * 不是错误。绝不能为了"看起来有东西"而伪造内容。
- */
 
 import { existsSync } from "node:fs";
 import { getContentRoot, getCoursesDir } from "@/content/paper/paths";
@@ -52,7 +43,7 @@ function main(): void {
   const contentRoot = getContentRoot();
   const coursesDir = getCoursesDir();
 
-  console.log("CET-6 Coach · 私有课程库校验");
+  console.log("Summit Six · 私有课程库校验");
   console.log(`内容根：${contentRoot}`);
   console.log(`课程目录：${coursesDir}`);
   console.log("");

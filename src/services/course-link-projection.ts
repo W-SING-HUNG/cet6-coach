@@ -12,7 +12,7 @@ import { listRuntimeLinksForSegment } from "./course-link";
 /**
  * 课程段 → 真题 的**展示投影**（唯一实现）。
  *
- * ── 为什么把它单独抽出来（Round 3 P0）──
+ * ── 为什么把它单独抽出来──
  *
  * 这个投影原本只存在于 `course-companion.ts`，用于页面渲染。而 409
  * 风险响应需要**同一份**信息（学习者要在"风险已变"的提示里看到
@@ -41,31 +41,6 @@ import { listRuntimeLinksForSegment } from "./course-link";
  */
 export type { LinkedPaperSummary };
 
-/**
- * 把一段材料已核验的链接投影成展示就绪的列表。
- *
- * 只报**当前可用**的 verified 链接（`listRuntimeLinksForSegment` 已按
- * 语义目标去重并过滤 candidate/rejected/stale）。未匹配 ⇒ 空数组，
- * 那是合法状态，不是错误。
- *
- * ── 为什么按 paperId 分组、并且每组显示**每一个**目标 ──
- *
- * 上一版在这里做了 `if (byPaper.has(link.paperId)) continue;` ——
- * 同一段材料指向同一份卷子的**多个语义目标**时，只显示第一个。
- *
- * 独立审查复现了这个缺陷：一段材料可以同时指向同一份卷子的三个不同目标
- * （例如仔细阅读第 1 组、第 2 组、以及整个大题）。指纹**正确**考虑了
- * 全部链接，但学习者看到的确认说明只提第一个 ——
- * 于是他确认的是"我会消耗这份卷子的第 1 组"，
- * 而系统记录的是"这段材料对应这份卷子的三个目标"。
- *
- * 这不是信息过载，而是**知情同意的范围被悄悄缩小**：揭示会为全部目标
- * 写下潜在接触，而学习者只知道其中一个。
- *
- * 因此改成：按 paperId 分组（**不重复出卡片**），组内列出每一个不同的
- * 语义目标，并给出诚实的条数。策略状态（保留/可训练）是**卷子级**的，
- * 因此每组只显示一次 —— 它不是每个目标各自的属性。
- */
 export function projectLinkedPapers(
   repos: Repositories,
   links: CourseCanonicalLinkRecord[],
@@ -114,12 +89,6 @@ export function projectLinkedPapers(
   return [...byPaper.values()]
     .map(({ summary, targets }) => ({
       ...summary,
-      /*
-       * 目标描述：单个目标时直接给名字；多个目标时给**全部**并注明条数。
-       *
-       * 条数是诚实计数 —— 不说"若干"，也不把它们压成一个含糊的
-       * "多个大题"（那会让人以为范围比实际更大或更小）。
-       */
       targetLabel:
         targets.length === 1
           ? `${summary.paperTitle} · ${targets[0]}`
@@ -151,15 +120,6 @@ export function paperTitleOf(paper: {
   return `${paper.year} 年 ${session}${paper.variant !== "single" ? ` · ${paper.variant}` : ""}`;
 }
 
-/**
- * 链接目标的**学习者可见**描述。
- *
- * 与 `describeLinkTarget`（CLI / 测试用）的区别是措辞：这里说
- * 「阅读 · 仔细阅读（第 2 组）」而不是 `reading.careful_reading / g2`。
- *
- * 未登记的大题类型回退到 id —— 那总比编一个看起来像人话的标签诚实：
- * 学习者能看出这是个未知类型，而不是被一个猜测的标签误导。
- */
 export function learnerFacingTarget(link: CourseCanonicalLinkRecord): string {
   const sectionLabel = SECTION_LABELS[link.sectionId as PaperSectionType] ?? link.sectionId;
   if (link.targetScope === "question") {

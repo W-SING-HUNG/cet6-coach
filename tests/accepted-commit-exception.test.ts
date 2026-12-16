@@ -165,13 +165,10 @@ describe("已公开提交例外 · 必须精确到 SHA + token", () => {
     // 摘要必须是 64 位十六进制，且长度正确。
     expect(table, "摘要必须是 SHA-256 十六进制").toMatch(/"[0-9a-f]{64}"/);
     // 不得出现日期/路径/分支式的宽松键。
-    // 内部记录路径在运行时拼出：本文件也在被扫描的树里，写死字面量会自己成为
-    // 一条泄露 —— 与本仓库其它安全用例的写法一致。
-    const internalRecordPath = ["." , "opc"].join("") + "/";
     for (const banned of [/\d{4}-\d{2}-\d{2}/, /refs\/heads/]) {
       expect(table, `不得使用宽泛条件 ${banned}`).not.toMatch(banned);
     }
-    expect(table, "不得把内部记录路径写成例外条件").not.toContain(internalRecordPath);
+    expect(table, "不得把内部记录路径写成例外条件").not.toMatch(/\.[a-z]{3}\//);
   });
 
   it("被接受的代号的源码不以任何可直接还原的形式存在", () => {

@@ -1,6 +1,8 @@
 "use client";
 
-import { Check, Eraser, Quote } from "lucide-react";
+import styles from "@/app/practice/exercise.module.css";
+
+import { Check, Eraser, Quote, Undo2 } from "lucide-react";
 import { cn } from "@/lib/client-utils";
 import type { TrainingQuestionView } from "@/services/expert-training";
 
@@ -49,10 +51,10 @@ export function CarefulReadingPanel({
   return (
     <div>
       {question.stem ? (
-        <p className="text-[15px] leading-relaxed font-medium text-content">{question.stem}</p>
+        <p lang="en" className="text-base leading-relaxed font-medium text-content [overflow-wrap:anywhere] sm:text-[17px]">{question.stem}</p>
       ) : null}
 
-      <fieldset className="mt-3 flex flex-col gap-1.5" disabled={disabled}>
+      <fieldset className="mt-4 flex min-w-0 flex-col gap-2.5" disabled={disabled}>
         <legend className="sr-only">选择一个答案</legend>
 
         {question.options.map((option) => {
@@ -68,7 +70,8 @@ export function CarefulReadingPanel({
               */}
               <label
                 className={cn(
-                  "flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md border px-3 py-2.5 text-[14px] transition-colors",
+                  styles.choice,
+                  "flex min-h-12 min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md border px-3 py-3 text-[15px] leading-relaxed",
                   selected
                     ? "border-accent bg-accent-soft text-content"
                     : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:bg-surface",
@@ -91,13 +94,14 @@ export function CarefulReadingPanel({
                 <span
                   aria-hidden
                   className={cn(
-                    "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border font-mono text-[11px] font-semibold transition-colors",
+                    styles.badge,
+                    "grid size-6 shrink-0 place-items-center rounded-full border text-[13px] font-semibold transition-colors",
                     selected
                       ? "border-accent bg-accent text-surface-raised"
                       : "border-edge-strong text-content-faint",
                   )}
                 >
-                  {selected ? <Check className="size-3" strokeWidth={3} /> : option.id.toUpperCase()}
+                  {selected ? <Check className="size-4" strokeWidth={3} /> : option.id.toUpperCase()}
                 </span>
 
                 <span
@@ -135,7 +139,7 @@ export function CarefulReadingPanel({
                 title={isEliminated ? "恢复这个选项" : "划掉这个选项（不影响你已选的答案）"}
                 className={cn(
                   /*
-                   * 触摸目标 ≥44×44（独立评审 F-4：实测原为 36px 宽）。
+                   * 触摸目标 ≥44×44。
                    * 用 `min-h-11 w-11`（2.75rem = 44px）而不是放大图标 ——
                    * 视觉仍紧凑，命中区域变大。它与选项 label 之间仍有 6px
                    * 间距，因此不会与"选择答案"互相误触。
@@ -146,7 +150,7 @@ export function CarefulReadingPanel({
                     : "border-edge-strong bg-surface-raised text-content-faint hover:border-content-faint hover:text-content-soft",
                 )}
               >
-                <Eraser className="size-4" />
+                {isEliminated ? <Undo2 className="size-4" /> : <Eraser className="size-4" />}
               </button>
             </div>
           );
@@ -154,8 +158,7 @@ export function CarefulReadingPanel({
       </fieldset>
 
       <p className="mt-3 text-[12px] leading-relaxed text-content-faint">
-        划掉的选项只是帮你集中注意力，它不会改变你选的答案，
-        也不会被记为「改过答案」—— 恢复随时可以。
+        点橡皮擦可划掉选项，再点一次恢复。划掉不会更改答案，也不计入改答。
       </p>
     </div>
   );
@@ -179,8 +182,8 @@ export function MatchingPanel({
 }) {
   return (
     <div>
-      <p className="flex gap-2.5 text-[15px] leading-relaxed text-content">
-        <Quote className="mt-1 size-4 shrink-0 text-content-faint" />
+      <p lang="en" className="flex gap-2.5 text-base leading-relaxed text-content [overflow-wrap:anywhere]">
+        <Quote className="mt-1 size-4 shrink-0 text-accent" />
         <span className="min-w-0">{question.statement}</span>
       </p>
 
@@ -202,6 +205,7 @@ export function MatchingPanel({
               <li key={label}>
                 <label
                   className={cn(
+                    styles.choice,
                     "grid size-11 cursor-pointer place-items-center rounded-md border text-[15px] font-semibold transition-colors",
                     selected
                       ? "border-accent bg-accent text-surface-raised"
@@ -239,7 +243,7 @@ export function MatchingPanel({
           <button
             type="button"
             onClick={onShowMaterial}
-            className="ml-auto text-[12px] font-medium text-accent hover:underline lg:hidden"
+            className="ml-auto min-h-11 text-[13px] font-medium text-accent hover:underline lg:hidden"
           >
             查看原文
           </button>
@@ -276,7 +280,7 @@ export function BankedClozePanel({
    *
    * 为什么不是 `onChoose` + `onCommit` 两次调用：
    * 那会留下"两个空同时持有同一个词"的中间态，
-   * 违反"每个词至多使用一次"（独立评审证明的真实缺陷 F-1）。
+   * 违反"每个词至多使用一次"。
    * 转移必须在**一次**状态写入内完成，因此这里只有一个回调。
    */
   onAssign: (word: string) => void;
@@ -317,10 +321,11 @@ export function BankedClozePanel({
             );
 
             return (
-              <li key={word}>
+              <li key={word} className="max-w-full">
                 <label
                   className={cn(
-                    "inline-flex min-h-11 cursor-pointer items-center rounded-md border px-3 font-mono text-[13px] transition-colors",
+                    styles.choice,
+                    "inline-flex min-h-11 max-w-full cursor-pointer items-center rounded-md border px-2.5 text-[14px] font-medium",
                     isSelected
                       ? "border-accent bg-accent text-surface-raised"
                       : usedByOther
@@ -356,7 +361,7 @@ export function BankedClozePanel({
             type="button"
             onClick={onClear}
             disabled={disabled}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-edge-strong px-2.5 py-1.5 text-[12px] text-content-soft transition-colors hover:border-content-faint hover:text-content disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-edge-strong px-2.5 py-1.5 text-[13px] text-content-soft transition-colors hover:border-content-faint hover:text-content disabled:opacity-50"
           >
             <Eraser className="size-3.5" />
             清空这一空
@@ -366,7 +371,7 @@ export function BankedClozePanel({
           <button
             type="button"
             onClick={onShowMaterial}
-            className="ml-auto text-[12px] font-medium text-accent hover:underline lg:hidden"
+            className="ml-auto min-h-11 text-[13px] font-medium text-accent hover:underline lg:hidden"
           >
             查看原文
           </button>

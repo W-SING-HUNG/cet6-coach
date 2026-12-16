@@ -1,9 +1,9 @@
 import { gradeWithRubric } from "@/domain/scoring";
 import {
-  AI_STUB_DISCLAIMER,
-  AI_UNAVAILABLE_MESSAGE,
-  type AIGradingProvider,
-  type AIResult,
+  LOCAL_SOURCE_LABEL,
+  GRADING_METHOD,
+  type GradingProvider,
+  type GradingResult,
   type DimensionFeedback,
   type ErrorExplanationInput,
   type TranslationGradingInput,
@@ -14,7 +14,7 @@ import {
  * 本地确定性 stub。
  *
  * 用途明确：开发期与"未配置 API key"时的降级路径，保证产品在这些情况下仍可用。
- * 所有输出都带 `source: "local-stub"` 与 disclaimer，UI 有义务如实展示，不得冒充 AI。
+ * 所有输出都带 `source: "local-stub"` 与 disclaimer。
  */
 
 const STRUCTURE_CHECKS = [
@@ -24,14 +24,14 @@ const STRUCTURE_CHECKS = [
   { label: "举例或数据", patterns: ["for example", "for instance", "such as", "studies show"], errorTag: "writing.no_support" },
 ];
 
-export class LocalStubGradingProvider implements AIGradingProvider {
+export class LocalStubGradingProvider implements GradingProvider {
   readonly id = "local-stub";
 
   isAvailable(): boolean {
     return true;
   }
 
-  async gradeWriting(input: WritingGradingInput): Promise<AIResult<DimensionFeedback>> {
+  async gradeWriting(input: WritingGradingInput): Promise<GradingResult<DimensionFeedback>> {
     const words = input.essay.trim().split(/\s+/).filter(Boolean);
     const lower = input.essay.toLowerCase();
     const issues: DimensionFeedback["issues"] = [];
@@ -89,22 +89,22 @@ export class LocalStubGradingProvider implements AIGradingProvider {
       status: "ok",
       source: "local-stub",
       providerId: this.id,
-      message: AI_UNAVAILABLE_MESSAGE,
+      message: GRADING_METHOD,
       data: {
         score: Number(score.toFixed(2)),
-        summary: `本地规则评分 ${(score * 100).toFixed(0)} 分（百分制换算前）。检查了字数、段落结构、衔接词与句式变化，共 ${issues.length} 处待改进。`,
+        summary: `检查了字数、段落结构、衔接词与句式变化，共 ${issues.length} 处待改进。`,
         issues,
         suggestions: [
           "先用固定三段结构把框架立住：引入 → 两个分论点 → 结论。",
           "每个分论点补一个具体例子，避免纯抽象论述。",
           "刻意安排至少一个 20 词以上的复合句，提升句式得分。",
         ],
-        disclaimer: AI_STUB_DISCLAIMER,
+        disclaimer: LOCAL_SOURCE_LABEL,
       },
     };
   }
 
-  async gradeTranslation(input: TranslationGradingInput): Promise<AIResult<DimensionFeedback>> {
+  async gradeTranslation(input: TranslationGradingInput): Promise<GradingResult<DimensionFeedback>> {
     const rubricPoints = input.referenceTranslation
       .split(/[；;。.]/)
       .map((s) => s.trim())
@@ -132,7 +132,7 @@ export class LocalStubGradingProvider implements AIGradingProvider {
       status: "ok",
       source: "local-stub",
       providerId: this.id,
-      message: AI_UNAVAILABLE_MESSAGE,
+      message: GRADING_METHOD,
       data: {
         score: Number(graded.score.toFixed(2)),
         summary: `关键信息点覆盖率 ${(graded.score * 100).toFixed(0)}%。这是结构匹配检查，不是语义等价判断；表达质量、搭配和语体均未被评估。`,
@@ -142,18 +142,18 @@ export class LocalStubGradingProvider implements AIGradingProvider {
           "关注专有名词与固定译法，这类点是硬性扣分项。",
           "译完后回读一遍，检查是否有漏译的中文分句。",
         ],
-        disclaimer: AI_STUB_DISCLAIMER,
+        disclaimer: LOCAL_SOURCE_LABEL,
       },
     };
   }
 
-  async explainError(input: ErrorExplanationInput): Promise<AIResult<string>> {
+  async explainError(input: ErrorExplanationInput): Promise<GradingResult<string>> {
     return {
       status: "ok",
       source: "local-stub",
       providerId: this.id,
-      message: AI_UNAVAILABLE_MESSAGE,
-      data: `你的选择：${input.userAnswer}；正确答案：${input.correctAnswer}。本地规则无法解释语义层面的错误原因，只记录该题所属维度为「${input.dimension}」。接入 AI 服务后这里会给出具体错因分析。`,
+      message: GRADING_METHOD,
+      data: `你的选择：${input.userAnswer}；正确答案：${input.correctAnswer}。请核对题干中的限定条件。`,
     };
   }
 }

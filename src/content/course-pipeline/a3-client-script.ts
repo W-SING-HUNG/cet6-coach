@@ -1,20 +1,3 @@
-﻿/**
- * A3 受控课程接入工作台 · 客户端脚本（原始字符串内联）。
- *
- * ── 铁律（与 A1 / A2 相同，且由测试守护）──
- *
- * 1. 本文件导出的是 `String.raw` 原文，工具链逐字节照发；
- * 2. **禁止任何插值** —— 两层转义会让 `\n` 在外层被消费，
- *    发给浏览器的 JS 字符串字面量被换行截断，整页交互全死
- *    而 HTTP 仍 200（既有 F1 缺陷形态）；
- * 3. 正文只经 `textContent` 进入 DOM，不用 `innerHTML`。
- *
- * ── 并发写入保护 ──
- *
- * 三个写操作各自带一个 `inFlight` 标志：进行中时**所有**写按钮禁用。
- * 这不是"防止用户连点两次"的体验优化，而是防止两次并发写入
- * 把备份目录名撞成同一份（那会覆盖唯一的恢复点）。
- */
 
 export const A3_CLIENT_SCRIPT = String.raw`
 "use strict";
@@ -148,7 +131,7 @@ export const A3_CLIENT_SCRIPT = String.raw`
 
     var steps = [
       { key: "promote", label: "晋升为正式课程包", detail: "写入 courses/" + (currentCourseId() || "<课程标识>") },
-      { key: "import", label: "写入课程索引", detail: "写入数据库；首次触发 v8 → v9 迁移" },
+      { key: "import", label: "写入课程索引", detail: "写入数据库，必要时升级数据库结构" },
       { key: "link", label: "建立真题链接", detail: "写入不可变的人工复核行" }
     ];
 
@@ -336,7 +319,7 @@ export const A3_CLIENT_SCRIPT = String.raw`
       i2.textContent = "再备份 courses/ 目录（索引事实之外的内容）";
       importChanges.appendChild(i2);
       var i3 = document.createElement("li");
-      i3.textContent = "最后写入 course_package 索引行；首次写入会执行 v8 → v9 增量迁移";
+      i3.textContent = "必要时升级数据库结构，再写入课程索引";
       importChanges.appendChild(i3);
       var i4 = document.createElement("li");
       i4.textContent = "整批在一个事务内，任一条目失败即整批回滚";
@@ -634,7 +617,7 @@ export const A3_CLIENT_SCRIPT = String.raw`
   function showHelp() {
     setNotice("globalNotice", "info",
       "这个工作台把候选课程包正式接入产品。三个动作各自独立、都不可逆：" +
-      "① 写 courses/；② 写数据库（首次触发 v8 → v9 迁移）；③ 写不可变的真题链接记录。" +
+      "① 写 courses/；② 写数据库（必要时升级结构）；③ 写不可变的真题链接记录。" +
       "完成其中一项不代表批准另外两项。执行前会先取得可验证的备份快照。");
   }
 

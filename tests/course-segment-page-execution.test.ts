@@ -12,7 +12,7 @@ import { validatePlanShape } from "@/content/course-pipeline/segmentation-plan";
  *
  * ── 为什么必须有这一层（而不是只有语法检查）──
  *
- * 复评证明的缺陷形态是：
+ * 复现步骤：
  *
  * - HTTP 200；
  * - 现有的「HTTP 200 + 正则」冒烟断言**全绿**；
@@ -206,11 +206,6 @@ afterEach(() => {
 describe("标注页面在真实 DOM 里执行（jsdom）", () => {
   it("**渲染出可标注行与页框**（缺陷形态下两者都是 0）", async () => {
     await loadPage();
-    /*
-     * 复评在 Browser Agent 里观察到的正是这两个数为 0：
-     *   renderedLines = 0 / pageBoxes = 0
-     * 它们为 0 的根因就是脚本语法错误 ⇒ 整段脚本没执行。
-     */
     expect(document.querySelectorAll(".page").length, "pageBoxes 必须 > 0").toBe(1);
     expect(document.querySelectorAll(".line").length, "renderedLines 必须 > 0").toBe(SYNTHETIC_LINES.length);
   });
@@ -320,7 +315,7 @@ describe("首次打开 · 引导（验收 1、2、3）", () => {
     expect(panel, "必须存在引导面板").not.toBeNull();
 
     const title = document.getElementById("onboardingTitle")!;
-    expect(title.textContent, "标题必须是产品任务，不是内部术语").toBe("把这份讲义分成一份份翻译练习");
+    expect(title.textContent, "标题说明当前操作").toBe("把这份讲义分成一份份翻译练习");
 
     const text = panel.textContent ?? "";
     expect(text, "必须说明不需要改内容").toContain("你不需要修改内容，只需要告诉系统每一段属于什么。");
@@ -542,7 +537,6 @@ describe("引导式标注流程（验收 4~11）", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 验收 12~14 —— 撤销、取消标记、人话进度
 // ---------------------------------------------------------------------------
 
 describe("撤销 / 取消标记 / 人话进度（验收 12~14）", () => {
@@ -639,7 +633,6 @@ describe("撤销 / 取消标记 / 人话进度（验收 12~14）", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 验收 15 —— 重叠必须是**人话**纠正，且底层拒绝不变
 // ---------------------------------------------------------------------------
 
 describe("重叠（验收 15）", () => {
@@ -741,7 +734,6 @@ describe("检查并保存（验收 16~19）", () => {
     expect(planWrites(page.fetchCalls).length, "选择继续标注时不得写").toBe(0);
     expect(banner().textContent, "必须如实说明已取消").toContain("已取消保存");
 
-    // 再点一次并选"仍然保存" ⇒ 必须真的写
     btn("save").click();
     await vi.waitFor(() => {
       if (document.getElementById("confirmBox")!.hidden) throw new Error("尚未出现确认");
@@ -753,7 +745,7 @@ describe("检查并保存（验收 16~19）", () => {
     expect(planWrites(page.fetchCalls).length, "选仍然保存时必须真的写").toBe(1);
   });
 
-  it("⑲ 成功画面：✓ 已保存 + 现在可以关闭这个页面 + 回去怎么说", async () => {
+  it("⑲ 成功画面：✓ 已保存 + 现在可以关闭这个页面 + 本机存储说明", async () => {
     await loadPage();
     newUnit();
     markRange("source", 1, SYNTHETIC_LINES.length);
@@ -767,7 +759,7 @@ describe("检查并保存（验收 16~19）", () => {
     const text = done.textContent ?? "";
     expect(text, "必须有成功标题").toContain("✓ 已保存");
     expect(text, "必须明确告诉人可以关页面").toContain("现在可以关闭这个页面。");
-    expect(text, "必须给出回去之后说什么").toContain("回到 ChatGPT 告诉我：“翻译分段已保存”。");
+    expect(text, "显示保存位置").toContain("分段结果已保存到本机。");
 
     // 这个提示里**不得**夹带任何私有课程内容
     for (const line of SYNTHETIC_LINES) {
@@ -878,20 +870,6 @@ describe("保存契约（验收 20）", () => {
 // Save 控件的可达性 —— 三态状态机（既有阻断项的守卫，不变）
 // ---------------------------------------------------------------------------
 
-/**
- * **为什么单独成组**：这里守的是一条**接线**而不是一条算法。
- *
- * 复评证明的缺陷形态：页面的**引导成功路径**启用了「新建练习」，
- * 却**没有**启用「保存计划」。于是：
- *
- * - 载入成功、可建练习、可指派四类、可多范围；
- * - 唯独 Save 永远停在 `disabled`（初始态），点它**发不出任何请求**；
- * - 手工把 `save.disabled = false` 之后，保存**立刻成功**。
- *
- * 因此保存实现本身是健康的，坏的是控件状态接线。语法检查、正则断言、
- * 甚至"按钮点击有反应"都抓不住它 —— 只有**真的走完整条流程并点 Save**
- * 才能抓住。这正是本组存在的原因。
- */
 describe("Save 控件可达性（三态状态机）", () => {
   it("**引导成功后 Save 变为可用**（既有阻断项的守卫）", async () => {
     await loadPage();

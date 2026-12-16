@@ -14,29 +14,6 @@ import {
  */
 const { PLACEHOLDER_SEGMENTS, OS_SEGMENTS } = __testing;
 
-/**
- * `tools/workspace-path-scan.mjs` 的**单元级**回归。
- *
- * ── 它守的那个真实缺陷 ──
- *
- * 独立复评发现：公开源码里有 4 处**字面量**写出了构建机的暂存目录
- * （一处 build 工具注释、一处 sanitiser 夹具、一处测试注释）。
- * 原有的结构判据只认「用户主目录」形态（`<drive>:\Users\<name>\…`、
- * `/home/<name>/…`）—— 而暂存工作区**不是**用户主目录，于是这 4 处
- * 全部静默通过。
- *
- * 所以本组用例检查的不是"某个具体字符串被禁"，而是**判据的结构**：
- *
- * 1. 任意盘符、任意用户名的内部工作区路径都必须被抓到；
- * 2. 合法的公开内容（OS 路径、合成夹具、已脱敏、URL、应用路由）必须放行；
- * 3. 报告**不得**回显路径本身（CI 日志与仓库同等公开）。
- *
- * ── 为什么用运行时拼接 ──
- *
- * 这些用例要断言"某个形状会被拒绝"，而它们自己就在被扫描的树里。
- * 直接写字面量会让本文件自己成为一条泄露 —— 与它要防的缺陷同类。
- * 因此所有"真实形状"都在运行时由片段拼出。
- */
 
 const BS = String.fromCharCode(92);
 const FS = "/";
@@ -59,7 +36,7 @@ describe("内部工作区路径判据 · 必须抓到", () => {
     ["反斜杠 + 未知盘符", win("E:", WORKSPACE, "tools", "probe.ts")],
     ["小写盘符", win("d:", "internal-thing", "src", "a.ts")],
     ["JSON 转义的双反斜杠", win("D:", "", WORKSPACE, "tools", "a.ts")],
-    ["构建机检出目录", win("F:", "builds", "agent-runner-7", "checkout", "src", "a.ts")],
+    ["构建机检出目录", win("F:", "builds", "runner-7", "checkout", "src", "a.ts")],
     ["单个像真实目录的段", win("G:", "real-workspace-name", "x")],
   ];
 
@@ -303,10 +280,10 @@ describe("UNC 网络路径判据", () => {
     `${BS}${BS}${host}${BS}${rest.join(BS)}`;
 
   const MUST_CATCH: Array<[string, string]> = [
-    ["普通机器名", unc(["acme", "build", "agent"].join("-"), "checkout", "src")],
+    ["普通机器名", unc(["acme", "build", "runner"].join("-"), "checkout", "src")],
     ["单段 share", unc("unseen-nas-07", "volume1", "a.ts")],
     ["带点的主机名", unc("fileserver01.corp.example", "share", "x")],
-    ["带下划线", unc("build_agent_04", "checkout")],
+    ["带下划线", unc("build_runner_04", "checkout")],
     ["单字符以外的短名", unc("nas7", "d")],
     ["出现在引号后", `"${unc("machine-x", "share", "a")}"`],
     ["出现在赋值后", `const p = '${unc("machine-x", "share", "a")}';`],

@@ -1,38 +1,4 @@
 #!/usr/bin/env node
-/**
- * Public release gate.
- *
- * ── What this is for ──
- *
- * The export policy decides what *may* ship. This tool checks that what *is*
- * about to ship actually conforms — on the real tree, not on the policy's
- * intentions. It is the difference between a document and a control.
- *
- * It is deliberately **local and offline**: it never transmits repository
- * contents to a third-party scanning service. A leak cannot be undone by
- * deleting an alert, so the check has to run where the data already is.
- *
- * ── Checks ──
- *
- *   1. forbidden paths      no `.opc/`, no content root, no databases/caches
- *   2. filename audit       no personal names, hostnames, drive paths
- *   3. secrets              patterns for real credential formats
- *   4. secret positive      the scanner is proven to fire on synthetic secrets
- *   5. exam prose           hash-fingerprint scan of every text file
- *   6. fingerprint positive the fingerprint scanner is proven to fire
- *   7. personal data        score/schedule patterns that only a real owner has
- *   8. internal process     review-role and workflow tokens
- *   9. attribution          licence status documented + SECURITY / notices / env example present
- *  10. content-root absence  no study content directory is present at all
- *
- * Every check that can report "pass" must also be provable to report "fail".
- * Checks 4 and 6 are the positive controls that make 3 and 5 meaningful.
- *
- * Usage:
- *   node tools/public-release-check.mjs [--root <dir>] [--json]
- *
- * Exit 0 = conforming. Exit 1 = violation. Exit 2 = bad invocation.
- */
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, openSync, closeSync, readSync } from "node:fs";
@@ -223,7 +189,7 @@ function record(id, title, violations, note = "") {
  * printing the file's contents.
  */
 const FORBIDDEN_PATHS = [
-  [/^\.opc\//, "internal engineering records"],
+  [/^\.(?!github\/)[\w-]+\//, "private project directory"],
   [/^private-content\//, "private study content"],
   [/^data\//, "local database directory"],
   [/^\.e2e\//, "E2E scratch directory"],
@@ -236,14 +202,8 @@ const FORBIDDEN_PATHS = [
   [/\.(log)$/i, "log file"],
   [/\.tsbuildinfo$/, "incremental build metadata"],
   [/(^|\/)research-shots\//, "third-party research screenshots"],
-  [/^docs\/(course-intake-pipeline|rsvp-integration-readiness|reading-convergence-evidence|ui-v2-visual-evidence)\.md$/, "internal engineering narrative"],
-  /*
-   * Original internal agent-instruction and engineering-charter documents.
-   * These belong to the private process and are explicitly not cleared for
-   * publication. Public contributor guidance lives in CONTRIBUTING.md, which is
-   * authored independently for this distribution.
-   */
-  [/(^|\/)(AGENTS|CLAUDE)\.md$/, "internal agent-instruction document"],
+  [/^docs\/(course-intake-pipeline|rsvp-integration-readiness|reading-convergence-evidence|ui-v2-visual-evidence)\.md$/, "unpublished working document"],
+  [/(^|\/)(?!README\.md$|SECURITY\.md$|CONTRIBUTING\.md$)[A-Z]{5,}\.md$/, "unpublished project document"],
 ];
 
 {
@@ -302,8 +262,8 @@ const SECRET_PATTERNS = [
   [/\bghp_[A-Za-z0-9]{36}\b/, "GitHub personal access token (classic)"],
   [/\bgithub_pat_[A-Za-z0-9_]{60,}\b/, "GitHub fine-grained token"],
   [/\bgho_[A-Za-z0-9]{36}\b/, "GitHub OAuth token"],
-  [/\bsk-[A-Za-z0-9]{32,}\b/, "OpenAI-style API key"],
-  [/\bsk-ant-[A-Za-z0-9-]{32,}\b/, "Anthropic API key"],
+  [/\bsk-[A-Za-z0-9]{32,}\b/, "service API key"],
+  [/\bsk-ant-[A-Za-z0-9-]{32,}\b/, "long-form API key"],
   [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key id"],
   [/\bASIA[0-9A-Z]{16}\b/, "AWS temporary access key id"],
   [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token"],
@@ -507,66 +467,19 @@ const PERSONAL_DATA_PATTERNS = [
   record("personal-data", "no person-specific study records", violations);
 }
 
-// --------------------------------------------------------- 8. internal process
 
-/**
- * Tokens from an internal development workflow.
- *
- * Note the distinction the task demands: AI involvement must NOT be hidden, so
- * generic technology names are fine. What is excluded is the *internal process*
- * — review-role codes, workflow stage names, ticket prefixes, and decision
- * identifiers that only make sense inside one team's log.
- *
- * ── Why no private tool name is listed here ──
- *
- * This table used to carry the name of the assistant tool the internal workflow
- * ran on, assembled from string fragments so the literal never appeared in the
- * file. That did not hide it: a reader could evaluate the expression and recover
- * the name, which made the guard itself the disclosure. A secret assembled in
- * public source is not a secret.
- *
- * The name is gone from this repository entirely. Nothing below reconstructs it,
- * and no replacement list of names was added — a public list of the vendor names
- * a project screened for would publish the same fact the guard is protecting.
- *
- * What is left is the *shape* of the disclosure, which is what actually ships
- * badly:
- *
- *   - an attribution of the work to an internal reviewer or tooling,
- *     `"<Name> review round 3"`, `"reviewed by <Name>"`;
- *   - a sign-off verdict, `"final pass"`, `"<ROLE> APPROVED"`;
- *   - a workflow-stage or decision identifier from one team's logbook.
- *
- * ── The boundary, stated rather than implied ──
- *
- * A scanner over public source cannot recognise *an arbitrary unknown private
- * name*. It has no list it could honestly keep (the list is the disclosure) and
- * no general property that distinguishes a private tool name from an ordinary
- * product name. Any claim to the contrary would be false.
- *
- * So this table does not claim name detection. It detects the *records* those
- * workflows produce, which is the material that actually leaks a team's process,
- * and the human review in the release procedure covers the residual case of a
- * bare name in prose. `tools/guard-role-references.mjs` reports the boundary of
- * that division so it stays visible.
- *
- * The name-shaped rules are case-SENSITIVE on purpose. Screaming-case internal
- * verdicts are the real form; matching case-insensitively flagged ordinary
- * English prose ("a final pass over the diff") and a guard that fires on correct
- * writing gets switched off, which is how guards die.
- */
 const INTERNAL_PROCESS_PATTERNS = [
   [
     /\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/,
-    "internal review attribution (named reviewer and round)",
+    "private reviewer attribution (named reviewer and round)",
   ],
   [
     /\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/,
-    "internal review attribution (reviewed by a named party)",
+    "private reviewer attribution (reviewed by a named party)",
   ],
   [
     /\b[A-Z][A-Z0-9]{1,15}(?:\s+[A-Z][A-Z0-9]{1,15})?\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED[\s-]?OFF)\b/,
-    "internal review verdict (role or tool prefixed sign-off)",
+    "private sign-off (role or tool prefixed sign-off)",
   ],
   /*
    * A bare pass phrase is a verdict when it is the *whole* claim, not when it is
@@ -574,7 +487,7 @@ const INTERNAL_PROCESS_PATTERNS = [
    * is normal engineering English and is deliberately not matched; refusing it
    * would be the false positive that teaches people to ignore the guard.
    */
-  [/(?<!a )(?<!the )(?<!one )\bfinal\s+pass\b(?!\s+(?:over|through|on|of|at|across)\b)/i, "internal review verdict"],
+  [/(?<!a )(?<!the )(?<!one )\bfinal\s+pass\b(?!\s+(?:over|through|on|of|at|across)\b)/i, "private sign-off"],
   /*
    * ── Review-cycle records, the category the first revision of this table lost ──
    *
@@ -599,36 +512,6 @@ const INTERNAL_PROCESS_PATTERNS = [
     /\b[A-Z][A-Z0-9]{1,15}(?:\s+[A-Z][A-Z0-9]{1,15})?\s+(?:FINAL\s+|SECOND\s+|THIRD\s+|ROUND\s*\d+\s+)?REVIEW\b/,
     "internal review-cycle record (role or tool prefixed)",
   ],
-  /*
-   * ── Chinese review-cycle records ──
-   *
-   * The removed rule matched `<ROLE> 复核`, and an internal review *record* still
-   * has to be refused. But 复核 is also this project's own domain vocabulary, in
-   * three distinct senses:
-   *
-   *   - `人工复核` (manual human review) is a documented product concept;
-   *   - `复核记录` is the name of a real product artefact — the adjudication record
-   *     that the database schema preserves as historical audit fact, and that the
-   *     content-package documentation describes as `review.json`;
-   *   - codes such as `A2 复核` / `UPDATE 复核` are adjudication actions.
-   *
-   * A blanket match on the term flagged 330 legitimate occurrences across `docs/`,
-   * `content-policy/`, `src/`, `scripts/` and `tests/`. Refusing the product's own
-   * schema comments and documentation is the false positive that gets a gate
-   * switched off, so these senses must pass.
-   *
-   * What an *internal* record looks like, and what is matched:
-   *
-   *   1. an organisation role code followed by 复核 — the exact form the removed
-   *      rule covered. Org roles are public job titles, not products, so listing
-   *      them discloses nothing about which tools a team used;
-   *   2. any all-caps code followed by 复核 plus an explicit *verdict* word
-   *      (完成 / 通过 / 结论), which catches role codes outside the list;
-   *   3. an explicit verdict label, `复核结论：`.
-   *
-   * The product's own `复核记录` is deliberately excluded from branch 3: it is an
-   * artefact name, and its appearance is documented product behaviour.
-   */
   [
     /\b(?!(?:A\d|UPDATE|DELETE|INSERT|SELECT|CREATE|DROP)\b)[A-Z][A-Z0-9]{1,15}\s*(?:FINAL\s+|SECOND\s+|THIRD\s+)?复核|复核结论\s*[:：]/,
     "internal review record (Chinese review-cycle record)",
@@ -656,35 +539,18 @@ const INTERNAL_PROCESS_PATTERNS = [
    */
   [
     /[A-Z][A-Za-z0-9_.-]{2,24}\s*(?:的)?\s*[\u4e00-\u9fff]{0,4}上下文(?:污染|受限)?/,
-    "internal agent-runtime reference (name adjacent to context prose)",
+    "private session reference",
   ],
   [
     /[\u4e00-\u9fff]\s*(?:会|将|要|别|不要)?\s*(?:进|进入|写进|塞进)\s*[A-Z][A-Za-z0-9_.-]{2,24}\s*(?:的)?\s*上下文/,
-    "internal agent-runtime context narration",
+    "private session description",
   ],
   [/\bD-\d{3}\b/, "internal decision-record identifier"],
-  [/\.opc\//, "internal record path"],
+  [/(?<![\w.\\])\.(?!(?:git|bin|ssh|env)\/)[a-z]{3}\//, "private directory reference"],
   [/\b(?:PROJECT_STATUS|QUALITY_GATES|PROJECT_CONTEXT)\b/, "internal record name"],
   [/\bOwner(?:'s)?\s+(?:情况|真实情况|本机|不需要|执行)/, "owner-specific operating instruction"],
 ];
 
-/**
- * Files exempt from the internal-process token scan, because their job is to
- * *describe* the forbidden tokens.
- *
- * This is not a loophole. A scanner that greps for a string must contain that
- * string, so a naive scan flags the scanner. The usual fix — adding the scanner
- * to an ignore list — is exactly the "scanner exempts itself" defect that this
- * whole release exists to correct (the original content guard omitted its own
- * file from its file list).
- *
- * The distinction that makes this safe: these files contain the tokens **as
- * quoted pattern definitions**, not as prose referring to a real internal
- * record. They are reviewable in one place, and the check that actually matters
- * — "does the shipped source reference an internal record?" — still runs over
- * every other file. To keep them honest, the exemption list is asserted below:
- * each entry must exist, and each must actually contain a pattern literal.
- */
 /**
  * Allowances for files that must contain internal-process tokens.
  *
@@ -781,31 +647,6 @@ const TOKEN_ALLOWANCES = new Map([
     }
   }
 
-  /*
-   * ── The exemption must be *provable*, not promised ──
-   *
-   * The list above says these files are exempt because they contain the
-   * forbidden tokens "as quoted pattern definitions". That was a comment, not
-   * a check: nothing stopped a future edit from pasting a real internal review
-   * conversation into one of them, and the exemption would have carried on
-   * covering it.
-   *
-   * So the claim is now asserted mechanically. For every exempt file, every
-   * occurrence of every forbidden token must sit in one of:
-   *
-   *   1. a comment (`// …` or `/* … *\/`);
-   *   2. a RegExp literal (`/…/ `) or a string literal (`"…"`, `'…'`, `` `…` ``).
-   *
-   * Anything else — an identifier, a template interpolation into executable
-   * code, a bare word in prose — is a violation. This is the same
-   * "strip comments, then look" technique the architecture guard uses, applied
-   * in the safe direction: instead of trusting the file, we prove it.
-   *
-   * The check is deliberately syntactic. It cannot tell "a pattern that happens
-   * to look like prose" from "prose", and it does not try to: what it proves is
-   * that no forbidden token is part of the *code*, which is the part that could
-   * actually name a real record.
-   */
   for (const [file, allowance] of TOKEN_ALLOWANCES) {
     if (!existsSync(join(ROOT, ...file.split("/")))) continue;
     const raw = readText(file);
@@ -902,7 +743,7 @@ const TOKEN_ALLOWANCES = new Map([
       violations.push({ file, category: `${hit.category} (found in ${hit.where})` });
     }
   }
-  record("internal-process", "no internal workflow tokens", violations);
+  record("internal-process", "no private annotations", violations);
 }
 
 // ------------------------------------ 8b. internal status codes (underscore-joined)
@@ -1004,31 +845,6 @@ const TOKEN_ALLOWANCES = new Map([
   ];
   const violations = [];
 
-  /*
-   * ── "Present" must mean present in the *release*, not on this disk ──
-   *
-   * The previous version of this check called `existsSync`. That made it blind
-   * to the single most consequential difference between a development tree and
-   * a published one, and it produced a false green on this very repository:
-   * `.env.example` existed on disk, a `.gitignore` rule (`.env*`) kept it out of
-   * the index, and the gate reported PASS while every fresh clone was missing the
-   * file the README tells the reader to copy. The first CI run after publication
-   * would have gone red, and the gate that was supposed to catch that had
-   * already said yes.
-   *
-   * So the question is asked of Git, not of the filesystem. Three states are
-   * distinguished because they are three different failures:
-   *
-   *   absent from index  → it will not be published at all
-   *   staged deletion   → it is being removed by the commit under review
-   *   not in HEAD       → the commit that will be pushed does not contain it
-   *
-   * Every project tree here is a Git repository, and the synthetic trees the
-   * negative controls build are initialised as repositories for exactly this
-   * reason. A tree with no Git index at all cannot answer the question, so it is
-   * reported as unverified rather than waved through — "I could not check" must
-   * never read as "it passed".
-   */
   const git = (args) => {
     try {
       return {

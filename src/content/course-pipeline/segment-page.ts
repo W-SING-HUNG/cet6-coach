@@ -1,47 +1,3 @@
-/**
- * 本地标注页面的 **HTML 外壳**（单文件、零外部资源、**不含任何私有数据**）。
- *
- * ── 这个文件与 `segment-client-script.ts` 的分工（F1 + F4）──
- *
- * | 模块 | 内容 | 转义边界 |
- * | --- | --- | --- |
- * | 本模块 | 静态 HTML + CSS + 把客户端脚本**原样内联** | **零插值**：除了那一处脚本，没有任何 `${…}` |
- * | `segment-client-script.ts` | 客户端 JS 原文（`String.raw`） | 只有 JS 自己的那一层 |
- *
- * ── 为什么外壳里**一个插值都没有**（这是 F4 的核心）──
- *
- * `GET /` **不需要凭据**（浏览器导航无法带自定义请求头，因此它必须是
- * 可匿名取得的）。既然它可匿名取得，它就**绝不能**含：
- *
- * - 抽取出的课程正文；
- * - 计划内容；
- * - 会话 token；
- * - 源绝对路径。
- *
- * 否则本机任意进程只要 `GET /` 就能拿到私有材料**以及写计划的能力** ——
- * 那正是被复评证明的缺陷（旧实现把正文与 token 都塞进了这个页面）。
- *
- * 因此现在这个页面是**纯静态外壳**：同样的字节对任何请求者都成立，
- * 不含任何随会话变化的东西。私有引导数据经 `GET /api/bootstrap`
- * （要求 token 请求头）取得。
- *
- * ── XSS ──
- *
- * 正文根本不进入这个文档（也不进入可执行代码）—— 它经认证 JSON 取回后
- * 用 `textContent` 写进 DOM。因此"把教材文本当代码执行"在结构上不可能。
- * CSP 继续收紧为 `default-src 'none'` 且无外部资源。
- *
- * ── 这一版改的是**给 使用者 看的语言与流程**，不是数据模型 ──
- *
- * 页面里的每一个可见词都必须是**产品语言**，不是内部枚举名：
- * `source` → 「中文原文」、`reference_translation` → 「课程参考译文」、
- * `notes` → 「老师讲解 / 语言点」、`ignored_furniture` → 「页眉页脚（忽略）」。
- * 内部通道名仍然原样出现在 `data-channel` 属性与提交给服务端的 JSON 里
- * —— 属性不可见，因此那不属于"暴露内部概念"。
- *
- * 同样地：源摘要、资产键、计划校验和、行坐标这些**证据**继续存在，
- * 但它们只住在收起的「高级信息」里，不占正常视线。
- */
 
 import { ANNOTATION_CLIENT_SCRIPT } from "./segment-client-script";
 
@@ -114,16 +70,6 @@ export function renderAnnotationShell(): string {
   .line.ignored_furniture { background:var(--furniture-soft); color:#8b8f96;
                             border-left-color:var(--furniture); border-left-style:dotted; }
   .line.overlap { outline:2px solid #dc2626; outline-offset:-2px; }
-  /*
-   * ── 「还没处理」用中性底色，**不用告警红** ──
-   *
-   * 早先这里用的是 #fff1f2（告警粉）。实测截图证明那是个理解缺陷：
-   * 使用者 **刚打开页面、什么都还没做**时，整篇讲义都是粉的 ——
-   * 看起来像"出了大错"，而实际上那只是"待处理"。
-   *
-   * 红色留给**真的有冲突**的地方（见 .line.overlap 规则）。
-   * 「还剩多少行」由旁边的进度区用人话说，不需要每行都喊一次。
-   */
   .line.unassigned { background:#fffdf7; }
   .line.picked { outline:2px solid #1b1a17; outline-offset:-2px; }
   .line.anchor { outline:2px dashed #1b1a17; outline-offset:-2px; }

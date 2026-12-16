@@ -1,28 +1,3 @@
-/**
- * 候选包生成（candidate package）。
- *
- * ── 产物分两个文件，职责严格分开 ──
- *
- * | 文件 | 是什么 | 谁读 |
- * | --- | --- | --- |
- * | `course.json` | **规范化课程包**（稳定契约，`schemaVersion: 1`） | 生产 `NormalizedCourseImporter` |
- * | `candidate.json` | 抽取/分组的**全部证据**与复核事项 | 只有人工与本流水线 |
- *
- * 这条分工是本模块最重要的设计决定：
- *
- * **不为候选元数据改 Course Manifest 契约。** 丰富的抽取证据
- * （逐页文本、逐段线索、匹配分解、源件异常）属于 `candidate.json`；
- * 最终 `course.json` 继续使用**现有稳定锚点模型**
- * （`representationId` / `pageStart` / `pageEnd` / `quote`）。
- * 这样"候选阶段引入了什么新证据"与"运行时课程包长什么样"互不牵连，
- * 且 `schemaVersion` 不必因为流水线的内部需要而上升。
- *
- * ── 硬规则 ──
- *
- * - **绝不写绝对路径**进任何一个文件（源根标签只有目录名）。
- * - **绝不生成内容。** 段正文全部来自源件抽取；没有就是没有。
- * - 候选包**不在 `courses/` 下**，因此生产导入器在原理上看不见它。
- */
 
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -399,7 +374,6 @@ export function collectReviewItems(input: BuildCourseCandidateInput): CandidateR
   //
   // 这一段用 `input.segmentationMode` 而不是把计划本身传进来：
   // 候选元数据不应携带计划文件（它住在 private-content 的候选目录里，
-  // 且绝不能被复制到 courses/）。
   //
   // 两类事项都是**阻断级**且**不可裁决**：
   // - 有内容没被接住 ⇒ 候选确实缺内容，改 review.json 不会让它出现；
@@ -413,7 +387,7 @@ export function collectReviewItems(input: BuildCourseCandidateInput): CandidateR
         where: "<segmentation-plan>",
         detail:
           `**人工分段计划漏掉了 ${input.segmentationMode.unassignedLineCount} 行抽取内容**。` +
-          `人工分段绝不能静默丢内容：每一行要么落在某个单元的某个通道里，` +
+          `请确保所有行都有归属。每一行要么落在某个单元的某个通道里，` +
           `要么被**人**显式标为 \`ignored_furniture\`。` +
           `工具**不会**因为某行在多页重复就自行判定它是页眉 —— ` +
           `"这是家具"必须由人明确声明。` +
@@ -465,8 +439,7 @@ export function collectReviewItems(input: BuildCourseCandidateInput): CandidateR
         severity: "advisory",
         where,
         detail:
-          `${doc.deferredMarker}：该文件已被登记为资产/表示，但 V1 **刻意不解析**其文本。` +
-          `因此"它的文本内容是什么"在本候选里**没有答案**，绝不假装抽到了。` +
+          `${doc.deferredMarker}：已登记该文件，候选内容中未包含它的正文。` +
           `若它的内容对这份课程包是必需的，请人工补充或转换格式后重跑。`,
         evidence: null,
       });
@@ -489,8 +462,7 @@ export function collectReviewItems(input: BuildCourseCandidateInput): CandidateR
         where,
         detail:
           `第 ${doc.pagesWithoutTextLayer.join("、")} 页没有文本层（图片型页）。` +
-          `本版本**不做 OCR**、不调用远程 AI。这些页上的内容不会被推测，` +
-          `因此依赖它们的段的完整性**无法由机器保证** —— 必须人工核对源件。`,
+          `请对照源件核对这些页中的段落。`,
         evidence: null,
       });
     }
@@ -520,7 +492,6 @@ export function collectReviewItems(input: BuildCourseCandidateInput): CandidateR
   if (input.grouping.invariantViolations.length > 0) {
     items.push({
       // 用**专用** code：分组不变量违反是流水线缺陷，**不是**可裁决的事项。
-      // 早先它复用了 `material_grouping_requires_review`，那会让它看起来
       // 像"人写一条分组裁决就能解决"—— 而实际上它根本不该被放行。
       code: "grouping_invariant_violated",
       severity: "blocking",
@@ -640,7 +611,6 @@ function anomalyToReviewItem(anomaly: SourceAnomaly, segmentId: string): Candida
 // 写盘
 // ---------------------------------------------------------------------------
 
-/** 写出候选包目录。**只写候选目录，绝不触碰 courses/。** */
 export function writeCourseCandidate(archive: CourseCandidateArchive, candidateDir: string): void {
   mkdirSync(candidateDir, { recursive: true });
   for (const [relativePath, bytes] of archive.files) {

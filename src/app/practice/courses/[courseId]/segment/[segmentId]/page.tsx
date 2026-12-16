@@ -11,24 +11,6 @@ import { RevealSegmentButton } from "../../reveal-button";
 
 export const dynamic = "force-dynamic";
 
-/**
- * 课程段页（Course Companion 的段级入口）。
- *
- * ── 为什么要有这个路由（P1-1）──
- *
- * 已批准的路径是 `/practice/courses/[courseId]/segment/[segmentId]`。
- * 上一轮把揭示做成了课程页里的内联组件，段级导航/确认因此不存在。
- *
- * 本页提供**同一套**揭示能力，但多出三样段级上下文：
- *
- * 1. 这一段在源材料里的位置（页码范围）；
- * 2. 它已核验指向哪些真题、那些真题当前的状态；
- * 3. 揭示前的确认面板（含模考保留的具体警告）。
- *
- * 课程页仍保留内联揭示 —— 那是"快速扫一眼"的路径；本页是
- * "我要认真读这一段"的路径。两者走**同一个** POST 端点与同一道
- * 服务端风险重确认，因此不存在第二条正文出口。
- */
 export default async function CourseSegmentPage({
   params,
 }: {
@@ -56,10 +38,10 @@ export default async function CourseSegmentPage({
      * 但 gutter 与上下留白由共享画布 `.app-canvas` 统一给出 ——
      * 因此这里不再写 `px-*` / `py-*`，否则网格会与全局 gutter 叠加成双重留白。
      */
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 [overflow-wrap:anywhere]">
       <Link
         href={`/practice/courses/${courseId}`}
-        className="inline-flex w-fit items-center gap-1.5 text-[13px] text-content-faint transition-colors hover:text-content"
+        className="inline-flex min-h-10 w-fit items-center gap-2 text-sm font-medium text-content-soft transition-colors hover:text-content"
       >
         <ArrowLeft className="size-3.5" />
         返回{material ? `「${material.title}」` : "课程"}
@@ -72,7 +54,7 @@ export default async function CourseSegmentPage({
         title={segment.title}
         lead={
           segment.anchorLabel === null
-            ? "这一段没有登记源页码 —— 这是包作者的声明缺失，不是界面问题。"
+            ? "课程包没有登记这段材料的源页码。"
             : `位于源材料 ${segment.anchorLabel}。正文不会随页面一起加载，确认后才会读取。`
         }
         aside={<span className="font-mono text-[12px] text-content-faint">v{view.contentVersion}</span>}
@@ -84,31 +66,22 @@ export default async function CourseSegmentPage({
         </Notice>
       )}
 
-      {/*
-        ── 关联真题（P1-1 要求的段级可见性）──
-
-        只列**当前可用**的 verified 链接。每条同时给出：
-        · 目标粒度（哪一年哪一套的哪个大题）；
-        · 当前策略状态（训练池 / 模考保留）；
-        · 不可用时的**可读原因**（而不是一个空列表）。
-      */}
       <Panel>
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-content">
-          <FileStack className="size-4 text-content-faint" />
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-content">
+          <FileStack aria-hidden className="size-5 text-accent" />
           这段材料对应的真题
         </h2>
 
         {segment.linkedPapers.length === 0 ? (
           <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
-            目前没有已核验的对应关系指向某份真题。未匹配是合法状态 ——
-            它不代表这段材料不是课程材料，只代表还没有人核验它对应哪道题。
+            目前没有已核验的对应关系指向某份真题。未匹配是合法状态，你仍可阅读可用的课程材料。
           </p>
         ) : (
           <ul className="mt-2.5 flex flex-col gap-2">
             {segment.linkedPapers.map((paper) => (
               <li
                 key={paper.paperId}
-                className="rounded-sm border border-edge bg-surface-sunken px-3 py-2.5"
+                className="rounded-md border border-edge bg-surface px-4 py-3"
               >
                 <p className="text-[13px] font-medium text-content">{paper.targetLabel}</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-content-soft">
@@ -126,7 +99,7 @@ export default async function CourseSegmentPage({
                 {paper.trainable ? (
                   <Link
                     href={`/practice/papers/${paper.paperId}`}
-                    className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-accent underline-offset-2 hover:underline"
+                    className="mt-1.5 inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-accent underline-offset-2 hover:underline"
                   >
                     <BookOpen className="size-3.5" />
                     去看这份真题
@@ -145,8 +118,8 @@ export default async function CourseSegmentPage({
         风险重确认。段级页面额外把确认面板放在更显眼的位置。
       */}
       <Panel>
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-content">
-          <Eye className="size-4 text-content-faint" />
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-content">
+          <Eye aria-hidden className="size-5 text-accent" />
           阅读正文
         </h2>
         <p className="mt-1.5 text-[12px] text-content-faint">
@@ -167,17 +140,15 @@ export default async function CourseSegmentPage({
       </Panel>
 
       <Panel className="bg-surface">
-        <h2 className="text-[15px] font-semibold tracking-tight text-content">看过材料不等于会做题</h2>
+        <h2 className="text-base font-semibold tracking-tight text-content">下一步，换题验证</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
-          课程材料与历年真题是两类内容。看课程不会被算成「做过真题」，
-          也不代表你会做或不会做对应的题 —— 它只说明刺激材料对你已经不是新的。
+          在练习页找一道没见过的同类题，独立完成后再核对答案。
         </p>
       </Panel>
     </div>
   );
 }
 
-/** 把内容通道列表说成人话（不暴露内部字段名）。 */
 function describeChannels(
   channels: Array<"text" | "transcript" | "referenceTranslation" | "notes">,
 ): string {

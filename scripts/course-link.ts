@@ -123,7 +123,7 @@ function explainCourseUnavailable(repos: Repositories, courseId: string): string
     return (
       `课程层尚未激活：本库还没有课程层表（course_package 等），因此不存在任何课程索引。\n` +
       `这不是"课程包 ${courseId} 缺失"，而是整个课程层尚未启用。\n` +
-      `请先运行：pnpm course:import --commit（它会执行增量 v8 → v9 迁移并写入课程索引）。`
+      `请先运行：pnpm course:import --commit（它会升级数据库结构并写入课程索引）。`
     );
   }
   return `课程包 ${courseId} 不在索引中。先运行 pnpm course:import --commit。`;
@@ -180,7 +180,6 @@ function printSegments(courseId: string): boolean {
 }
 
 function printLinks(courseId: string): boolean {
-  // 只读 repository：`--list` 是检查命令，绝不该改动 schema。
   const repos = getReadOnlyRepositories();
   const record = repos.courses.getPackage(courseId);
   if (!record) {
@@ -277,21 +276,6 @@ function main(): void {
     return;
   }
 
-  /*
-   * ── 只读 / 写入在这里**分岔**（本次修复第二轮：与 course:import 同一类缺陷）──
-   *
-   * 早先这里无条件 `getRepositories()`，因此**默认的 dry-run 核验**
-   * 也会在旧库上执行迁移。核验本身完全不写库（`dryRun` 时不落任何行），
-   * 所以它没有理由具备写入能力。
-   *
-   * 现在：未 `--commit` ⇒ 只读连接（迁移在原理上不可达）；
-   * `--commit` ⇒ 写路径（显式请求数据库变更）。
-   *
-   * **失败关闭不得把用户静默带进迁移**：若一条 `--commit` 的链接命令
-   * 因为核验不通过而拒绝写入，它**不会**顺带迁移 —— 迁移只发生在
-   * "确实要写课程索引"的 `course:import --commit` 上。
-   * 链接写入本身不需要新的 schema 变更（表已在激活时建好）。
-   */
   const repos = args.commit ? getRepositories() : getReadOnlyRepositories();
   const record = repos.courses.getPackage(args.course);
   if (!record) {
@@ -307,7 +291,7 @@ function main(): void {
     return;
   }
 
-  console.log("CET-6 Coach · 课程链接核验");
+  console.log("Summit Six · 课程链接核验");
   console.log(`课程包：${record.id} v${record.contentVersion}（${record.title}）`);
   console.log(`课程段：${args.segment}`);
   console.log(`目标卷：${paper.id} v${paper.contentVersion}`);

@@ -94,28 +94,6 @@ export function courseGroupingDigest(grouping: MaterialGroupingResult): string {
   return createHash("sha256").update(stableStringify(canonical), "utf8").digest("hex");
 }
 
-/**
- * 段抽取的规范摘要。
- *
- * 覆盖段正文本身（`text` / `transcript` / `referenceTranslation` / `notes`）
- * 以及锚点、音频引用与复核要求 —— 因此"改了段的任何一个字"都会让它变。
- *
- * ── 人工分段计划为什么也在这里 ──
- *
- * 任务书要求："改变人的结构输入**必须**改变候选身份。"
- * 结构来源与计划校验和由 `modeEvidence` 承载，因此把它一并纳入本摘要：
- *
- * - 从自动换成计划（或反过来）⇒ 摘要变 ⇒ 候选校验和变；
- * - 计划的单元/范围被改动（计划校验和随之变）⇒ 摘要变；
- * - 计划绑定到另一份源 ⇒ 摘要变。
- *
- * 三者都会让已签署的复核**自动陈旧**，从而强制重新复核。
- * **绝不自动沿用旧决定。**
- *
- * 注意纳入的是 `segmentationModeDigest(modeEvidence)`（**决定结构的那几项**）
- * 而不是整个 `modeEvidence` —— `planAuthor` / `planCreatedAt` 是审计元数据，
- * 未指派坐标是诊断细节，它们都不应让候选身份无谓地变化。
- */
 export function courseSegmentationDigest(
   materials: MaterialSegmentation[],
   modeEvidence?: SegmentationModeEvidence,

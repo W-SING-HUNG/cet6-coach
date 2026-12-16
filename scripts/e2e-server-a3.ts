@@ -1,28 +1,4 @@
 #!/usr/bin/env node
-/**
- * A3 受控接入工作台 · E2E 专用实例（端口 3285，完全隔离的合成环境）。
- *
- * ── 它构造的那个状态 ──
- *
- * 一份**合成源目录** + 一份**合成 canonical 真题库**，两者都在 `.e2e/` 下。
- * 工作台启动时：
- *
- * 1. 源根被**预置**进能力对象（因此 spec 不需要弹原生文件夹窗口）；
- * 2. 候选**尚未生成** —— 这正是 A1 → A2 那条断点的起点，spec 会自己走过去；
- * 3. 数据库是一个**全新库**（v9）—— 迁移路径由 `course-a3-proof` 在真实
- *    v8 库上覆盖；这里聚焦"完整用户路径"。
- *
- * ── 三条纪律 ──
- *
- * 1. **不传 `allowStale`**：陈旧一律失败关闭；
- * 2. **不 mock**：晋升 / 导入 / 建链全部调生产服务；
- * 3. **全部合成**：内容根、数据库、真题库都在 `.e2e/` 下，
- *    不碰 `private-content/`、不碰 `data/cet6.db`。
- *
- * ── 它写下的 handoff 文件 ──
- *
- * 只有 URL、token 与**相对标签**。绝不写绝对路径、绝不写课程正文。
- */
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -58,27 +34,6 @@ import { buildFixturePackage, writeFixturePackage } from "./paper-fixture";
 import { createA3Capability } from "./a3-capability";
 
 // ------------------------------------------------------------------ 清场
-/*
- * ── 两条清场纪律（本轮修复的一个真实竞态）──
- *
- * 1. **`E2E_A3_CONTENT_ROOT` 只在 `E2E_RESET_DB=1` 时清**。
- *    早先它在**无条件**路径上（`rmSync(...)` 第 69 行），而
- *    `e2e-server-a3-companion.ts`（端口 3286）**同时**读同一个内容根与数据库。
- *    Playwright 的 webServer 是**并发启动**的，于是存在真实时序：
- *
- *        3286 读完内容根 → 3285 删掉它 → 3286 的 Next 实例持有已删除目录
- *
- *    那会让"跨进程读得到"这条验收时而失败时而通过 —— 一个由启动顺序决定的
- *    假失败。（它也是本轮观察到的 `0xC0000409` 崩溃的可疑来源之一：两个
- *    进程对同一目录做删除/遍历，而 Windows 上删除正被遍历的目录会失败。）
- *
- * 2. **`E2E_A3_SOURCE_ROOT` 是 3285 独占的**（合成源目录只被工作台读取），
- *    因此它可以在每次启动时重建 —— 那边不存在共享。
- *
- * 结论：只有**独占**的路径可以无条件重建；**共享**的路径只能由显式的
- * 清场开关（`E2E_RESET_DB=1`，由 `web-servers.ts` 施加在 3285 上）处理，
- * 且必须在两个实例都还没读它之前发生。
- */
 if (process.env.E2E_RESET_DB === "1") {
   for (const suffix of ["", "-wal", "-shm"]) {
     const file = `${E2E_A3_DB_PATH}${suffix}`;
@@ -94,15 +49,6 @@ mkdirSync(E2E_A3_CONTENT_ROOT, { recursive: true });
 process.env.CET6_CONTENT_ROOT = E2E_A3_CONTENT_ROOT;
 process.env.CET6_DB_PATH = E2E_A3_DB_PATH;
 
-/*
- * ── 先把 profile 造出来 ──
- *
- * 课程伴随界面（`/practice/courses`）要求学习者已完成初始设置，否则它会
- * `redirect("/onboarding")`。若没有这一步，spec 里"打开伴界面看到课程"
- * 这条断言会落在一个跳转页面上 —— 那种失败与本次改动无关，却难以定位。
- *
- * 它同时给这个库建出完整的 v9 schema（A3 工作台随后写入课程索引）。
- */
 function seedProfile(): void {
   const step = spawnSync(
     process.execPath,
@@ -267,7 +213,6 @@ async function main(): Promise<void> {
         a3Url: `http://${handle.boundAddress}:${handle.port}${A3_PAGE_PATH}#token=${handle.token}`,
         port: handle.port,
         boundAddress: handle.boundAddress,
-        /** 合成源根的**目录名**（绝不含路径）。 */
         sourceLabel: capability.sourceLabel(),
         courseId: E2E_A3_COURSE_ID,
       },

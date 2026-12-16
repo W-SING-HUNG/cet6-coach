@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * A2 Review Fix · 合成端到端证明（`pnpm course:a2-proof`）。
+ * A2 · 合成端到端证明（`pnpm course:a2-proof`）。
  *
  * ── 它证明什么（每条都是真实磁盘行为，不是 mock）──
  *
- * 1. **真实数据链（P0-F1 验收）**：
+ * 1. **真实数据链**：
  *    合成源 → 既有 `runCourseIntake` + `writeCourseCandidate` 生成候选
  *    → A2 `saveAdjudicationReview` 写入 review.json
  *    → 持久化的 review 通过既有 `validateCourseReviewFile`
@@ -14,7 +14,7 @@
  * 2. **陈旧防线**：全零/随机摘要被拒；源字节变动、候选内容变动、
  *    canonical 库变动分别使旧 review 失效；被拒时既有 review 字节不变。
  *
- * 3. **分段计划（P1-F3）**：计划持久化到白名单目录 → 重新生成候选
+ * 3. **分段计划**：计划持久化到白名单目录 → 重新生成候选
  *    确实消费它（`modeEvidence.mode === "human_planned"`，计划校验和进入候选）
  *    → 有无计划产生不同候选校验和（计划参与身份）→ 计划变动 ⇒ 旧 review 自动陈旧。
  *
@@ -117,7 +117,7 @@ function shaOfFile(path: string): string {
 }
 
 async function main(): Promise<void> {
-  console.log("A2 Review Fix · 合成端到端证明（不读真实材料、不碰真实库）");
+  console.log("A2 · 合成端到端证明（不读真实材料、不碰真实库）");
   console.log("");
 
   const root = mkdtempSync(join(tmpdir(), "a2-proof-"));
@@ -286,7 +286,7 @@ async function main(): Promise<void> {
 
     // ── 七、分段计划持久化与重新生成消费 ──
     console.log("");
-    console.log("七、分段计划持久化并参与候选重新生成（P1-F3）");
+    console.log("七、分段计划持久化并参与候选重新生成");
     // 还原候选与源，让后续计划绑定成立
     const intake2 = await runCourseIntake({
       sourceRoot, courseId, provider: "test_fixture_provider", edition: null, title: "A2 Proof Course",

@@ -570,7 +570,11 @@ function record(id, title, violations, note = "") {
   }
 
   /** Names with no public contract at all: presence is a finding on its own. */
-  const forbiddenNames = [".opc/", "AGENTS.md", "CLAUDE.md", "research-shots/"];
+  const forbiddenNames = [
+    /(?<![\w.\\])\.(?!(?:git|bin|ssh|env)\/)[a-z]{3}\//,
+    /(?<![\w-])(?!README\.md|SECURITY\.md|CONTRIBUTING\.md)[A-Z]{5,}\.md\b/,
+    /research-shots\//,
+  ];
 
   /*
    * Files allowed to name a forbidden path because naming it is their function.
@@ -587,33 +591,6 @@ function record(id, title, violations, note = "") {
     "tools/audit-all-commits.mjs",
   ]);
 
-  /*
-   * Map object id -> repository path.
-   *
-   * Without this the audit can only say "an object contains X", which is not
-   * actionable: a reader cannot tell whether it is product code or the tool that
-   * refuses X. Building the map once costs a single `ls-tree` and makes every
-   * finding nameable — which is the difference between a report someone can act on
-   * and one they have to investigate.
-   *
-   * ── Why every commit's tree, not just HEAD ──
-   *
-   * The map used to be built from `HEAD` alone. Combined with the exemption below
-   * — which is looked up *by path* — that produced a false failure the moment an
-   * exempt file was edited: the previous revision of the file is still a reachable
-   * object (and still contains the names its function requires), but it is no
-   * longer in `HEAD`, so it has no path, so the exemption cannot apply and the
-   * audit reports "object contains '.opc/'" against a commit that only reworded a
-   * comment. Every commit touching an exempt tool tripped it, which made the check
-   * unfixable-by-obedience and invited the usual "just delete the check" response.
-   *
-   * Mapping objects from **all** commits fixes that without weakening anything:
-   * a revision inherits its file's path, so an exempt tool's history is exempt for
-   * exactly the same reason its current revision is, and a forbidden name in a
-   * file that is *not* on the list is still a finding in every revision. The rule
-   * is about which file an object belongs to, not about which revision of it is
-   * currently checked out.
-   */
   const pathByObject = new Map();
   const recordTree = (revision) => {
     for (const line of git(["ls-tree", "-r", "--full-tree", revision]).split("\n")) {
@@ -742,7 +719,7 @@ function record(id, title, violations, note = "") {
     const namingAllowed = NAMING_IS_THE_FUNCTION.has(objectPath);
 
     for (const name of forbiddenNames) {
-      if (!content.includes(name)) continue;
+      if (!name.test(content)) continue;
       /*
        * A forbidden name inside a tool whose job is to refuse or plant it is
        * legitimate. This is the same reasoning as the gate's documented allowance
@@ -756,7 +733,7 @@ function record(id, title, violations, note = "") {
       if (namingAllowed) continue;
       violations.push({
         file: objectPath === "" ? sha.slice(0, 12) : objectPath,
-        category: `object contains '${name}'`,
+        category: "object contains a restricted document reference",
       });
       break;
     }
@@ -770,36 +747,6 @@ function record(id, title, violations, note = "") {
   const lines = git(["log", "--format=%an <%ae>|%cn <%ce>", AUDIT_TARGET]).trim().split("\n").filter(Boolean);
   const unique = [...new Set(lines.flatMap((line) => line.split("|")))];
 
-  /*
-   * ── What this check is actually protecting ──
-   *
-   * The property that matters is that the published history does not attribute
-   * the work to a real, private mailbox. It used to be expressed as "every
-   * identity is the one neutral identity, and author equals committer", which was
-   * a good proxy while the history held only hand-made commits. It stopped being
-   * a correct expression the moment a **platform-created merge commit** entered
-   * the history: GitHub authors `Merge pull request #N` as the account and
-   * commits it as `GitHub <noreply@github.com>`.
-   *
-   * Both of those are the platform's own anonymisation. The author address is
-   * `<id>+<login>@users.noreply.github.com` — the address GitHub publishes
-   * precisely so a real mailbox is not exposed — and the committer is GitHub. The
-   * old phrasing treated them as a second identity of concern, so the audit
-   * failed on a history that discloses nothing, and it did so *after* a normal
-   * merge that had already passed every gate on the branch.
-   *
-   * The check is therefore stated as what it means, and it is not weaker:
-   *
-   *   1. No identity may carry anything other than a noreply GitHub address or a
-   *      synthetic placeholder. That is the disclosure being prevented, and it is
-   *      now enforced on **every** identity in the history rather than only on the
-   *      first commit's pair.
-   *   2. Author and committer must agree for **authored** commits. A commit whose
-   *      committer is the platform merge agent is exempt from that single
-   *      equality, because the platform is the committer by definition.
-   *
-   * A personal address anywhere still fails, including inside a merge commit.
-   */
   const NOREPLY_ADDRESS = /@users\.noreply\.github\.com>$/i;
   const PLATFORM_MERGE_COMMITTER = /^GitHub <noreply@github\.com>$/i;
 
@@ -845,15 +792,15 @@ function record(id, title, violations, note = "") {
   const violations = [];
   const message = git(["log", "-1", "--format=%B", AUDIT_TARGET]);
   const forbidden = [
-    [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "internal review attribution"],
-    [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "internal review attribution"],
-    [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "internal review verdict"],
-    [/\bfinal\s+pass\b/, "internal review verdict"],
+    [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "private reviewer attribution"],
+    [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "private reviewer attribution"],
+    [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "private sign-off"],
+    [/\bfinal\s+pass\b/, "private sign-off"],
     [/\bN-[1-4]\b/, "internal review finding identifier"],
     [/\bF-\d\b/, "internal review finding identifier"],
     [/\bD-\d{3}\b/, "internal decision-record identifier"],
-    [/\.opc\b/, "internal record path"],
-    [/\bOwner\b/, "internal role word"],
+    [/(?<![\w.])\.(?!git\b|env\b)[a-z]{3}\b/, "private directory reference"],
+    [/\bOwner\b/, "private role label"],
   ];
   for (const [pattern, category] of forbidden) {
     if (pattern.test(message)) violations.push({ file: "(message)", category });

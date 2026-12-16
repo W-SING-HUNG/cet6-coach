@@ -56,7 +56,7 @@ function papersDir(): string {
 /**
  * 把库中记录的包路径解析为磁盘句柄。库里的路径同样要过安全解析 —— 库不是可信来源。
  *
- * ── 失败消息的措辞纪律（独立评审 F-2 的同类根因）──
+ * ── 失败消息的措辞纪律──
  *
  * `UnsafePathError` 的消息会**回显被拒绝的输入**（`路径不安全：<input>（<reason>）`）。
  * 而这个 `error` 字符串会经 `packageIssue` 出现在界面上。库不是可信来源：
@@ -79,13 +79,6 @@ function handleFor(record: ExamPaperRecord) {
   }
 }
 
-/**
- * 判定进度状态。
- *
- * 诚实性约束：目前**没有**"试卷级作答记录"这一数据来源，
- * 因此只可能返回 `untouched` 或 `reserved_mock`。
- * 不猜测、不用"练过几道题"推"部分完成" —— 那正是把估计当测量。
- */
 function progressFor(record: ExamPaperRecord): PaperProgressState {
   return record.pool === "mock_reserve" ? "reserved_mock" : "untouched";
 }

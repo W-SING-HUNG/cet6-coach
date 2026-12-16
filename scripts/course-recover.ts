@@ -1,30 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:recover` —— **A3 可执行恢复**（默认预演，真还原须单独授权）。
- *
- * ── 为什么需要这个入口 ──
- *
- * 上一轮交付了"备份的创建与可读回验证"，但 使用者 **没有一条能真的执行**的
- * 恢复路径 —— 一份谁也还原不了的备份不是恢复点。本命令补上那条路径。
- *
- * ── 两条不可动摇的边界 ──
- *
- * | 边界 | 结构性保证 |
- * | --- | --- |
- * | **默认预演，零写入** | 不加 `--commit` 时只列"会还原什么/会失去什么" |
- * | **还原须单独授权** | `--commit` 是**独立于** `course:a3` 导入批准的一次新决定 |
- *
- * ── 它**不**声称什么 ──
- *
- * 数据库与 `courses/` **不是**同一个事务。因此执行前会先保存"还原前状态"，
- * 失败时逐项报告哪一项还原了、哪一项没有，并指出如何回到原处。
- *
- * 用法：
- *   pnpm course:recover --backup <备份目录>              预演（默认，零写入）
- *   pnpm course:recover --backup <dir> --commit --confirm-restore
- *                                                        真正执行还原
- *   pnpm course:recover --list                           列出可用备份
- */
 
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -101,14 +75,13 @@ function describeInspection(inspection: BackupInspection): void {
   }
 }
 
-/** 只显示末几段路径（**绝不打印绝对路径**）。 */
 function labelOf(absolutePath: string): string {
   return absolutePath.split(/[\\/]/).filter((part) => part !== "").slice(-3).join("/") + "/";
 }
 
 function listBackups(): void {
   const root = backupRootOf();
-  console.log("CET-6 Coach · A3 可用备份");
+  console.log("Summit Six · A3 可用备份");
   console.log(`备份根：${labelOf(root)}`);
   console.log("");
   if (!existsSync(root)) {
@@ -155,7 +128,7 @@ function main(): void {
   const dbFile = getDbFile();
   const contentRoot = getContentRoot();
 
-  console.log("CET-6 Coach · A3 恢复");
+  console.log("Summit Six · A3 恢复");
   console.log("");
 
   const inspection = inspectBackup(backupDir);

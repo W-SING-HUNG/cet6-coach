@@ -1,25 +1,8 @@
 #!/usr/bin/env node
 /**
- * Course Companion 揭示路径的**变异测试**。
+ * 变异测试覆盖范围
  *
- * ── 它证明什么 ──
- *
- * "测试通过"本身不能证明守卫是真的。一条被写弱的断言、一个恒真的条件，
- * 都会让测试全绿而缺陷照样存在。因此这里**故意把守卫改回缺陷形态**，
- * 逐条证明对应的测试**确实会变红**，然后恢复。
- *
- * ── 每个变异必须证明五件事（沿用既有纪律）──
- *
- * 1. **锚点恰好命中一次** —— 否则脚本"报无法施加并跳过"会让变异测试
- *    **看起来跑了但其实什么都没验证**。0 次或多次一律判**失败**。
- * 2. **变异真的改变了字节** —— 否则那条"变异"是空操作。
- * 3. **目标测试确实变红**，且**失败原因**是那条守卫（不是别的偶然失败）。
- * 4. **恢复逐字节一致** —— 用 sha256 比对。
- * 5. **恢复后目标测试重新全绿**。
- *
- * ── 覆盖的守卫（与下方 `MUTATIONS` 数组**逐一对应**）──
- *
- * | 编号 | 守卫 | 对应缺陷 | 类别 |
+ * | ID | 约束 | 失效场景 | 分类 |
  * | --- | --- | --- | --- |
  * | C1 | 揭示必须先落库再返回正文 | 先给正文后记账 ⇒ 可无痕阅读 | 顺序 |
  * | C2 | 揭示幂等（同版本同段只记一次） | 重复点击被记成多次曝光 | 结构 |
@@ -27,19 +10,16 @@
  * | C4 | 段不存在必须失败关闭 | 给不存在的段记账 | fail-open |
  * | C5 | 版本不匹配必须失败关闭 | 曝光指向另一版内容 | fail-open |
  * | C6 | 幂等命中不得跳过校验 | 已记录过 ⇒ 之后任意放行 | fail-open |
- * | C7 | `reveal_requested` 是潜在接触且参与判定 | 忽略它 ⇒ 卷子被误判 pristine（P0-5 + 回退约束） | 回退 |
+ * | C7 | `reveal_requested` 是潜在接触且参与判定 | 忽略它 ⇒ 卷子被误判 pristine（触发回退） | 回退 |
  * | C8 | 伴随视图绝不下发正文 | 列表页顺带带回正文 | 隐私 |
- * | C9 | 揭示只读一次盘（P0-3） | 校验与下发之间换包 ⇒ 返回另一份正文 | 快照 |
- * | C10 | created 来自原子 INSERT（P1-2） | 先 SELECT 再插 ⇒ 并发下谎报创建 | 并发 |
- * | C11 | 揭示前重新评估风险（P0-1） | 只信 UI 确认 ⇒ 风险已变仍放行 | 回退 |
- * | C12 | 风险判定在写入之前（P0-1） | 先写曝光再判风险 ⇒ 被拒也留记录 | 顺序 |
- * | C13 | 客户端不得绕过确认提交（R3-P0） | 按链接数量决定直接 POST ⇒ 409 后绕过确认 | 客户端 |
- * | C14 | 客户端必须校验 409 形状（R3-P0） | 未校验断言 ⇒ 缺字段时静默降级成无风险 | 契约 |
- * | C15 | 服务端必须回完整风险条目（R3-P0） | 只回三字段 ⇒ 面板消失、警告无内容 | 契约 |
- *
- * 由 `tests/course-companion-reveal.test.ts` 的同源用例守护这张表与实际数组一致。
+ * | C9 | 揭示只读一次盘 | 校验与下发之间换包 ⇒ 返回另一份正文 | 快照 |
+ * | C10 | created 来自原子 INSERT | 先 SELECT 再插 ⇒ 并发下谎报创建 | 并发 |
+ * | C11 | 揭示前重新评估风险 | 只信 UI 确认 ⇒ 风险已变仍放行 | 回退 |
+ * | C12 | 风险判定在写入之前 | 先写曝光再判风险 ⇒ 被拒也留记录 | 顺序 |
+ * | C13 | 客户端不得绕过确认提交 | 按链接数量决定直接 POST ⇒ 409 后绕过确认 | 客户端 |
+ * | C14 | 客户端必须校验 409 形状 | 未校验断言 ⇒ 缺字段时静默降级成无风险 | 契约 |
+ * | C15 | 服务端必须回完整风险条目 | 只回三字段 ⇒ 面板消失、警告无内容 | 契约 |
  */
-
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -124,10 +104,10 @@ const MUTATIONS: Mutation[] = [
      */
     from: `  if (!integrity.checksumMatches) {
     /*
-     * ── 措辞纪律（P2-B）：不给学习者看校验和片段 ──`,
+     * ── 措辞纪律：不给学习者看校验和片段 ──`,
     to: `  if (false) {
     /*
-     * ── 措辞纪律（P2-B）：不给学习者看校验和片段 ──`,
+     * ── 措辞纪律：不给学习者看校验和片段 ──`,
     testFile: "tests/course-companion-reveal.test.ts",
     testName: "**manifest 漂移**",
     expectReason: /漂移|校验和|expected/,
@@ -225,18 +205,10 @@ const MUTATIONS: Mutation[] = [
     expectReason: /漂移|校验和|expected/,
   },
 
-  // ── P0-5：潜在接触语义 + 回退约束 ──
   {
     id: "C7",
-    guard: "P0-5：reveal_requested 必须参与新鲜度判定，且只是**潜在接触**",
+    guard: "reveal_requested 必须参与新鲜度判定，且只是**潜在接触**",
     file: "src/domain/paper-freshness.ts",
-    /*
-     * 缺陷形态：把揭示事件从"潜在接触"登记表里摘掉。
-     *
-     * 这正是任务书第 6 条（回退约束）与 P0-5 共同守护的那件事：
-     * 摘掉它之后，一份被揭示过的卷子会重新变回"严格未见"（pristine）
-     * —— 那正是本能力要消除的 fail-open。
-     */
     from: `  reveal_requested: {
     establishesSeenContent: false,
     establishesPotentialContact: true,`,
@@ -269,10 +241,9 @@ const MUTATIONS: Mutation[] = [
     expectReason: /正文|Fixture|expected/,
   },
 
-  // ── P0-3：一个已验证快照 ──
   {
     id: "C9",
-    guard: "P0-3：揭示必须只用一次读取（不得在落库后再解析一次包）",
+    guard: "揭示必须只用一次读取（不得在落库后再解析一次包）",
     file: "src/services/course-exposure.ts",
     /*
      * 缺陷形态：下发正文前再读一次盘。
@@ -305,10 +276,9 @@ const MUTATIONS: Mutation[] = [
     expectReason: /被换上|Fixture course reading passage|expected/,
   },
 
-  // ── P1-2：created 必须是原子 INSERT 的结果 ──
   {
     id: "C10",
-    guard: "P1-2：`created` 来自原子 INSERT 的 `changes`，不是插入前的 SELECT",
+    guard: "`created` 来自原子 INSERT 的 `changes`，不是插入前的 SELECT",
     file: "src/repositories/sqlite/courses.ts",
     /*
      * 缺陷形态：回到"先 SELECT 推断 created"。
@@ -354,21 +324,14 @@ const MUTATIONS: Mutation[] = [
       );
     const created = preexisting === null;`,
     testFile: "tests/course-companion-reveal.test.ts",
-    testName: "P1-2：`created` 来自**原子 INSERT 结果**",
+    testName: "`created` 来自**原子 INSERT 结果**",
     expectReason: /created=false|conflict|expected/,
   },
 
-  // ── P0-1：风险重确认 ──
   {
     id: "C11",
-    guard: "P0-1：揭示前必须在服务端重新评估风险并比对指纹",
+    guard: "揭示前必须在服务端重新评估风险并比对指纹",
     file: "src/services/course-exposure.ts",
-    /*
-     * 缺陷形态：整个风险重确认被跳过（等于回到"UI 确认即安全"）。
-     *
-     * 这正是 P0-1 指出的问题：UI 面板不是安全边界，页面 GET 与 POST
-     * 之间风险可能已经变了。
-     */
     from: `  const risk = computeRevealRisk(repos, input.courseId, input.segmentId, cache);
   if (!riskFingerprintMatches(risk.fingerprint, input.confirmedRiskFingerprint)) {
     return {
@@ -393,7 +356,7 @@ const MUTATIONS: Mutation[] = [
   },
   {
     id: "C12",
-    guard: "P0-1：风险判定必须在**写入曝光之前**（被拒的揭示不得留记录）",
+    guard: "风险判定必须在**写入曝光之前**（被拒的揭示不得留记录）",
     file: "src/services/course-exposure.ts",
     /*
      * 缺陷形态：把风险比对挪到落库**之后**。
@@ -422,10 +385,10 @@ const MUTATIONS: Mutation[] = [
     expectReason: /新建链接后必须拒绝|expected/,
   },
 
-  // ── Round 3 P0：409 复确认绕过 ──
+  // ── 409 复确认绕过 ──
   {
     id: "C13",
-    guard: "R3-P0：客户端不得在点击时绕过确认直接提交",
+    guard: "客户端不得在点击时绕过确认直接提交",
     file: "src/app/practice/courses/[courseId]/reveal-button.tsx",
     /*
      * 缺陷形态：把审查复现的那条捷径放回去 ——
@@ -461,42 +424,13 @@ const MUTATIONS: Mutation[] = [
     }
     setStep("confirm");
   }`,
-    /*
-     * 这条变异由**浏览器 E2E** 守护
-     * （`e2e/course-companion-round3.spec.ts`），但守护它的**不是**第 ④ 步。
-     *
-     * ── 实测记录（重要的诚实边界）──
-     *
-     * 只施加这一条变异（服务端仍回完整形状）时，第 ④ 步**仍然通过** ——
-     * 因为 `runtimeUsable` 是 `true`，过滤后不为空，捷径根本不会被触发。
-     *
-     * 真正抓住它的是这四条（它们里有"未匹配段"或"畸形响应"的情形）：
-     *
-     * | 用例 | 为什么能抓住 |
-     * | --- | --- |
-     * | ① 未匹配段：第一次点击要求确认 | 未匹配 ⇒ papers 为空 ⇒ 捷径直接 POST |
-     * | 无链接分段：确认面板如实说明 | 同上 |
-     * | 畸形 409 响应 ⇒ 界面失败关闭 | 响应被拒 ⇒ riskContext 仍是"未匹配" ⇒ 捷径触发 |
-     * | 重复请求：同一次已确认风险可以再次读取 | 幂等路径被捷径提前拦走 |
-     *
-     * 第 ④ 步守的是**另一件事**：形状正常时，"再次点击"必须只打开面板。
-     * 两者互补，缺一不可 —— 因此浏览器 E2E 与本节的门禁都要留。
-     *
-     * vitest 里跑不了浏览器 E2E，因此这里用**架构门禁**作为目标测试。
-     *
-     * Round 3 P2-C 之后那条门禁已从"数调用点数量"改成**行为导向**的判据：
-     * 每一处 `submitReveal(` 都必须落在一个人工动作处理器里
-     * （`onClick=` / `onConfirm=`），或者带确认指纹保护；
-     * 并且不得出现"按链接数量决定是否提交"的分支。
-     * 这样合法的重构不会误伤，而本变异仍会被抓住（已实测）。
-     */
     testFile: "tests/architecture.test.ts",
-    testName: "P0-R3：揭示控件不得有绕过确认的提交路径",
+    testName: "揭示控件不得有绕过确认的提交路径",
     expectReason: /不得按链接数量|既不在人工动作|绕过确认|expected/,
   },
   {
     id: "C14",
-    guard: "R3-P0：客户端必须校验 409 响应形状（不得未校验断言）",
+    guard: "客户端必须校验 409 响应形状（不得未校验断言）",
     file: "src/app/practice/courses/[courseId]/reveal-button.tsx",
     /*
      * 缺陷形态：把契约校验换成未校验的类型断言 ——
@@ -512,18 +446,18 @@ const MUTATIONS: Mutation[] = [
 
       if (parsed.kind === "invalid") {`,
     testFile: "tests/architecture.test.ts",
-    testName: "P0-R3：揭示控件不得有绕过确认的提交路径",
+    testName: "揭示控件不得有绕过确认的提交路径",
     expectReason: /不得把端点响应|未校验|expected/,
   },
   {
     id: "C15",
-    guard: "R3-P0：服务端 409 必须回**展示就绪**的完整风险条目",
+    guard: "服务端 409 必须回**展示就绪**的完整风险条目",
     file: "src/services/reveal-risk.ts",
     /*
      * 缺陷形态：把 `papers` 退回成只有三个字段的旧形状
      * （`paperId` / `reservedForMock` / `trainable`）。
      *
-     * 这正是独立审查复现的绕过的一半：界面拿不到 `runtimeUsable` 与
+     * 这正是回归测试覆盖的绕过的一半：界面拿不到 `runtimeUsable` 与
      * `targetLabel`，于是确认面板消失、更新后的警告什么也没说。
      *
      * 另一半（客户端未校验地断言）由 C14 覆盖。两者**同时**存在时

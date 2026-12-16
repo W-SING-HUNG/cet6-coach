@@ -1,34 +1,3 @@
-/**
- * 课程导入与匹配流水线（Course Intake & Matching Pipeline）的类型层。
- *
- * ── 这条流水线在整个产品里的位置 ──
- *
- *   私有原始课程目录 → 资产清点 + 校验和 → PDF 抽取 → 逻辑材料提案
- *     → 课程段候选抽取 → canonical CET-6 候选匹配 → 候选包 + 证据报告
- *     → **人工复核（绑定候选校验和）** → 晋升到 courses/ → 既有 course:import
- *     → 既有 course:link（人工核验，另一条命令）
- *
- * ── 本文件要守住的那条边界（与课程层 Foundation 完全一致）──
- *
- * **机器匹配只产生建议，永远不产生 `verified` canonical 链接。**
- *
- * 高分、精确指纹、文件名、套别号、题号，**没有一个是人工核验**。
- * 因此本流水线里：
- *
- * - 不存在任何"自动建立 verified 链接"的代码路径；
- * - 复核文件里的 `accepted_suggestion` **不是**运行时的 `verified` 链接，
- *   它只表示"这条候选映射已准备好让人显式建链"；
- * - `TEXT_EXTRACTION_DEFERRED`（DOCX）与"无文本层"都是**如实状态**，
- *   不是错误，也绝不用 OCR / 远程 AI / 幻觉补全。
- *
- * ── 三层文本必须分开（不得混为一谈）──
- *
- * 1. **原始页文本**（`rawText`）：源件字节的忠实投影，永不改写。
- * 2. **课程内容文本**（`course.json` 里的 `text`）：只做保守的排版归一
- *    （断行连字符、空白折叠、段落重建），**不改词**。
- * 3. **匹配投影**（`projection.ts`）：NFKC、大小写折叠、连字符拆除、空白折叠 ——
- *    只用于相似度计算，**不是**课程内容，也永不落进 `course.json`。
- */
 
 import type { CourseSegmentKind } from "@/domain/course";
 
@@ -64,21 +33,11 @@ export const MATCHING_ALGORITHM_VERSION = 1;
 export const SOURCE_ASSET_KINDS = ["pdf", "docx", "audio", "image", "unsupported"] as const;
 export type SourceAssetKind = (typeof SOURCE_ASSET_KINDS)[number];
 
-/**
- * 文本抽取状态。
- *
- * 这张表是本流水线诚实性的核心：**每一种"没抽到文本"都必须有名字**，
- * 且每一种的处置不同。
- */
 export const TEXT_EXTRACTION_STATES = [
   /** PDF：成功抽到文本层。 */
   "parsed",
   /** PDF：能打开，但（至少一页）没有文本层。**不做 OCR**，如实上报。 */
   "no_text_layer",
-  /**
-   * DOCX 等文档：**V1 刻意不解析**。已登记为资产/表示，但绝不假装抽到了文本。
-   * 这就是任务要求的 `TEXT_EXTRACTION_DEFERRED`。
-   */
   "deferred",
   /** 音频 / 图片：没有"文本层"这个概念。 */
   "not_applicable",
@@ -99,7 +58,6 @@ export interface SourceAsset {
    * 得到同一批键 —— 候选校验和才能是稳定的。
    */
   assetKey: string;
-  /** 相对于**被清点的源根**的 POSIX 路径。绝不写绝对路径。 */
   relativePath: string;
   basename: string;
   /** 去掉扩展名后的名字（原样大小写，未归一）。 */
@@ -153,21 +111,6 @@ export interface SourceInventory {
    * 源字节一变它就变 —— 这是"源已漂移 ⇒ 候选陈旧"的判据。
    */
   digest: string;
-  /**
-   * **源位置定位符** —— 用于在复核/晋升时**重新清点当前源**以证明源未漂移。
-   *
-   * ── 为什么它不是绝对路径 ──
-   *
- * 绝对路径绝不落盘。因此定位符只有两种形态：
-   *
-   * - `standard`：源位于标准私有树 `private-content/course-sources/<id>/` 之下。
-   *   `locator` 是相对该树的**安全相对路径**（经 `normalizeRelativePath` 校验）。
-   * - `external`：抽取时用了任意的 `--source-root`。
-   *   此时**不记录任何位置**，`locator` 为 null，
-   *   并要求复核者在需要证明源新鲜度时**再次提供** `--source-root`。
-   *
-   * 这样"源当前性"可以被证明，而磁盘布局细节不会进入候选文件。
-   */
   sourceLocator: SourceLocator;
 }
 
@@ -398,24 +341,6 @@ export interface MaterialSegmentation {
 // 分段模式证据（自动 / 人工分段计划）
 // ---------------------------------------------------------------------------
 
-/**
- * 这次候选的段落**结构是怎么定下来的**。
- *
- * ── 为什么必须有它（任务书要求）──
- *
- * "候选证据必须说明分段模式是自动还是人工计划，并携带**安全的**计划校验和/引用。"
- *
- * 若没有它，"同一份源被换成人工计划结构"这件事对复核**完全不可见**：
- * 复核者看到一份新的候选校验和，却不知道变的是结构来源。
- *
- * ── 它里面**不得**有什么 ──
- *
- * - **绝对计划路径**（任务书明确禁止；计划位置属于本机布局，不进候选）；
- * - **任何正文**。这里只有**计数与坐标**（页码/行号），没有课程内容。
- *
- * 计划校验和会**参与**候选身份：人的结构输入一变 ⇒ 计划校验和变 ⇒
- * 分段摘要变 ⇒ 候选校验和变 ⇒ 已签的复核自动陈旧。绝不自动沿用旧决定。
- */
 export interface SegmentationModeEvidence {
   mode: "automatic" | "human_planned";
   /** 计划校验和；自动模式为 null。 */
@@ -556,25 +481,6 @@ export interface CanonicalLibrarySummary {
     /** 该卷参与匹配的 canonical 目标数。 */
     targetCount: number;
   }[];
-  /**
-   * **读不出来的**真题包（必须可见，且参与摘要身份）。
-   *
-   * ── 为什么它必须存在，以及它意味着什么 ──
-   *
-   * 一份真题包损坏 / 元数据非法时，它无法进入索引。此时匹配是在一个
-   * **不完整的**库上进行的：可比对象少了一批，因此"未匹配"与
-   * "某个建议是最高分"这两个结论都**不再完全可信**。
-   *
-   * 处置（刻意分成两层）：
-   *
-   * - **不**因为 canonical 匹配不可用而阻断**课程包**晋升 ——
-   *   未匹配是合法状态，课程包本身仍然可以被规范化、复核、晋升。
-   * - **但**在库不完整时，**绝不**把一个 `accepted_suggestion`
-   *   当作可信的建链依据（见 `canonical_library_complete_for_acceptance` 门禁）。
-   *
-   * 它同时被纳入 `digest`，因此"库从不完整变成完整"会改变摘要 ⇒
-   * 旧复核自动陈旧，而不是静默沿用。
-   */
   readFailures: { packagePath: string; reason: string }[];
   /** 索引方式说明：本流水线**只读磁盘上的规范化包**，不打开数据库。 */
   source: string;
@@ -663,21 +569,6 @@ export const NEVER_RESOLVABLE_BY_REVIEW: readonly CandidateReviewItem["code"][] 
   "page_without_text_layer",
   "empty_asset",
   "grouping_invariant_violated",
-  /*
-   * 人工分段计划的两类事实缺陷。
-   *
-   * 它们的共同点：**描述的是候选/计划自身与源件的关系**，
-   * 而不是"人对这份结构的判断"。
-   *
-   * - `plan_unassigned_content`：计划漏掉了内容 ⇒ 候选确实缺内容。
-   *   写一句话不会让那些行出现在某个段落里。
-   * - `plan_binding_mismatch`：计划的坐标是针对**另一份**源字节的 ⇒
-   *   它在这次的抽取产物上根本无意义。
-   *
-   * 两者的唯一正确处置都是**改计划（或修源件）后重新生成候选**。
-   * 若允许裁决化解它们，覆盖率守卫就可以被一句话绕过 ——
-   * 那正是本任务最不能接受的形态。
-   */
   "plan_unassigned_content",
   "plan_binding_mismatch",
 ] as const;
@@ -704,12 +595,6 @@ export interface CourseCandidateMetadata {
   segmentation: {
     materials: MaterialSegmentation[];
     documentLevelOnlyMaterials: string[];
-    /**
-     * 这次段落结构的**来源**：自动判据，还是人工分段计划。
-     *
-     * 计划模式下它还携带计划的校验和与聚合计数。
-     * **绝不**含绝对计划路径，也不含任何正文。
-     */
     modeEvidence: SegmentationModeEvidence;
   };
   matching: CandidateMatchingResult;
@@ -872,12 +757,6 @@ export interface LinkPlanEntry {
   sectionId: string;
   groupId: string | null;
   questionId: string | null;
-  /**
-   * 复核依据的**自由文本**（人写的散文）。
-   *
-   * **它绝不会进入生成的命令。** 只在这里供人阅读；
-   * 命令里放的是下面那个受控标识符。
-   */
   reviewEvidence: string;
   /**
    * **安全引用标识符** —— 命令里唯一承载"复核出处"的东西。

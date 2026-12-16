@@ -4,31 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTempDir, withTempDir, withTempDirAsync, __testing } from "../tools/temp-workspace.mjs";
 
-/**
- * `tools/temp-workspace.mjs` 的回归。
- *
- * ── 它守的那个真实缺陷 ──
- *
- * 每个门禁都会在系统临时目录里造一棵一次性树，跑完用 `rmSync` 删掉。这在
- * 成功路径上是对的，在其它所有路径上都是错的 —— 而"其它路径"才是泄露的
- * 来源：
- *
- *   - 断言先抛出，配对的 `rmSync` 根本没执行；
- *   - 子进程失败，控制从没有 `finally` 的 `try` 里抛出；
- *   - 目录在**模块顶层**创建（`ISOLATED_GIT_ROOT` 等），任何控制都不负责它。
- *
- * 本机实测证据：临时根目录里积压了数百个以门禁命名的目录
- * （`gate-ctl-*`、`token-ctl-*`、`licence-gitcfg-*`、`bundle-check-*` …）。
- * 没有一个是故意建的。
- *
- * ── 这组用例证明什么 ──
- *
- * 1. 正常返回后目录消失；
- * 2. 回调抛出后目录消失；
- * 3. 异步回调 reject 后目录消失；
- * 4. 模块级目录在进程退出时由退出钩子清除（用子进程验证真实退出）；
- * 5. 清理**只**删自己建的路径。
- */
 
 /** 只统计本文件自己造的目录，避免把别人的残留算进来。 */
 const PREFIX = "vitest-temp-workspace-";

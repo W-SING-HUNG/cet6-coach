@@ -1,18 +1,3 @@
-/**
- * 合成 E2E 启动器共用的**进程启动**辅助。
- *
- * ── 它解决的两个问题 ──
- *
- * 1. **回环绑定**（P0-1）：每个启动器都要 `-H 127.0.0.1`，
- *    而那必须是**一个字面量**（`LOOPBACK_HOST`），不能各自写一遍。
- * 2. **遥测关闭**（本轮 P1-T）：每个启动器都会 spawn 一个真实的
- *    `next start`。若这里不带 `NEXT_TELEMETRY_DISABLED`，那些进程
- *    就绕过了仓库的遥测保护 —— 而这正是独立审查指出的
- *    "审计合成 web 启动器与相关子进程的旁路"。
- *
- * 因此本模块是启动器 spawn Next 的**唯一入口**：
- * 既统一绑定参数，也统一注入遥测设置。两个保证都有架构门禁守着。
- */
 
 import { spawnSync } from "node:child_process";
 import { telemetryOffEnv } from "./next.mjs";

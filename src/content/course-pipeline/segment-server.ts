@@ -1,62 +1,7 @@
-/**
- * 本地标注服务器（local-only annotation server）。
- *
- * ── 这个模块的定位 ──
- *
- * 它是**操作者工具**，不是学习者产品。它的唯一职责是让 使用者 在**本机浏览器**里
- * 看着自己已经拥有的私有材料、把结构标出来、存成一份分段计划。
- *
- * ── 安全模型（每一条都有明确理由，不是仪式）──
- *
- * | 措施 | 防的是什么 |
- * | --- | --- |
- * | 只监听 `127.0.0.1` | 私有付费材料不得出现在局域网上 |
- * | 拒绝非回环 Host / Origin | DNS rebinding 与跨站请求伪造 |
- * | **`GET /` 只回静态外壳** | 本机其他进程取到页面也拿不到私有内容与 token |
- * | **私有数据端点要求 token 请求头** | 未认证的读也拿不到课程正文 |
- * | 每次会话随机 token（写操作必需） | 本机其他进程/页面不得替你写计划 |
- * | **token 经 URL fragment 交付** | fragment 不随请求发给服务器 ⇒ 不进日志/请求目标 |
- * | `Cache-Control: no-store` | 私有内容不得留在浏览器缓存里 |
- * | `Referrer-Policy: no-referrer` | 本机 URL 不得经外链泄露给任何站点 |
- * | 零外部资源（无字体/CDN/分析/JS 库） | 打开页面不得产生任何外部网络请求 |
- * | 不打印正文、不把正文写进日志 | 终端输出会被记录进自动化上下文 |
- * | 不持久化绝对源路径 | 计划里只有课程 id 与校验和 |
- * | 原子写盘（临时文件 + rename） | 半截计划文件不得覆盖一份完好的计划 |
- * | 不打开数据库、不做 Git 操作 | 本工具在原理上不具备那些能力 |
- *
- * ── 为什么 `GET /` 必须是"对外一视同仁的静态外壳"（F4 的修复）──
- *
- * 浏览器导航无法携带自定义请求头，因此页面本身**必须**可匿名取得。
- * 既然它可匿名取得，就**绝不能**含任何随会话变化/私有的东西：
- * 旧的实现把抽取正文与 token 一起塞进这个页面，于是本机任意进程
- * 只要 `GET /` 就能同时拿到**私有材料**与**写计划的能力**。
- *
- * 现在页面是纯静态的（同样的字节对任何请求者都成立），私有数据一律
- * 走 `GET /api/bootstrap`（要求 token 请求头）。因此"未认证端点
- * 不返回私有内容与 token"是**结构性事实**，不是纪律要求。
- *
- * Host/Origin/CORS 检查**不**能替代这条：恶意本机进程可以自己发请求，
- * 因而必须靠**能力边界**（token）而不是靠来源来保护。
- *
- * ── 它**不**做什么（与产品边界一致）──
- *
- * - 不生成 `review.json`（那必须由人显式签出）；
- * - 不晋升、不导入、不建链；
- * - 不做 OCR、不调用任何远程服务/AI；
- * - 不把正文送进任何日志或错误消息（**包括本文件的所有 console 输出**）。
- *
- * ── 关于"服务端只见坐标"这条设计 ──
- *
- * 服务端确实持有抽取产物（它必须如此，否则无法校验行号与覆盖率），
- * 但它**只把正文发回本机浏览器**，且**只在带 token 的请求上**。
- * 任何**面向终端/自动化的输出**都只含计数与坐标 ——
- * 这条由 `scripts/course-segment.ts` 的源码级门禁守护。
- */
 
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-/** 仅回环地址。**绝不**绑定 `0.0.0.0`。 */
 export const LOOPBACK_HOST = "127.0.0.1";
 
 /** 写操作所必需的请求头名。 */
@@ -85,28 +30,9 @@ export interface AnnotationServerConfig {
 
 /** 服务器句柄。 */
 export interface AnnotationServerHandle {
-  /**
-   * 形如 `http://127.0.0.1:<port>/#token=…` —— 可交给本机操作者。
-   *
-   * ── 为什么 token 在 **fragment** 里而不是查询串（F4）──
-   *
-   * URL fragment（`#` 之后）**不会**随请求发给服务器（RFC 3986 / WHATWG URL）。
-   * 因此：
-   *
-   * - 它不出现在服务端的请求目标里 ⇒ 不进访问日志、不进任何服务端记录；
-   * - 它不出现在 `Referer` 里（页面另外设了 `no-referrer` 兜底）；
-   * - 它不进入浏览器发给本服务的任何请求行。
-   *
-   * 查询串则相反：它会随**每一个**同源请求一起发给服务器，于是
-   * "把凭据放进 URL"就真的落进了服务端日志。这条差别是本次修复的要点。
-   *
-   * 客户端读到 fragment 后立刻 `history.replaceState` 抹掉它（见
-   * `segment-client-script.ts`），因此它也不会长期留在可见地址栏里。
-   */
   url: string;
   /** 实际监听端口（0 = 系统分配）。 */
   port: number;
-  /** 会话 token（写操作必需）。**这是敏感操作者输出，绝不落盘。** */
   token: string;
   /** 实际传给 `listen()` 的绑定地址（供测试核对"真的只绑回环"）。 */
   boundAddress: string;
@@ -204,7 +130,6 @@ export function tokenMatches(expected: string, provided: string | undefined): bo
 }
 
 // ---------------------------------------------------------------------------
-// 计划构造（服务端只接受**结构化输入**，绝不接受命令）
 // ---------------------------------------------------------------------------
 
 /** 浏览器提交的一条指派（服务端会重新校验一切）。 */
@@ -366,11 +291,6 @@ export interface IntakeCapability {
   // ── A2 人工裁决与保存能力 ──
   /** 读取已有草稿（若存在） */
   loadDraft?(courseId: string): Promise<unknown>;
-  /**
-   * 只读查询"这份审核将绑定哪一份候选、哪一版真题库"。
-   *
-   * 返回 `{ candidateExists, rebound, reason }`；**绝不**回传占位摘要或路径。
-   */
   describeBinding?(courseId: string): Promise<unknown>;
   /** 校验审核草稿是否合法及是否陈旧 */
   validateDraft?(payload: unknown): Promise<unknown>;
@@ -379,7 +299,7 @@ export interface IntakeCapability {
   /** 安全保存人工分段计划（A2 专用端点，非 `/api/plan`） */
   savePlanDraft?(payload: unknown): Promise<unknown>;
 
-  // ── A1 → A2 断点：生成课程候选 ──
+  // ── 生成课程候选 ──
   /**
    * **预演**一次候选生成（零写入）。
    *
@@ -431,7 +351,6 @@ function sendJson(response: ServerResponse, status: number, payload: unknown): v
   const body = JSON.stringify(payload);
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
-    // 私有内容绝不留在浏览器缓存里
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     /*
@@ -448,14 +367,6 @@ function sendHtml(response: ServerResponse, html: string): void {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
-    /*
-     * ── 本机 URL 绝不外泄 ──
-     *
-     * 标注 URL 的 fragment 里带着会话 token。虽然 fragment 本身不会被
-     * `Referer` 带上，但整条 URL（含回环端口）也不该出现在任何外部站点的
-     * 请求里。`no-referrer` 把它彻底掐断（页面 `<meta name="referrer">`
-     * 是同一策略的第二道，用于 `file://` 之类的边界情形）。
-     */
     "referrer-policy": "no-referrer",
     /*
      * ── CSP：把"零外部资源"变成浏览器强制的事实 ──
@@ -509,10 +420,6 @@ export async function startAnnotationServer(
   session.actualPort = () => resolvedPort;
   const server: Server = createServer((request, response) => {
     handleRequest(request, response, session, options.page, intakePage, a3Page).catch(() => {
-      /*
-       * 兜底错误处理：**绝不把正文或堆栈回给浏览器，也绝不打印正文**。
-       * 只回一个泛化的失败。
-       */
       if (!response.headersSent) sendJson(response, 500, { ok: false, error: "内部错误" });
       else response.end();
     });
@@ -520,7 +427,6 @@ export async function startAnnotationServer(
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    // **只监听回环** —— 绝不 0.0.0.0
     server.listen(options.port ?? 0, LOOPBACK_HOST, () => resolve());
   });
 
@@ -643,15 +549,6 @@ async function handleRequest(
     return;
   }
 
-  /*
-   * ── 私有引导数据（`GET /api/bootstrap`）：**必须带 token** ──
-   *
-   * 这是唯一下发正文的端点。未认证请求一律 403 —— 因此本机其他进程
-   * 即使能访问回环端口，也拿不到任何私有内容，更拿不到写计划的能力。
-   *
-   * 旧实现把这份数据塞进 `GET /` 的 HTML，于是"读私有材料"与
-   * "取得写能力"都无需凭据 —— 那正是被复评证明的缺陷。
-   */
   if (request.method === "GET" && url.pathname === "/api/bootstrap") {
     if (!tokenMatches(session.token, headerToken(request))) {
       sendJson(response, 403, { ok: false, error: "缺少或错误的会话 token" });
@@ -670,7 +567,6 @@ async function handleRequest(
   // ── 保存计划（写操作：**必须**带 token）──
   if (request.method === "POST" && url.pathname === "/api/plan") {
     if (!tokenMatches(session.token, headerToken(request))) {
-      // 写操作绝不接受查询串里的 token —— 那会被跨站请求带上
       sendJson(response, 403, { ok: false, error: "写操作需要正确的会话 token 请求头" });
       return;
     }
@@ -706,13 +602,6 @@ async function handleRequest(
       return;
     }
 
-    /*
-     * binding 由**服务端**按当前时刻构造 —— 绝不接受浏览器送来的 binding。
-     *
-     * 理由：一个打开很久的页面可能带着过期的源摘要提交。若信任它，
-     * 就会写出一份**看起来有效**的陈旧计划，而它会在下一次抽取时
-     * 悄悄把旧坐标套到新源上。由服务端重算 ⇒ 计划永远绑定当前源快照。
-     */
     const currentChecksums = new Map(session.config.assets.map((asset) => [asset.assetKey, asset.sha256]));
     const plan = buildPlanFromSubmission({
       submitted: {
@@ -782,40 +671,6 @@ export const INTAKE_ENDPOINTS = {
 /** A1 敏感 POST 允许的 body 上限（选择范围是一个路径数组，不该很大）。 */
 const MAX_INTAKE_BODY_BYTES = 256 * 1024;
 
-/**
- * 处理 A1 的 `/api/intake/*`。
- *
- * ── 三类请求，守卫强度**刻意不同** ──
- *
- * | 端点 | 方法 | token | 精确同源 | 理由 |
- * | --- | --- | --- | --- | --- |
- * | `state` | GET | **要** | 不要 | 只回"有没有源 + 目录名"，不含正文也不含路径 |
- * | `browse` | GET | **要** | 不要 | 只读**元数据**（不打开文件句柄），输入只有已记下的源根 |
- * | `pick` | POST | **要** | **要** | 它会让 Node 进程弹出模态窗口并读一个本机路径 |
- * | `inspect` | POST | **要** | **要** | 它会按用户给的路径范围读盘（本机 I/O 能力） |
- * | A2/A3 全部 POST | POST | **要** | **要** | 它们全部具备写盘/写库能力 |
- *
- * `pick` 与 `inspect` 是**新的敏感 POST 端点**，因此它们用
- * `isExactSameOrigin(origin, port)`（协议 + 主机名 + **端口**逐项相等），
- * 而不是读端点那条宽松的"任意回环"判据。任务书要求的正是这一条。
- *
- * `browse` 是 GET 而不是 POST：它**不接受任何用户输入**（范围来自已记下的
- * 源根），因此没有"用请求体驱动本机 I/O"这条面。它仍然要求 token ——
- * 与既有 `GET /api/bootstrap` 同一条纪律。
- *
- * ── A3 的三个写端点为什么**必须**走精确同源 ──
- *
- * 它们分别写 `courses/`、写数据库（含 schema 迁移）、写不可变复核行。
- * 一个来自另一个回环端口的请求（本机另一个服务）与本次会话的 token
- * 毫无关系，却可能获得一个"看起来合法"的来源。因此判据与 `pick` / `inspect`
- * 完全相同，不因为"功能更重要"而放宽 —— 恰好相反。
- *
- * ── 它们绝不回显绝对路径 ──
- *
- * `pick` 的响应体里**没有**路径：它只回"选好了 / 取消了 / 打不开"，
- * 外加源根**目录名**（用于让人确认选对了哪一个）。绝对路径只存在于
- * 服务端内存里（`capability.rememberSource`）。
- */
 async function handleIntakeRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -847,19 +702,6 @@ async function handleIntakeRequest(
     return;
   }
 
-  /*
-   * ── 元数据浏览（`GET /api/intake/browse`）──
-   *
-   * ── 为什么它必须与检查分开（任务书明确要求）──
-   *
-   * 首屏"这个文件夹里有什么"若走完整检查，就会把范围内**每一个 PDF
-   * 都解析一遍** —— 一个几十 MB 的讲义要几秒到几十秒，而用户此刻
-   * 还没有选择任何东西。那既慢，又在无谓地做远超必要的 I/O。
-   *
-   * `browse` 走的是 `scanSourceTree`：**绝不打开文件句柄**，
-   * 只 `readdir` + `stat`。因此它很快，且其安全性由与内容清点
-   * **完全同一份**遍历实现保证（见 `sources.ts` 的 `traverseSourceTree`）。
-   */
   if (request.method === "GET" && url.pathname === INTAKE_ENDPOINTS.browse) {
     if (!tokenMatches(session.token, headerToken(request))) {
       sendJson(response, 403, { ok: false, error: "缺少或错误的会话 token" });
@@ -907,7 +749,6 @@ async function handleIntakeRequest(
   //
   // 只读：回答"这份审核将绑定哪一份候选、哪一版真题库"。
   // 候选不存在时如实报告（界面据此提示先运行 course:extract），
-  // **绝不**回传占位摘要。响应只含摘要与布尔，不含任何路径。
   //
   // 能力检查**先于**参数校验：A1 会话（无该能力）一律 501，
   // 不因为"忘了带 courseId"而暴露不同的失败形态。
@@ -1021,7 +862,6 @@ async function handleIntakeRequest(
 
   if (url.pathname === INTAKE_ENDPOINTS.pick) {
     const picked = await capability.pickFolder();
-    // **绝不回显绝对路径**；只回结局与源根目录名
     if (picked.path !== null) capability.rememberSource(picked.path);
     sendJson(response, 200, {
       ok: picked.outcome === "selected" || picked.outcome === "cancelled",
@@ -1101,7 +941,7 @@ async function handleIntakeRequest(
   }
 
   /*
-   * ── A1 → A2 断点：生成课程候选 ──
+   * ── 生成课程候选 ──
    *
    * `previewCandidate` 是 GET 之外的 POST，因为它要接收课程基本信息
    * （id / 标题 / 提供方）。但它是**零写入**的：只跑一遍抽取流水线，
@@ -1218,12 +1058,6 @@ async function handleIntakeRequest(
     const result = await capability.inspect({ includeDirectories, excludeFiles });
     sendJson(response, 200, { ok: true, result });
   } catch (error) {
-    /*
-     * 失败**必须**被如实上报，且**绝不**带路径。
-     *
-     * `sanitizeIntakeError` 把任何路径形态（盘符 / UNC / POSIX / 已知私有目录）
-     * 换成中性占位 —— 错误消息是最容易顺手带上一个路径的地方。
-     */
     sendJson(response, 500, { ok: false, error: sanitizeIntakeError((error as Error).message) });
   }
 }

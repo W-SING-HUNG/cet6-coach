@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:segment-plan-proof` —— 人工分段计划的**真实 CLI 端到端证明**。
- *
- * ── 它证明什么 ──
- *
- * 走**真实 CLI**（`course:extract` + `course:review`），在隔离内容根上跑：
- *
- * 1. 无计划 ⇒ 自动分段（**默认真实未变**，一个文档级段）；
- * 2. 写入计划 ⇒ 重新抽取 ⇒ **按人的结构产段**，候选校验和改变；
- * 3. 计划陈旧（改源字节）⇒ **失败关闭**，回退自动分段 + 阻断事项，
- *    门禁不 PROMOTABLE，零交接；
- * 4. 未指派内容 ⇒ 候选带阻断事项，门禁不 PROMOTABLE；
- * 5. 计划**不被复制进 courses/**（晋升白名单）；
- * 6. 全程**不打开数据库**。
- *
- * 全部内容为合成夹具；`CET6_CONTENT_ROOT` 指向临时目录 ⇒
- * 绝不触碰 使用者 真实 `private-content/` 或 `data/cet6.db`。
- */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";

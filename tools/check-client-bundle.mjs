@@ -558,13 +558,6 @@ console.log(`  server          ${byClass.server}  (machine paths; server-only re
 console.log(`  build-metadata  ${byClass["build-metadata"]}  (machine paths — includes required-server-files)`);
 console.log(`  cache           skipped (binary Turbopack state, not distributable)`);
 
-/*
- * Report the server-private surface explicitly.
- *
- * These files carry the build path by design. Saying so is the honest result: a
- * reader can see exactly what must not be published, instead of a PASS that
- * implies nothing anywhere contains a path.
- */
 if (serverPrivateWithPaths.length > 0) {
   console.log(
     `\n${serverPrivateWithPaths.length} server-private asset(s) contain the build path by design:`,

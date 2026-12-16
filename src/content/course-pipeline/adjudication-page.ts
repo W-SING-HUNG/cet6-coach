@@ -126,7 +126,7 @@ export function renderAdjudicationShell(): string {
 
 <header>
   <h1>课程材料人工审核与裁决保存 (A2)</h1>
-  <span class="badge">A2 · 支持人工审核与安全原子保存</span>
+  <span class="badge">课程审核 · 手动确认并保存</span>
   <span class="grow"></span>
   <button id="help" class="small">这是什么？</button>
 </header>
@@ -207,14 +207,13 @@ export function renderAdjudicationShell(): string {
     <p class="lead">对材料分组、分段及真题候选进行人工裁决。系统<b>不自动替用户批准任何建议</b>。
       保存前将校验绑定校验和、真题库版本与源新鲜度，并原子安全写入本机私有目录。</p>
 
-    <!-- ── A1 → A2 断点：生成课程候选 ──
+    <!-- ── 生成课程候选 ──
          这一段存在的唯一理由：候选生成此前只有命令行入口，
          而「候选不存在」会让第 ⑤ 步的保存**必然失败**（绑定校验和对不上）。
          因此界面必须能自己走完这条路：先预演（零写入）→ 明确授权 → 生成。 -->
     <div id="candidatePanel" class="notice info">
       <div><b>第一步 · 生成课程候选</b></div>
-      <div class="why">人工裁决必须绑定到一份<b>具体</b>的候选。若候选还没有生成，
-        保存会因「候选不存在」而失败 —— 这是设计，不是缺陷（系统绝不兜底伪装成功）。</div>
+      <div class="why">请先生成课程候选，再保存审核结果。每份审核记录只对应生成时的候选版本。</div>
       <div class="row">
         <label for="candTitle"><b>课程标题：</b></label>
         <input type="text" id="candTitle" placeholder="例如：阅读精讲 2024 秋"
@@ -265,8 +264,7 @@ export function renderAdjudicationShell(): string {
 
     <h3>4. 人工分段计划（Segmentation Plan，可选）</h3>
     <p class="lead">分段计划是<b>生成候选的结构输入</b>，与上面的审核记录是两件事。
-      保存计划后必须重新生成候选；已签署的审核会因候选校验和变化而自动失效
-      （系统绝不把旧决定套到新结构上）。本界面目前只支持对既有段做裁决，
+      保存计划后必须重新生成候选；已签署的审核会因候选校验和变化而自动失效。本界面目前只支持对既有段做裁决，
       <b>不能</b>在这里重新划分段边界 —— 那是 <code>pnpm course:segment</code> 标注工具的职责。</p>
     <div class="row">
       <button id="loadExistingPlanBtn" class="small">加载已有分段计划</button>
@@ -283,8 +281,7 @@ export function renderAdjudicationShell(): string {
     </div>
 
     <p class="why" style="margin-top:12px;">
-      注意：保存 review.json <b>不等于</b>课程已导入 CET6 Coach。导入、晋升与建链
-      是后续各自独立的批准动作，需要单独确认。
+      保存 review.json 仅记录本次审核结果。课程晋升、导入和建立关联需要分别确认。
     </p>
   </section>
 

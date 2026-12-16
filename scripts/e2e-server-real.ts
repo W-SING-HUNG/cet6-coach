@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * 本地真实试卷冒烟专用服务器启动器（端口 3210）。
- *
- * 为什么需要它：`e2e/real-paper.local.spec.ts` 要验证**真实内容链路**
- * （真实包 → 真实索引 → 浏览器渲染 → 真实音频端点）。这不能用 E2E 夹具实例承担 ——
- * 那个实例的内容根指向 `.e2e/content`，里面只有 `test_fixture` 包。
- *
- * 本启动器因此：
- * 1. 使用**独立数据库** `.e2e/cet6-real.db`，绝不碰日常库 `data/cet6.db`；
- * 2. 使用真实内容根 `private-content/`，并把其中全部真实包导入索引；
- * 3. 完成 onboarding（否则页面会重定向到 onboarding，冒烟无法进行）；
- * 4. 以生产构建启动（`next start`）。
- *
- * **它不修改任何私有内容** —— 只读取 `private-content/cet6/papers/` 并写独立的索引库。
- * 若该目录不存在或为空，服务器仍会启动，冒烟 spec 会整体跳过（不会让套件变红）。
- */
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";

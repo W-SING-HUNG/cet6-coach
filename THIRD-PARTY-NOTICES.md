@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-CET-6 Coach is distributed with third-party software. This file records the
+Summit Six is distributed with third-party software. This file records the
 licences of the dependencies that are installed by `pnpm install --frozen-lockfile`
 and, where relevant, shipped (in bundled form) to the browser.
 

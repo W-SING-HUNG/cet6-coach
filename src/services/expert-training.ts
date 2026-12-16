@@ -1,8 +1,10 @@
 import type { Repositories } from "@/repositories/ports";
 import type { AssessmentEventInput } from "@/repositories/ports";
 import { getPaperDetail } from "./papers";
+import { formatPaperTitle as paperTitle, toTrainingGroupView, type TrainingGroupView } from "./reading-training-view";
+import { scheduleReadingRetests } from "./reading-retest";
 import { newId } from "@/lib/id";
-import { nowISO } from "@/lib/date";
+import { nowISO, todayISO } from "@/lib/date";
 import { LOCAL_RUBRIC_VERSION, type LearningRun } from "@/domain/models";
 import {
   feedbackFor,
@@ -22,107 +24,12 @@ import type { ExamPaperContent, PaperQuestion, PaperSection } from "@/content/pa
 import { RunNotCompletableError } from "@/repositories/ports";
 import { SECTION_LABELS, isPaperStartableForPractice, RESERVED_PAPER_REASON, type PaperPool, type PaperSectionType } from "@/domain/paper";
 
-/**
- * 真实真题阅读训练服务（Expert Training V1）。
- *
- * 产品闭环的最短可用形态：
- *
- *   真实试卷 → 选取阅读大题 → 呈现真实刺激材料 → 逐题作答 → 提交
- *   → 确定性判分 → 反馈 → 不可变事实落库 → 可回看
- *
- * ── 关键约束（逐条对应质量门禁）──
- *
- * 1. **只用真实真题。** 内容来自已导入的规范化包，不生成任何题目。
- *    这里没有任何"若无内容则造一道"的分支。
- * 2. **确定性判分。** 判据是真题自带的答案，见 `domain/expert-training`。
- * 3. **不污染旧语义。** 本模块**不写** `skill_profile` / `Weakness` /
- *    `answer_attempt`：Expert 证据只进新台账。旧路径完全不受影响。
- * 4. **无 AI 依赖。** 全链路纯确定性，AI 不可用时行为完全相同。
- * 5. **答案不提前下发。** `PaperQuestion` 自带 `answer` / `answerParagraph`，
- *    直接把它交给页面会让答案随 RSC 载荷到达浏览器（用户一开 devtools 就看见了）。
- *    因此可作答视图是**剥离答案后的独立类型**（见 `TrainingQuestionView`），
- *    类型层面就不存在这个字段。
- */
 
 // ---------------------------------------------------------------------------
 // 可作答视图（**不含答案**）
 // ---------------------------------------------------------------------------
 
-/** 可作答的题型。V1 的判分覆盖这三个。 */
-export type TrainableQuestionKind = "mcq" | "banked_cloze_blank" | "matching_statement";
-
-/**
- * 面向作答界面的题目视图。
- *
- * 刻意**没有** `answer` / `answerParagraph` / `explanation` 字段：
- * 提交之前，正确答案不存在于客户端可达的数据里。
- * 这不是"记得别渲染"的约定，而是类型与数据流层面的保证。
- */
-export interface TrainingQuestionView {
-  id: string;
-  number: number | null;
-  order: number;
-  kind: TrainableQuestionKind;
-  /** mcq 的题干。 */
-  stem: string | null;
-  options: { id: string; label: string }[];
-  /** 选词填空：空号（与 passage 中的 `[n]` 对应）。 */
-  blankId: string | null;
-  /** 长篇阅读：待匹配的陈述句。 */
-  statement: string | null;
-}
-
-export interface TrainingGroupView {
-  id: string;
-  order: number;
-  instructions: string | null;
-  passage: string | null;
-  paragraphs: { label: string; text: string }[] | null;
-  wordBank: string[] | null;
-  firstNumber: number | null;
-  questions: TrainingQuestionView[];
-}
-
-function toQuestionView(question: PaperQuestion): TrainingQuestionView | null {
-  if (question.kind === "mcq") {
-    return {
-      id: question.id,
-      number: question.number,
-      order: question.order,
-      kind: "mcq",
-      stem: question.stem,
-      options: question.options.map((option) => ({ id: option.id, label: option.label })),
-      blankId: null,
-      statement: null,
-    };
-  }
-  if (question.kind === "banked_cloze_blank") {
-    return {
-      id: question.id,
-      number: question.number,
-      order: question.order,
-      kind: "banked_cloze_blank",
-      stem: null,
-      options: [],
-      blankId: question.blankId,
-      statement: null,
-    };
-  }
-  if (question.kind === "matching_statement") {
-    return {
-      id: question.id,
-      number: question.number,
-      order: question.order,
-      kind: "matching_statement",
-      stem: null,
-      options: [],
-      blankId: null,
-      statement: question.statement,
-    };
-  }
-  // 写作 / 翻译不是 V1 的可训练题型
-  return null;
-}
+export type { TrainableQuestionKind, TrainingGroupView, TrainingQuestionView } from "./reading-training-view";
 
 // ---------------------------------------------------------------------------
 // 结果视图
@@ -140,6 +47,7 @@ export interface GradedQuestionView {
   responseLabel: string | null;
   outcome: GradedResponse["outcome"];
   correctAnswerLabel: string;
+  correctAnswerValue: string;
   feedback: string;
   explanation: string | null;
   options: { id: string; label: string }[];
@@ -210,26 +118,10 @@ export type OpenTrainingResult =
 // 辅助
 // ---------------------------------------------------------------------------
 
-function paperTitle(record: { year: number; session: string; variant: string }): string {
-  const session = record.session === "June" ? "6 月" : record.session === "September" ? "9 月" : "12 月";
-  return `${record.year} 年 ${session}${record.variant !== "single" ? ` · ${record.variant}` : ""}`;
-}
-
 function findSection(content: ExamPaperContent, sectionId: string): PaperSection | null {
   return content.sections.find((section) => section.id === sectionId) ?? null;
 }
 
-/**
- * 该在 UI 上显示哪个会话。
- *
- * **这是全应用唯一的"显示哪个会话"判据**，因此它只有一个实现：
- *   进行中 > 最近已完成 > 无。
- *
- * 为什么必须收敛到一处：早先这个决定散落在查询与调用方之间，
- * 而查询内部把优先级写成了"已完成优先"，于是产生了一个真实缺陷 ——
- * 用户点"再练一次"后新会话已创建，界面却继续显示上一轮的结果。
- * 把优先级写在一个函数里，就不存在"两处规则不一致"的可能。
- */
 function resolveDisplayRun(
   repos: Repositories,
   profileId: string,
@@ -339,24 +231,6 @@ export function listAllReadingTargets(
   paperId: string;
   paperTitle: string;
   sourceKind: string;
-  /**
-   * 训练池归属（**权威字段**）。
-   *
-   * ── 为什么这里从 `progress: string` 改成 `pool: PaperPool` ──
-   *
-   * 早先这个字段叫 `progress`、类型是 `string`，而它装的其实是
-   * `record.pool`（即 `"training"` / `"mock_reserve"`）。那个名字与类型
-   * 一起制造了一个真实缺口：调用方于是直接写
-   * `paper.progress === "training"` 做裸字符串比较，绕过了领域层唯一的
-   * 权威谓词 `isPaperStartableForPractice(record)`。
-   *
-   * 后果是"能不能开始训练"这件事在 planner、Today 候选、`/practice` 列表
-   * 与真实启动守卫上各有一份判据 —— 而它们迟早会漂移。
-   *
-   * 现在把语义直接写进类型与字段名：调用方拿到的是 `PaperPool`，
-   * 必须经 `isPaperStartableForPractice({ pool })` / `isPaperReservedForMock`
-   * 判断，写不出"看起来像进度状态的字符串比较"。
-   */
   pool: PaperPool;
   targets: ReadingTrainingTarget[];
 }> {
@@ -380,27 +254,6 @@ export function listAllReadingTargets(
 // 会话读取（**只读**，GET 不产生写入）
 // ---------------------------------------------------------------------------
 
-/**
- * 读取某大题的训练状态。
- *
- * **本函数不创建任何记录。** 页面 GET 必须是只读的：
- * 若在读取时顺手创建会话，用户每次误点/刷新都会留下一个空会话，
- * 而空会话会被后续统计当作"一次未完成的训练"。
- * 创建会话只能由显式的 POST（`startReadingRunAction`）触发。
- *
- * ── 优先级（修复"再练一次"后仍显示旧结果的缺陷）──
- *
- * 1. **进行中的会话优先。** 它代表用户当前正在做的事。
- *    排在后面会让用户刚点完"再练一次"却继续看到上一轮的结果。
- * 2. 没有进行中会话时，才显示最近**已完成**的结果。
- *
- * ── 内容版本 fail-closed ──
- *
- * 会话的 `contentVersion` 与当前试卷包不一致时，**绝不**用新包去重建旧会话 ——
- * 那会把新内容的题干与答案显示成"当时的历史记录"。
- * - 进行中的旧版本会话 → 要求重开
- * - 已完成的旧版本会话 → 保留不可变事实，但**不重建题面与答案**
- */
 export function getSectionTrainingState(
   repos: Repositories,
   profileId: string,
@@ -418,7 +271,7 @@ export function getSectionTrainingState(
   if (!isTrainableReadingSection(section.type)) {
     return {
       ok: false,
-      error: "V1 的真实真题训练只覆盖阅读三种题型。听力、写作与翻译属于后续阶段。",
+      error: "本页支持阅读题在线作答和自动判分。",
       code: "not_trainable",
     };
   }
@@ -537,18 +390,7 @@ function buildSession(
     sectionLabel: SECTION_LABELS[section.type as PaperSectionType],
     instructions: section.instructions,
     run,
-    groups: section.groups.map((group) => ({
-      id: group.id,
-      order: group.order,
-      instructions: group.instructions,
-      passage: group.passage,
-      paragraphs: group.paragraphs,
-      wordBank: group.wordBank,
-      firstNumber: group.firstNumber,
-      questions: group.questions
-        .map(toQuestionView)
-        .filter((question): question is TrainingQuestionView => question !== null),
-    })),
+    groups: section.groups.map(toTrainingGroupView),
     result,
   };
 }
@@ -565,25 +407,6 @@ export type StartRunResult =
       code: "not_found" | "not_trainable" | "unavailable" | "content_changed";
     };
 
-/**
- * 开始一次新的训练会话；若已有一个**未提交**的会话，则继续它。
- *
- * 为什么"继续"与"开始"共用一个入口：用户中途离开再回来时，
- * 上次的会话应当被复用，否则刷新就会丢弃进行中的状态。
- * 但**已完成**的会话绝不复用 —— 每次训练都必须产生一组独立的事实。
- *
- * ── 三条不变式（对应"再练一次"的缺陷修复）──
- *
- * 1. **同一 (profile, paper, 内容版本, 大题) 至多一个进行中会话。**
- *    服务层先查一次（覆盖常见路径），数据库的部分唯一索引再兜一层
- *    （覆盖并发竞态：双击、两个标签页）。索引冲突时复用已存在的那一个，
- *    因此**重复点击不会产生孤儿会话**。
- * 2. **已完成的会话不被复用**，因此"再练一次"总是创建**恰好一个**新会话，
- *    且下一次页面渲染就是那个新会话（`getSectionTrainingState` 让进行中优先）。
- * 3. **旧内容版本的未完成会话会被废弃并重开**，不静默复用也不永久卡死：
- *    复用会把新版题面伪装成旧内容的历史；拒绝会让这部分训练永远无法再开始。
- *    废弃是安全的 —— 未提交的会话里没有任何观测。
- */
 export function startReadingRun(
   repos: Repositories,
   profileId: string,
@@ -619,7 +442,7 @@ export function startReadingRun(
   const section = findSection(detail.content, sectionId);
   if (!section) return { ok: false, error: "这个大题不在这份试卷里。", code: "not_found" };
   if (!isTrainableReadingSection(section.type)) {
-    return { ok: false, error: "这一部分不属于 V1 可训练范围。", code: "not_trainable" };
+    return { ok: false, error: "请选择阅读题开始在线作答。", code: "not_trainable" };
   }
 
   const questions = collectQuestions(section);
@@ -724,6 +547,7 @@ function buildResult(
       responseLabel: chosen ? `${chosen.id} — ${chosen.label}` : null,
       outcome: event.outcome,
       correctAnswerLabel: graded.correctAnswerLabel,
+      correctAnswerValue: graded.correctAnswerValue,
       feedback: feedbackFor(graded, options, question?.explanation ?? null),
       explanation: question?.explanation ?? null,
       options,
@@ -815,6 +639,8 @@ export function submitReadingRun(
   const duration = reliableDuration(input.elapsedSeconds);
   const changed = new Set(input.changedQuestionIds ?? []);
   const occurredAt = nowISO();
+  const priorRun = repos.expert.findLatestCompletedRun(profileId, run.paperId, run.contentVersion, run.sectionId);
+  const attemptKind = priorRun ? "review_attempt" as const : "first_attempt" as const;
 
   const events = graded.map((item, index) => ({
     runId: run.id,
@@ -836,7 +662,7 @@ export function submitReadingRun(
     // 相容。测量不可靠时记 false，而不是把矛盾写进台账
     // （见 domain/expert-training 的 isAnswerChangedForSubmission）。
     answerChanged: isAnswerChangedForSubmission(item.responseValue, changed.has(item.questionId)),
-    attemptKind: "first_attempt" as const,
+    attemptKind,
     gradingSource: "local-deterministic",
     gradingVersion: LOCAL_RUBRIC_VERSION,
     sequence: index,
@@ -873,6 +699,7 @@ export function submitReadingRun(
         events,
         assessments,
       });
+      scheduleReadingRetests(repos, profileId, detail.record.sourceKind, events, todayISO());
       // 投影是可重建的派生层：提交后即时刷新，保证读到的聚合值与事件一致。
       repos.expert.rebuildProjection(profileId);
       return buildResult(repos, repos.expert.getRun(run.id)!, section);
@@ -895,7 +722,6 @@ export function submitReadingRun(
   }
 }
 
-/** 该大题的历史训练次数（已完成 + 进行中），用于诚实展示"练过几次"。 */
 export function countRunsForSection(
   repos: Repositories,
   profileId: string,

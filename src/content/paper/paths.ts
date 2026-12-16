@@ -38,10 +38,8 @@ export function getPapersDir(): string {
 // ── 为什么需要它 ──
 //
 // `getContentRoot()` / `getPapersDir()` 返回的是**本机绝对路径**。它们是
-// 服务端读盘的必要输入，但**绝不是**用户可见文本：盘符、用户名、安装位置
 // 都是本机私有布局信息。
 //
-// 曾经的缺陷（独立评审 F-2）：真题库空状态把 `library.papersDir` 直接渲染进
 // HTML。它是一个**配置值直传**的出口，绕过了 `lib/display-safety.ts` 的
 // 显示消毒（那个模块的威胁模型只覆盖"错误消息带路径"）。
 //
@@ -162,23 +160,6 @@ export function getCourseCandidatesDir(): string {
   return join(getContentRoot(), "course-candidates");
 }
 
-/**
- * 人工分段计划的默认目录（`private-content/course-segmentation-plans/`）。
- *
- * ── 为什么单独一个目录，而不是直接放进候选目录 ──
- *
- * 计划是**生成候选的输入**，而候选目录是**产物**。
- * `course:extract` 重跑时会**备份并替换**整个候选目录 ——
- * 若计划住在候选目录里，它会在每一次重新抽取时被搬进 `.prev-*` 备份，
- * 于是"改了源 → 重新抽取 → 计划不见了"。
- *
- * 因此计划住在**稳定**的位置，候选目录只读它。
- *
- * ── 它同样受 `private-content/` 保护 ──
- *
- * 计划里有课程结构（坐标 + 人写的说明），因此与课程材料同属私有内容，
- * 由 `.gitignore` 的 `/private-content/` 忽略 —— **绝不进 Git**。
- */
 export function getCourseSegmentationPlansDir(): string {
   return join(getContentRoot(), "course-segmentation-plans");
 }

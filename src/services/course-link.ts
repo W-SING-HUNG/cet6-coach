@@ -24,25 +24,6 @@ import {
   type PackageIntegrityCache,
 } from "./course-packages";
 
-/**
- * 课程段 → 规范真题位置 的链接服务。
- *
- * ── 这是课程层唯一的"创造真相"入口，因此它的职责是**拒绝** ──
- *
- * 一条链接的含义是："**经人工复核**，这段课程材料对应那道真题。"
- * 系统无法自己知道这件事 —— 课程材料按题型重组过，文件名、套别号、
- * "第 1 套"、物理页码顺序、题号本身都**不是**证明。
- * 因此本模块的全部价值在于：把不合格的链接挡在落库之前，并且在运行时
- * 对已经不再成立的链接失败关闭。
- *
- * ── 失败关闭（fail closed）的三层 ──
- *
- * 1. **写入时**：`verifyCanonicalLink` 逐项校验，任一不成立即拒绝写入；
- * 2. **读取时**：`isLinkRuntimeUsable` 按当前版本重算可用性 ——
- *    课程升版或真题升版都会让旧链接**立即变为不可用**，绝不自动沿用；
- * 3. **候选/否决不进运行时**：`candidate` / `rejected` 可以落库保留审计线索，
- *    但运行时读取一律过滤。
- */
 
 // ---------------------------------------------------------------------------
 // 写入：核验并追加一条链接
@@ -92,32 +73,6 @@ export type VerifyCanonicalLinkResult =
     }
   | { ok: false; issues: Array<{ path: string; message: string }> };
 
-/**
- * 核验并追加一条 canonical 链接。**失败关闭。**
- *
- * 校验项（逐条对应任务要求，任一不成立即拒绝）：
- *
- * 1. 课程包存在（索引中）；
- * 2. 请求的课程内容版本**就是当前复核版本** —— 不允许为旧版/未来版建链接；
- * 3. segment 在该版本的规范化课程包中确实存在；
- * 4. 目标真题卷存在；
- * 5. 目标真题 contentVersion **精确匹配**；
- * 6. section/group/question 在该真题包中确实存在；
- * 7. 目标粒度在结构上成立（section 不带 group/question，依此类推）；
- * 8. verified 必须有核验引用。
- *
- * ── 为什么必须读**磁盘上的规范化包**，而不是只信数据库 ──
- *
- * 库里的 `question_count` / `section_count` 只是索引事实，它不包含
- * "这个 group_id 是否存在"。若只比计数，一次内容升版后两个版本的
- * group 集合变化就检测不到，链接会指向一个不存在的题组。
- * 因此第 3、6 项读取包的结构。
- *
- * ── 关于"未匹配" ──
- *
- * 本模块**不要求**任何 segment 有链接。它只在"有人明确要建一条链接"时运行。
- * 一个所有段都未匹配的课程包是完全合法的状态，不需要也不应该产生链接。
- */
 export function verifyCanonicalLink(
   repos: Repositories,
   input: VerifyCanonicalLinkInput,
@@ -190,7 +145,6 @@ export function verifyCanonicalLink(
   // ---- 3) segment 必须存在于该版本的规范化课程包中 ----
   //
   // 同时判定**包完整性**：索引记的 manifest 校验和必须与磁盘现值一致。
-  // 早先这里只 push 一条 warning 然后照样写入 —— 那让"包已被改动但没重新导入"
   // 这条路径可以创造出链接真相（Review 的 F1 blocker）。现在它是阻断项。
   const courseIntegrity = readCoursePackageIntegrity(
     {
@@ -432,7 +386,7 @@ export function verifyCanonicalLink(
  * 可用性**不是存储字段**：若把它存成一列，课程/真题每次升版都要去改
  * 所有相关行 —— 那正是"静默升级"的入口，而本层明确拒绝它。
  *
- * ── 判据是**当前盘的真相**，不只是版本号（本次 Review Fix 的核心）──
+ * ── 判据是**当前盘的真相**，不只是版本号──
  *
  * 一条 verified 链接可用，要求下列**全部**成立：
  *

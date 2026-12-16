@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/app/practice/exercise.module.css";
+
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, Check, MinusCircle, X } from "lucide-react";
 import { cn } from "@/lib/client-utils";
@@ -100,7 +102,7 @@ export function QuestionNavigator({
             ? `题目导航：第 ${current.number ?? currentIndex + 1} 题，共 ${entries.length} 题中的第 ${currentIndex + 1} 题`
             : `题目导航：共 ${entries.length} 题`
         }
-        className="tabular inline-flex h-8 items-center gap-1.5 rounded-sm border border-edge-strong bg-surface-raised px-2.5 text-[12px] font-medium text-content-soft transition-colors hover:border-content-faint hover:text-content"
+        className="tabular inline-flex min-h-11 items-center gap-1 rounded-sm border border-edge bg-surface px-1.5 text-[12px] font-medium whitespace-nowrap text-content transition-colors hover:border-accent hover:text-accent aria-expanded:border-accent aria-expanded:bg-accent-soft sm:gap-1.5 sm:px-3 sm:text-[13px]"
       >
         <GridIcon />
         {/*
@@ -150,7 +152,8 @@ export function QuestionNavigator({
               并且桌面端锚定到**视口**（fixed + right-3）而不是那个 80px 的 wrapper。
             */
             className={cn(
-              "fixed z-50 flex flex-col border-edge bg-surface-raised",
+              styles.enter,
+              "fixed z-50 flex flex-col border-edge bg-surface-raised shadow-xl shadow-content/10",
               // 移动：整屏底部抽屉
               "left-0 right-0 bottom-0 max-h-[75dvh] rounded-t-lg border-t pb-[env(safe-area-inset-bottom)]",
               // 桌面：视口右上锚定的面板（不依赖父容器宽度）
@@ -166,7 +169,7 @@ export function QuestionNavigator({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="关闭导航"
-                className="ml-auto grid size-9 place-items-center rounded-sm text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
+                className="ml-auto grid size-11 place-items-center rounded-sm text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
               >
                 <X className="size-4" />
               </button>
@@ -220,8 +223,11 @@ export function QuestionNavigator({
                         )}
                       >
                         {entry.number ?? entry.index + 1}
-                        {entry.answered && mode === "answering" ? (
+                        {(entry.answered && mode === "answering") || outcome === "correct" ? (
                           <Check className="absolute bottom-1 right-1 size-3" strokeWidth={3} />
+                        ) : null}
+                        {outcome === "incorrect" ? (
+                          <X className="absolute bottom-1 right-1 size-3" strokeWidth={3} />
                         ) : null}
                         {mode === "review" && outcome === "skipped" ? (
                           <MinusCircle className="absolute bottom-1 right-1 size-3" />
@@ -258,8 +264,8 @@ export function QuestionNavigator({
                   </>
                 ) : (
                   <>
-                    <Legend className="border-succ/40 bg-accent-soft" label="正确" />
-                    <Legend className="border-danger/40 bg-danger-soft" label="答错" />
+                    <Legend className="border-succ/40 bg-succ/10" icon={<Check className="size-3 text-succ" />} label="正确" />
+                    <Legend className="border-danger/40 bg-danger-soft" icon={<X className="size-3 text-danger" />} label="答错" />
                     <Legend
                       className="border-edge-strong bg-surface-raised"
                       label="未作答"
@@ -305,7 +311,7 @@ function cellStyle(
   if (mode === "review") {
     const tone =
       outcome === "correct"
-        ? "border-succ/40 bg-accent-soft text-accent"
+        ? "border-succ/40 bg-succ/10 text-succ"
         : outcome === "incorrect"
           ? "border-danger/40 bg-danger-soft text-danger"
           : "border-edge-strong bg-surface-raised text-content-faint";

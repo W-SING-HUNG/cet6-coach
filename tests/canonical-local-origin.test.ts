@@ -75,11 +75,6 @@ describe("规范访问地址 · 回环别名仍被拒绝", () => {
   });
 
   it("别名不能因为都属于回环而通过精确判据", () => {
-    /*
-     * 这两条一起说明"宽松判据"与"放行判据"不是同一个东西：
-     * 宽松判据说"是回环"，精确判据说"不是同一个来源"。
-     * 修复绝不能把后者变成前者。
-     */
     expect(isLoopbackHostHeader(`localhost:${PORT}`)).toBe(true);
     expect(classifyOrigin(`http://localhost:${PORT}`).ok).toBe(false);
   });
@@ -122,16 +117,6 @@ describe("规范访问地址 · 拒绝是可恢复的", () => {
 });
 
 describe("规范访问地址 · authority 判定（主机名 + 端口）", () => {
-  /*
-   * ── 本轮修正的缺陷 A ──
-   *
-   * 旧断言写 `expect(isCanonicalHostHeader("127.0.0.1")).toBe(true)` ——
-   * 那是"只比 hostname、忽略端口"的语义。独立审查用真实 Server Action
-   * 实测：`Host: 127.0.0.1:9999` + 匹配伪端口的 Origin ⇒ 200 且**改了数据库**。
-   *
-   * 因此这里不是"改断言让它变绿"，而是把判据换成正确的、更严格的那一条：
-   * 端口参与判定，缺失端口不再等价于"任意端口"。
-   */
   it("可信 authority 由主机名与端口共同决定", () => {
     expect(trustedHostname()).toBe("127.0.0.1");
 

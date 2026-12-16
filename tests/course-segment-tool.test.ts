@@ -84,15 +84,6 @@ describe("本地标注服务器 · 请求守卫", () => {
   });
 
   it("服务端**忽略**浏览器送来的 binding，一律按当前源快照重建", () => {
-    /*
-     * ── 这条守的是什么 ──
-     *
-     * 一个打开很久的页面可能带着**过期的**源摘要提交。若服务端信任它，
-     * 就会写出一份"看起来有效"的陈旧计划 —— 而它会在下一次抽取时
-     * 悄悄把旧坐标套到新源上（正是本任务最不能接受的形态）。
-     *
-     * 因此 binding 必须由服务端按**当前时刻**重建。
-     */
     const plan = buildPlanFromSubmission({
       submitted: {
         author: "owner",
@@ -225,13 +216,6 @@ describe("本地标注页面 · F1 客户端脚本可编译（唯一转义边界
 
   it("**从真实渲染页面抽出的脚本可被 V8 编译**（F1 的机械守卫）", () => {
     const script = inlineScriptOf(renderAnnotationShell());
-    /*
-     * 这条断言就是被复评证明缺失的那一道。
-     *
-     * 缺陷形态：外层模板字符串消费 `\n` ⇒ 产出的内联 JS 里字符串字面量
-     * 被换行截断 ⇒ 解析失败。因此"能编译"必须由 JS 引擎自己回答，
-     * 而不是靠正则去猜。
-     */
     expect(() => new Script(script, { filename: "annotation-inline.js" }), "产出的客户端脚本必须语法合法").not.toThrow();
   });
 
@@ -554,18 +538,7 @@ describe("本地标注服务器 · 守卫接在真实请求路径上", () => {
 // F4 —— 能力边界：未认证端点不得携带私有内容与写凭据
 // ---------------------------------------------------------------------------
 
-/**
- * 复评证明的缺陷：`GET /` 无需凭据，而返回的 HTML 里同时带着
- * **完整抽取正文**与**会话 token**。于是本机任意进程只要取一次页面，
- * 就同时得到私有材料与写计划的能力。
- *
- * Host/Origin/CORS 检查**挡不住**这条 —— 恶意本机进程可以自己发请求。
- * 因此修复必须落在**能力边界**上，而不是来源检查上。
- *
- * 这一组用**合成敏感串**证明边界成立（绝不用真实材料）。
- */
 describe("本地标注服务器 · F4 未认证能力边界（合成敏感数据）", () => {
-  /** 一个显眼可辨的合成正文行；它出现在私有 API 里、绝不出现在静态外壳里。 */
   const SYNTHETIC_PRIVATE_LINE = "SYNTHETIC-PRIVATE-DOCUMENT-TEXT-DO-NOT-LEAK";
   const SYNTHETIC_PLAN_TITLE = "SYNTHETIC-EXISTING-PLAN-TITLE-DO-NOT-LEAK";
 
@@ -755,12 +728,6 @@ describe("本地标注工具 · 架构约束（源码级）", () => {
   it("绝不绑定 0.0.0.0，也绝不做 Git 操作", () => {
     for (const path of TOOL_FILES) {
       const code = strip(readFileSync(join(process.cwd(), path), "utf8"));
-      /*
-       * 判据：**生产代码**里不得出现 0.0.0.0 作为绑定目标。
-       *
-       * 注意 `segment-server.ts` 的注释里会解释"绝不 0.0.0.0" ——
-       * 但那在**注释**里，`strip` 已经去掉；而绑定字面量本身不得出现。
-       */
       expect(code, `${path} 不得出现 0.0.0.0`).not.toContain("0.0.0.0");
       expect(code, `${path} 不得执行 Git 操作`).not.toMatch(/\bgit\s+(push|commit|checkout|reset|add)\b/);
       expect(code, `${path} 不得调用 verifyCanonicalLink`).not.toMatch(/verifyCanonicalLink\s*\(/);

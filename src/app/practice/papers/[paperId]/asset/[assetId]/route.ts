@@ -23,13 +23,6 @@ export const dynamic = "force-dynamic";
  * 4. **支持 Range**，因为音频播放器需要拖动进度；不返回整个文件也能正常播放。
  */
 
-/**
- * Range 解析见 `@/lib/http-range`。
- *
- * 那里区分三态（none / unsatisfiable / ok）是必需的：
- * 早先把"语法非法"与"范围越界"合并成一个 null，导致越界请求静默退化为整文件下载
- * （实测：`bytes=999999999-` 返回 200 而非 416）。
- */
 
 function notFound(): Response {
   return new Response("资产不存在", { status: 404 });

@@ -13,7 +13,7 @@ type Tone = "info" | "success" | "warn" | "danger";
 const toneStyles: Record<Tone, { wrap: string; icon: ReactNode }> = {
   info: { wrap: "border-edge bg-surface-sunken text-content-soft", icon: <Info className="size-4 shrink-0" /> },
   success: {
-    wrap: "border-succ/25 bg-accent-soft text-accent",
+    wrap: "border-succ/20 bg-emerald-50 text-succ",
     icon: <CheckCircle2 className="size-4 shrink-0" />,
   },
   warn: { wrap: "border-warn/25 bg-warn-soft text-warn", icon: <AlertTriangle className="size-4 shrink-0" /> },
@@ -84,14 +84,14 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center rounded-md border border-dashed border-edge-strong bg-surface-raised px-6 py-10 text-center",
+        "flex flex-col items-center rounded-lg border border-edge bg-surface-raised px-5 py-9 text-center",
         className,
       )}
     >
-      {icon ? <div className="mb-3 text-content-faint">{icon}</div> : null}
-      <p className="text-[15px] font-semibold text-content">{title}</p>
+      {icon ? <div className="mb-4 grid size-13 place-items-center rounded-2xl bg-accent-soft text-accent [&>svg]:size-6">{icon}</div> : null}
+      <p className="text-base font-semibold text-content">{title}</p>
       {description ? (
-        <div className="mt-1.5 max-w-md text-[13px] leading-relaxed text-content-soft">{description}</div>
+        <div className="mt-2 max-w-md text-sm leading-relaxed text-content-soft">{description}</div>
       ) : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>

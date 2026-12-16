@@ -1,3 +1,4 @@
+import type { CoachState } from "@/domain/coach";
 import { createHash } from "node:crypto";
 import type {
   AnswerAttempt,
@@ -8,18 +9,24 @@ import type {
   DiagnosticSession,
   EvidenceProjectionRow,
   ExamGoal,
+  FullMockResult,
+  NoteCheck,
+  MaintenanceLog,
+  MaintenancePreferences,
   LearnerProfile,
   LearningRun,
   PerformanceEvent,
   Recommendation,
   ReviewItem,
   SkillProfile,
+  StudyCycle,
   StudyPreferences,
   StudySession,
   StudyTask,
   Weakness,
 } from "@/domain/models";
 import type { DimensionResult } from "@/domain/models";
+import type { TrainableReadingSection } from "@/domain/expert-training";
 import type { PaperAsset, PaperProvenance } from "@/content/paper/types";
 import type { CourseAsset, CourseProvenance } from "@/content/course/types";
 import type {
@@ -100,6 +107,29 @@ export interface SkillProfileRepository {
   ): SkillProfile;
 }
 
+export interface StudyCycleRepository {
+  getMaintenance(profileId: string, cycleId: string): MaintenancePreferences | null;
+  saveMaintenance(profileId: string, cycleId: string, preferences: MaintenancePreferences): void;
+  listMaintenanceLogs(profileId: string, cycleId?: string): MaintenanceLog[];
+  saveMaintenanceLog(profileId: string, cycleId: string, entry: MaintenanceLog): void;
+  getLatest(profileId: string): StudyCycle | null;
+  create(profileId: string, dates: Pick<StudyCycle, "startOn" | "endOn" | "phaseLengths" | "intensiveMinutes">): StudyCycle;
+  /** 只允许提前最近一轮的截止日。 */
+  shorten(profileId: string, endOn: ISODate, phaseLengths?: number[] | null): void;
+  /** 同一学习者的所有整卷模考，按日期升序，含已结束轮次。 */
+  listMocks(profileId: string): FullMockResult[];
+  latestMock(profileId: string, through: ISODate): FullMockResult | null;
+  saveMock(profileId: string, result: FullMockResult): void;
+  listDayOverrides(profileId: string, cycleId: string): Array<{ date: ISODate; minutes: number }>;
+  /** 0 表示当天休息，null 清除预设并恢复常规安排。 */
+  setDayOverride(profileId: string, cycleId: string, date: ISODate, minutes: number | null): void;
+  listDailyBudgets(profileId: string, startOn: ISODate, endOn: ISODate): Array<{
+    date: ISODate;
+    availableMinutes: number;
+    todayMinutesOverride: number | null;
+  }>;
+}
+
 export interface PlanRepository {
   getPlan(profileId: string, date: ISODate): DailyPlan | null;
   getPlanById(planId: string): DailyPlan | null;
@@ -110,6 +140,7 @@ export interface PlanRepository {
     payload: {
       date: ISODate;
       availableMinutes: number;
+      todayMinutesOverride?: number | null;
       plannedForMinutes: number;
       generatedBy: DailyPlan["generatedBy"];
       notes: string[];
@@ -122,15 +153,36 @@ export interface PlanRepository {
     status: StudyTask["status"],
     completedAt: string | null,
   ): StudyTask | null;
+  /** 原子完成尚未完成的任务，返回本次是否完成了状态转换。 */
+  completeTask(
+    taskId: string,
+    completedAt: string,
+    completedContent?: Pick<StudyTask, "title" | "estimatedMinutes" | "contentRef">,
+  ): boolean;
   getTask(taskId: string): StudyTask | null;
   /** 查找某日之前仍未完成的 core 任务，用于跨日补做。 */
-  getOutstandingCoreTasks(profileId: string, beforeDate: ISODate): StudyTask[];
+  getOutstandingCoreTasks(profileId: string, beforeDate: ISODate, sinceDate?: ISODate): StudyTask[];
 }
 
 export interface RecordRepository {
+  listNoteChecks(profileId: string, through: ISODate): NoteCheck[];
+  saveNoteCheck(profileId: string, check: NoteCheck): void;
+  promoteNote(profileId: string, taskId: string, today: ISODate): boolean;
   saveSession(session: Omit<StudySession, "id">): StudySession;
   saveAttempts(attempts: Array<Omit<AnswerAttempt, "id">>): AnswerAttempt[];
   listRecentSessions(profileId: string, limit: number): StudySession[];
+  getSessionForTask(profileId: string, taskId: string): StudySession | null;
+  /** 按计划日读取本轮已完成的自备练习及闭卷核对记录。 */
+  listGuidedNotes(profileId: string, startOn: ISODate, through: ISODate): Array<{
+    taskId: string;
+    date: ISODate;
+    title: string;
+    contentId: string;
+    recalledTaskIds?: string[];
+    notePlan?: import("@/domain/models").NotePlan;
+    paperPractice?: import("@/domain/paper-practice").PaperPractice;
+    note: string;
+  }>;
   listRecentAttempts(profileId: string, limit: number): AnswerAttempt[];
   /** 按日期聚合最近 N 天的学习分钟数与完成任务数。 */
   getActivity(profileId: string, days: number, today: ISODate): Array<{
@@ -151,6 +203,37 @@ export interface ReviewRepository {
   listAll(profileId: string): ReviewItem[];
   upsert(item: Omit<ReviewItem, "id" | "createdAt"> & { id?: string }): ReviewItem;
   markReviewed(id: string, reviewedOn: ISODate, nextDue: ISODate): void;
+}
+
+export interface ReadingRetestQuestionRef {
+  paperId: string;
+  contentVersion: number;
+  sectionId: string;
+  groupId: string;
+  questionId: string;
+  questionNumber: number | null;
+}
+
+export interface ReadingRetestRecord extends ReadingRetestQuestionRef {
+  id: string;
+  dueOn: ISODate | null;
+  lastReviewedOn: ISODate | null;
+  correctStreak: number;
+  lapses: number;
+}
+
+export interface ReadingRetestRepository {
+  list(profileId: string): ReadingRetestRecord[];
+  get(profileId: string, itemId: string): ReadingRetestRecord | null;
+  schedule(profileId: string, question: ReadingRetestQuestionRef, dueOn: ISODate): void;
+  recordResult(input: {
+    profileId: string;
+    itemId: string;
+    expectedDueOn: ISODate;
+    reviewedOn: ISODate;
+    correct: boolean;
+    nextDueOn: ISODate | null;
+  }): boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -339,20 +422,38 @@ export interface ExpertRepository {
   getRun(runId: string): LearningRun | null;
   /** 已完成会话，倒序。用于"回来还能看到历史"。 */
   listRuns(profileId: string, limit: number): LearningRun[];
+  /** 最近完成的阅读会话，按交卷时间排序。重练判据涵盖完整历史。 */
+  listCompletedReadingRuns(profileId: string, limit: number): Array<{
+    run: LearningRun;
+    repeated: boolean;
+  }>;
+  /** 已交卷的大题，包含旧版本和有漏答的记录。 */
+  listSubmittedReadingSections(profileId: string): Array<{
+    paperId: string;
+    sectionId: string;
+    sectionType: TrainableReadingSection;
+  }>;
+  /** 按交卷日筛选完整首答。是否首次看全部历史，跨版本判定。 */
+  listFirstReadingResults(profileId: string, from: ISODate, through: ISODate): Array<{
+    date: ISODate;
+    startedOn: ISODate;
+    paperId: string;
+    sectionId: string;
+    sectionType: TrainableReadingSection;
+    correct: number;
+    total: number;
+    durationSeconds: number | null;
+    sourceKind: "real_past_paper" | "test_fixture";
+    year: number;
+    session: string;
+    variant: string;
+  }>;
+  readingActivity(profileId: string, from: ISODate, through: ISODate): Array<{
+    date: ISODate;
+    durationSeconds: number;
+    sessions: number;
+  }>;
 
-  /**
-   * 该试卷该大题**进行中**的会话。没有则返回 null。
-   *
-   * 为什么这是一个独立方法而不是"取最近一个会话"：
-   * 两种状态的**语义完全不同**，而 UI 对它们的处理也完全不同 ——
-   * 有进行中的会话就必须**继续它**（否则用户刚作答的内容会看起来消失了）；
-   * 只有没有进行中会话时，才轮到"显示上次结果"。
-   *
-   * 早先把它和"最近已完成"合并成一个 `findLatestRunForSection` 并让
-   * **已完成优先**，产生了一个真实缺陷：用户点"再练一次"后新会话已创建，
-   * 但页面状态查询仍返回旧的那个已完成会话，于是界面继续显示旧结果，
-   * 新会话在用户眼里根本不存在。拆成两个显式方法后，优先级由调用方明确决定。
-   */
   findInProgressRun(
     profileId: string,
     paperId: string,
@@ -482,11 +583,6 @@ export interface CourseImportInput {
   assets: CourseAsset[];
 }
 
-/**
- * 一次课程包导入会做什么。语义与 `PaperImportDecision` 逐条对应 ——
- * 判据拆成 checksum（文件）与 fingerprint（内容）是同一条理由：
- * 只改 rightsNote 不得假装成新内容版本。
- */
 export type CourseImportDecision =
   | { kind: "insert" }
   | { kind: "update"; fromVersion: number; toVersion: number }
@@ -597,17 +693,6 @@ export function revealExposureIdentity(input: {
  *   这比"记得别写"可靠得多。
  */
 export interface CourseRepository {
-  /**
-   * 课程层是否**已激活**：`course_package` 表是否存在于此库。
-   *
-   * 课程层表是 v9 才有的。v8 库里根本没有它们，因此只读命令必须先问这一条，
-   * 才能**如实说明"课程层尚未激活"**，而不是抛 `no such table`，
-   * 更不是偷偷迁移（见 `content-policy/LEARNING_MODEL.md` 的"只读路径不得迁移"门禁）。
-   *
-   * 这不是"假装 v9"：未激活 ⇔ 不存在任何合法的课程层行，
-   * 因为那些行只可能由 `course:import --commit` 在 v9 上写入。
-   * 所以"索引为空"在 v8 上是**事实**。
-   */
   isActivated(): boolean;
   listPackages(): CoursePackageRecord[];
   getPackage(id: string): CoursePackageRecord | null;
@@ -689,13 +774,22 @@ export interface CourseRepository {
   countExposure(profileId: string): number;
 }
 
+export interface CoachRepository {
+  list(profileId: string): CoachState[];
+  get(profileId: string, lessonId: string): CoachState | undefined;
+  advance(profileId: string, next: CoachState): boolean;
+}
+
 export interface Repositories {
+  coach: CoachRepository;
   learner: LearnerRepository;
   diagnostic: DiagnosticRepository;
   skillProfile: SkillProfileRepository;
+  studyCycles: StudyCycleRepository;
   plan: PlanRepository;
   records: RecordRepository;
   review: ReviewRepository;
+  readingRetests: ReadingRetestRepository;
   papers: PaperRepository;
   /** Expert Training 事实台账（只追加）。 */
   expert: ExpertRepository;

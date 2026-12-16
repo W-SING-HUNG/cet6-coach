@@ -1,23 +1,3 @@
-/**
- * A3 受控课程接入 · **真实浏览器**端到端测试（端口 3285 工作台 + 3286 伴随）。
- *
- * ── 这个 spec 要证明的是任务书里那条完整用户路径 ──
- *
- *   生成课程候选 → 人工裁决 → 保存审核记录 → 只读预演
- *     → ① 晋升 → ② 导入 → ③ 建链 → 在 /practice/courses 看到并打开课程
- *
- * ── 它与"服务层测试"的分工 ──
- *
- * 服务层测试能证明判据正确，但**证明不了**：按钮可点击、hydration 正常、
- * 禁用态与原因真的渲染出来、并发保护生效、中断后重开能恢复现场、
- * 以及**产品界面真的读得到工作台写下的东西**（那是两个进程之间的事）。
- *
- * ── 纪律 ──
- *
- * 全部合成夹具：源目录、真题包、候选都在 `.e2e/` 下。课程 provider 与试卷
- * `sourceKind` 由夹具构造器写死。它**不碰** `private-content/`、
- * **不碰** `data/cet6.db`。源根是**预置**的（自动化里不弹原生窗口）。
- */
 
 import { test, expect, type Page } from "@playwright/test";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -275,15 +255,6 @@ test.describe("A3 · 受控课程接入", () => {
     await expect(page.locator('#stepList li[data-step="import"]')).toHaveAttribute("data-state", "done");
     await expect(page.locator('#stepList li[data-step="link"]')).toHaveAttribute("data-state", "done");
 
-    /*
-     * ── 第 7 段：在产品自己的界面上看到这份课程 ──
-     *
-     * 用**新的**浏览器上下文打开一个**不同的**端口（3286，Next.js 应用），
-     * 因此这条断言跨进程：工作台写下的东西，产品界面真的读得到。
-     *
-     * 它同时满足任务书的"不能只验证数据库里有一条记录"：
-     * 这里验证的是页面渲染、材料层级、段标题与页码来源。
-     */
     const context = await browser.newContext();
     const product = await context.newPage();
     try {
@@ -304,7 +275,6 @@ test.describe("A3 · 受控课程接入", () => {
       await row.getByRole("link", { name: "打开课程" }).click();
       await expect(product).toHaveURL(new RegExp(`/practice/courses/${COURSE_ID_FULL_PATH}`), { timeout: 30_000 });
 
-      // 3) 材料层级与段标题必须真的渲染出来（不是"库里有条记录"）
       const courseBody = await product.locator("body").innerText();
       expect(courseBody.length, "课程详情页必须有内容").toBeGreaterThan(200);
       // 合成夹具的段来自这两份材料
@@ -342,12 +312,6 @@ test.describe("A3 · 受控课程接入", () => {
     await page.locator("#previewBtn").click();
     await expect(page.locator("#previewNotice")).toContainText("预演完成", { timeout: 30_000 });
 
-    /*
-     * 只完成 ① 晋升 —— ② 与 ③ 必须仍然不可执行，且给出原因。
-     *
-     * 这是"完成第一项绝不代表批准后两项"的**行为**判据：
-     * 不是靠文案承诺，而是按钮真的点不了。
-     */
     await page.locator("#promoteBtn").click();
     await expect(page.locator("#globalNotice")).toContainText("已晋升", { timeout: 30_000 });
 
@@ -370,12 +334,6 @@ test.describe("A3 · 受控课程接入", () => {
     await expect(page.locator('#stepList li[data-step="import"]')).toHaveAttribute("data-state", "current");
     await expect(page.locator('#stepList li[data-step="link"]')).toHaveAttribute("data-state", "blocked");
 
-    /*
-     * ── 关键判据：跳过 ② 直接做 ③ 时，导入这一步必须仍然"未完成" ──
-     *
-     * 完成 ① 之后进度里 `imported.done` **必须**还是 false ——
-     * 这正是"完成第一项绝不代表批准后两项"的实质。
-     */
     const progress = await page.locator("#stepList").innerText();
     expect(progress).toContain("已成功");
     expect(progress.match(/已成功/g)?.length ?? 0, "此刻只有 ① 应当显示已成功").toBe(1);
@@ -425,24 +383,9 @@ test.describe("A3 · 受控课程接入", () => {
     expect(body).not.toContain("AppData");
     expect(body).not.toContain("\\\\");
 
-    /*
-     * `private-content/courses/<课程标识>/` 是**相对**位置标签，必须显示 ——
-     * 任务书明确要求界面对每个操作说清"将写到哪里"。
-     * 它与"泄漏绝对路径"是两件事：前者是产品契约的一部分，
-     * 后者会暴露 使用者的本机目录结构。
-     */
     await expect(page.locator("#promoteCard")).toContainText("private-content/courses/");
   });
 
-  /**
-   * **文件选择保真度**：在第 ① 步去掉一个文件之后，候选必须真的不含它。
-   *
-   * ── 为什么这条必须是浏览器测试 ──
-   *
-   * 服务层测试能证明"传了 selection 就生效"，但证明不了**界面有没有把它传下去**。
-   * 独立评审指出的正是这条缝：界面显示"已排除 N 个"，而候选生成仍然读整根。
-   * 只有真实点掉一个勾、真实点"确认生成"、再从**产物侧**核对，才闭合它。
-   */
   test("移除一个文件后，候选**真的**不含它（选择范围贯穿到产物）", async ({ page }) => {
     test.setTimeout(300_000);
     const handoff = readHandoff();

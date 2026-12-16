@@ -5,31 +5,6 @@ import { courseContentFingerprint } from "@/content/course/fingerprint";
 import { getContentRoot, getCoursesDir } from "@/content/paper/paths";
 import { CourseVersionConflictError } from "@/repositories/sqlite/courses";
 
-/**
- * 课程包导入编排。
- *
- * 两阶段，与真题导入**刻意同构**（同一套可信模式，不另创一套）：
- *
- * 1. `planCourseImport` —— 发现、校验、判定后果。**零写入。** 这就是 dry-run。
- * 2. `commitCourseImport` —— 在**一个事务**内写入所有判定为 insert/update 的包。
- *
- * 为什么 dry-run 与真实导入必须共用同一段代码：若各写一套，预演就可能与真实
- * 结果不一致 —— 而"预演说没问题，真跑却写坏"正是用户无法信任导入的原因。
- *
- * ── 一条与真题导入**不同**的规则（本阶段的核心语义之一）──
- *
- * **课程包不要求任何段拥有 canonical 匹配。** 课程材料按题型重新归组，
- * 其中大量内容（方法说明、模板、讲解）本来就不与任何单道真题一一对应。
- * 因此"未匹配"不是警告、不是拒绝理由，而是**合法状态** ——
- * 本模块里不存在任何"未匹配比例过高则拒绝"的分支。
- * 若导入要求全匹配，课程层在原理上就不可用。
- *
- * ── 原子性 ──
- *
- * 整批一个事务。任一条目写入失败则整批回滚，绝不出现"导了 3 个包、
- * 第 4 个坏在中间"的半成品状态。借用既有的可重入事务（SAVEPOINT 语义），
- * 因此各 repository 自身的事务不会冲突。
- */
 
 export interface CourseImportEntryReport {
   packagePath: string;

@@ -130,46 +130,6 @@ function toQuestionNumber(token: string): number | null {
   return NUMBER_WORDS[trimmed] ?? null;
 }
 
-/**
- * 适配器 A：行式文字稿，题干以 `Question N, …` 起头。
- *
- * 实测来源：某第三方站点的听力原文文本页。
- *
- * ── 为什么用**全文本扫描**而不是逐行匹配 ──
- *
- * 该来源的排版极不规则，逐行规则会不断漏题（每一种都由实测缺陷驱动）：
- *
- * | 形态 | 实例 |
- * | --- | --- |
- * | 题号与题干同行 | `Question 1, what does the man say…` |
- * | 英文数字词 | `Question five, what does the woman say…` |
- * | 标记被折行 | `…heard.Question` + 下一行 `five, what does…` |
- * | 说明与下一题挤在同一行 | `Questions 5to8 are based on…heard.Question five, what does…` |
- * | 题号无空格 | `Question12, what do psychologists say?` |
- * | 题号前是句点 | `…you have just heard.Question 22. What…` |
- *
- * 逐行加规则只能追上其中一部分。改为：
- *
- * 1. **先归一化标点**（全角 → 半角）；
- * 2. 在整个文本上扫描 `Question(s)? <token>` 出现位置，
- *    **排除**题组说明形态（`Questions n to m are based on` 里的那个）；
- * 3. 按这些位置把文本切成块，每块归给它的题号；
- * 4. 每块内剥掉说明性尾巴（`are based on …`）与中文解析。
- *
- * 这样行结构不再影响结果。
- *
- * ── 无法解析的题号如实报告，不猜 ──
- *
- * 若某题在来源中确实没有对应文本，它出现在 `missing` 里并由门禁阻断 ——
- * **绝不**补一段猜测的文字。
- *
- * ── 为什么来源写成"某第三方站点"而不是站名 ──
- *
- * 适配器的工程内容全在下面那张表里：排版形态、折行位置、中英文混排。
- * 站名对读者没有增量信息 —— 它不能帮助任何人调试这个解析器 —— 却会把
- * 一份对具体网站内容形态的公开描述留在仓库里。来源定位符在运行时由
- * `sources.json` 传入（`locator` 参数），那才是它该在的地方。
- */
 export function extractStemsFromLineTranscript(
   text: string,
   locator: string,

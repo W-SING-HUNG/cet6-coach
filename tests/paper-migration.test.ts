@@ -67,25 +67,6 @@ CREATE TABLE IF NOT EXISTS review_item (
   last_reviewed_on TEXT, created_at TEXT NOT NULL, UNIQUE(profile_id, content_item_id));
 `;
 
-/**
- * 用**生产的建库流程**升级一个已存在的库文件（不自建复刻）。
- *
- * ── 为什么改成调用生产代码 ──
- *
- * 早先这里手工复刻了 `client.ts` 的语句序列：先 `exec(SCHEMA_SQL)`，
- * 再逐条跑迁移。那个复刻漏掉了生产路径里的**幂等守卫**
- * （`client.ts` 的 `applyMigrations` 遇到已存在的列会跳过 ALTER）。
- *
- * 后果是真实的：`SCHEMA_SQL` 用 `CREATE TABLE IF NOT EXISTS` 建表时
- * 会带上**最新**列定义，因此对 v4 库而言 `exam_paper` 会被新建成含
- * `content_fingerprint` 的表，随后 v6 的 ALTER 重复加列 → 迁移报错。
- *
- * 生产路径有守卫所以没事，但**测试复刻过时**就会给出假红。
- * 复刻本身才是缺陷源：测试必须调用生产代码，
- * 否则它验证的是"复刻是否正确"，而不是"迁移是否正确"。
- *
- * 调用前请先 `close()` 掉写入用的原始句柄。
- */
 function applyCurrentSchema(file: string): DatabaseSync {
   return openDatabase(file);
 }
@@ -328,7 +309,10 @@ describe("v4 → v5 迁移", () => {
       });
       expect(repos.learner.isOnboarded()).toBe(true);
 
+      const profileId = repos.learner.getProfile()!.id;
+      repos.studyCycles.create(profileId, { startOn: "2027-01-01", endOn: "2027-01-28" });
       resetDb(db);
+      expect(repos.studyCycles.getLatest(profileId)).toBeNull();
       expect(repos.learner.isOnboarded()).toBe(false);
       // schema_meta 不被清空
       const version = db.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get();

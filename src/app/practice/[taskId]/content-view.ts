@@ -61,17 +61,6 @@ export function getContentView(detail: {
   }
 
   switch (content.type) {
-    /**
-     * 内容库里的合成阅读篇章。
-     *
-     * 这个分支**刻意不产出可渲染的视图**。收敛之后，面向学习者的阅读训练
-     * 只走真实真题的 Expert Training 工作面；如果某条历史计划行仍然引用
-     * `practice-library.ts` 的篇章，路由层会先把它重定向到规范工作面，
-     * 或者在无可用的真实材料时如实报不可用。
-     *
-     * 万一有调用方绕过那条分流走到这里，得到的也是一个明确的"不受支持"，
-     * 而不是一篇看起来正常的合成阅读题 —— 后者会让自造材料冒充真题训练。
-     */
     case "reading_passage":
       return {
         kind: "unsupported",

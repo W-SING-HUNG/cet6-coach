@@ -1,13 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpers";
 
-/**
- * 诊断三态语义的浏览器级验证（MAJOR-1 的 UI 契约）。
- *
- * 前置：flow.spec.ts 已完成一次完整诊断。
- * 本文件验证结果页与进度页对三种状态使用了互斥且诚实的文案，
- * 特别是不出现"已评估 + 信息不足"这类自相矛盾的组合。
- */
 
 test.describe("诊断三态在 UI 中的一致性", () => {
   test("结果页：听力显示未评估且不给分数；其余维度文案与状态一致", async ({ page }) => {
@@ -56,6 +49,8 @@ test.describe("诊断三态在 UI 中的一致性", () => {
 
     const section = page.locator("section", { hasText: "四个计分模块的能力估计" });
     await expect(section).toBeVisible();
+    await expect(section).toContainText("不含自报整卷");
+    await expect(section).not.toContainText("明显薄弱 · 4 条记录");
 
     const bodyText = await page.locator("body").innerText();
 

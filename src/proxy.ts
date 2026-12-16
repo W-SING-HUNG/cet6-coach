@@ -177,21 +177,6 @@ function writeRejected(reason: "host" | OriginRejection): NextResponse {
   });
 }
 
-/**
- * 从请求中取出**可安全拼进 URL 的**路径与查询。
- *
- * ── 为什么不是直接拼 `request.nextUrl.pathname` ──
- *
- * 路径与查询是请求方唯一能贡献的部分，因此必须假定它是敌意的：
- *
- * - 以 `//` 开头会被浏览器解释成**协议相对 URL**（`//evil.example/x`
- *   ⇒ `http://evil.example/x`），从而把引导链接变成开放重定向；
- * - 含 `\` 的形态在部分解析器里同样被当作分隔符；
- * - 控制字符与空白会被用来截断或混淆。
- *
- * 处理：拒绝不安全的形态并回退到 `/`，其余原样保留（保留是为了让
- * "点一下就到原页面"这件事成立）。查询串只接受常规字符集。
- */
 function safePathAndQuery(request: NextRequest): string {
   const rawPath = request.nextUrl.pathname ?? "/";
   const rawSearch = request.nextUrl.search ?? "";

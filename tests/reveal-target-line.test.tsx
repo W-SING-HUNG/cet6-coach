@@ -8,7 +8,7 @@ import type { LinkedPaperSummary } from "@/lib/course-reveal-contract";
  *
  * ── 它守的那个真实缺陷 ──
  *
- * 独立审查复现：`PaperTargetLine` 用 `head.indexOf(" · ")`
+ * 回归场景：`PaperTargetLine` 用 `head.indexOf(" · ")`
  * 切分"卷名"与"目标列表"。但**卷名本身就可能含 `" · "`**：
  * `2024 年 12 月 · set1` 是标准形态（年份 · 场次 · 套别）。
  *
@@ -132,10 +132,6 @@ describe("PaperTargetLine · 卷名与目标的切分（Final P2）", () => {
   });
 
   it("**多目标**：`set1` 不得出现在任何目标行里", () => {
-    /*
-     * 缺陷的直接判据：`set1` 是**卷名**的一部分，
-     * 绝不能被当成目标的内容。
-     */
     const rendered = renderPaper(
       summary({
         targetLabel:

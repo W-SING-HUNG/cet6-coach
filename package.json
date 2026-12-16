@@ -2,7 +2,7 @@
   "name": "cet6-prep",
   "version": "0.1.0",
   "private": true,
-  "description": "CET-6 Coach — a local-first study coach for CET-6 preparation.",
+  "description": "Summit Six — a local-first study coach for CET-6 preparation.",
   "license": "MIT",
   "type": "module",
   "scripts": {

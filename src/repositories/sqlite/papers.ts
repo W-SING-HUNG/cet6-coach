@@ -153,7 +153,6 @@ export class SqlitePaperRepository implements PaperRepository {
 
     // ── 判据用**内容指纹**，不用整包校验和 ──
     //
-    // 早先用 `manifestChecksum` 判"内容是否变了"。那会把任何字节变化
     // （provenance 文字、验证说明、逐题证据矩阵）都当成内容实质变化，
     // 于是"只改元数据"也被强制递增 contentVersion —— 而递增版本会错误地
     // 暗示内容是另一版（实测：给历史包补一个派生指纹就被拦下）。

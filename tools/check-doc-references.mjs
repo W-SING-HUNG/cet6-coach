@@ -358,32 +358,6 @@ for (const doc of docs) {
   }
 }
 
-/*
- * ── 5. documentation references inside source code  ──
- *
- * The check above only read `.md` files. Source comments were invisible, and a
- * comment in `src/content/course-pipeline/inspection.ts` cited a document that
- * had never been committed — a dangling reference to an internal engineering
- * record, sitting in the public source, that no gate could see.
- *
- * Two rules, both structural:
- *
- *   a. A `docs/*.md` path mentioned in ANY source file must be tracked.
- *   b. It must also not be a path the release gate forbids. Rule (a) alone would
- *      not catch a file that exists but is withheld from the distribution — and
- *      the withheld set is exactly where internal narrative lives.
- *
- * ── Why this does not hardcode private document names ──
- *
- * Enumerating the forbidden names here would publish them: a scanner containing a
- * list of internal document titles *is* a publication of those titles, and it
- * would be the third place they are written down. Instead rule (b) reads the
- * forbidden-path patterns from the release gate itself, so the single source of
- * truth stays single and this file names no private document.
- *
- * The scanned set is *source*, not every file: markdown is already covered above,
- * and scanning the whole tree twice would double-report.
- */
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".cjs"];
 const sourceFiles = [...tracked].filter((path) => SOURCE_EXTENSIONS.some((extension) => path.endsWith(extension)));
 

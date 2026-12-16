@@ -35,7 +35,7 @@
  * ── 能力实现只有一份 ──
  *
  * 全部能力来自 `scripts/a3-capability.ts`。生产与浏览器验收共用它，
- * 因此测试点到的按钮走的就是 使用者 真实点到的同一段代码。
+ * 因此测试点到的按钮走的就是 界面按钮调用的同一段代码。
  */
 
 import { existsSync, statSync } from "node:fs";
@@ -83,16 +83,6 @@ async function main(): Promise<void> {
   const token = newSessionToken();
   const capability = createA3Capability(initialSource, null);
 
-  /*
-   * ── A2 会话**刻意**不具备 A3 能力 ──
-   *
-   * `createA3Capability` 返回的对象包含 A3 的四个方法，因此这里把它
-   * **显式遮蔽掉**：A2 工作台的职责到"人工裁决与保存"为止。
-   *
-   * 为什么不给 `createA3Capability` 加一个"模式"参数：那会让
-   * "本会话能做什么"取决于一个字符串参数。显式遮蔽让能力边界在
-   * 调用处**看得见**，而且无法通过传错参数被打开。
-   */
   const a2Only = { ...capability };
   delete (a2Only as Record<string, unknown>).previewPromotion;
   delete (a2Only as Record<string, unknown>).promoteCandidate;
@@ -130,7 +120,7 @@ async function main(): Promise<void> {
 
   const workbenchUrl = `http://${handle.boundAddress}:${handle.port}/intake#token=${handle.token}`;
 
-  console.log("CET-6 Coach · 课程材料人工审核与保存工作台（course:adjudication · A2）");
+  console.log("Summit Six · 课程材料人工审核与保存工作台（course:adjudication · A2）");
   console.log(`模式：**人工审核与保存**（只监听 ${handle.boundAddress}；不碰生产库；可逆原子保存）`);
   console.log("");
   console.log("【打开工作台】");
@@ -139,7 +129,7 @@ async function main(): Promise<void> {
   console.log("【这个工作台不会做什么】");
   console.log("  · 不自动替你批准任何建议（每条裁决都必须你自己选、自己写依据）；");
   console.log("  · 不写 courses/、不打开数据库、不做 Git 操作；");
-  console.log("  · 不晋升 / 不导入 / 不建链（那些是 A3 的独立批准动作，本会话在 HTTP 层就没有那些端点）。");
+  console.log("  · 保存审核结果后，可分别确认发布、导入和关联操作。");
   console.log("  · 不把课程正文写进本终端。");
   console.log("");
   console.log("【它会写什么】");
@@ -147,7 +137,7 @@ async function main(): Promise<void> {
   console.log("  · course-segmentation-plans/<课程标识>.json —— 你的人工分段计划。");
   console.log("  两者都在本机 private-content/ 下，且只在这两个目录里写。");
   console.log("");
-  console.log("  注意：保存 review.json **不等于**课程已导入 CET6 Coach —— 那是 A3 的独立动作。");
+  console.log("  review.json 保存审核结果。请在课程接入时单独确认导入。");
   console.log("");
   console.log("按 Ctrl+C 结束本次会话。");
 

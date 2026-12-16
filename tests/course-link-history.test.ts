@@ -18,22 +18,6 @@ import { buildCourseFixture, writeCourseFixture } from "../scripts/course-fixtur
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
 import { linkIdOf, semanticTargetOf } from "@/repositories/sqlite/courses";
 
-/**
- * canonical 链接的**不可变复核历史**测试 —— Review 的 F3。
- *
- * ── 这一组要钉死的模型 ──
- *
- * 一行 = 一条**不可变的复核主张**（"某年某月某人核验过这条对应关系"）。
- * 由此推出四条必须成立的行为：
- *
- * 1. **同一份完整主张重复写入 ⇒ 幂等**（不产生重复行）；
- * 2. **同一目标、修正了出处 ⇒ 追加一条新行**，旧行保留
- *    （修复前 `verificationRef` 不在身份里，修正会被静默吞掉）；
- * 3. **raw UPDATE / DELETE ⇒ 被数据库触发器阻断**
- *    （"不可变"必须由数据库保证，不能只靠仓储不提供方法）；
- * 4. **运行时真相按语义目标去重**：多行审计历史不得让一个目标
- *    变成多个运行时含义。
- */
 
 let contentRoot: string;
 let db: DbHandle;
@@ -247,7 +231,6 @@ describe("F3 修正后的复核主张会被**追加**，不被吞掉", () => {
     expect(original.ok).toBe(true);
     if (!original.ok) return;
 
-    // 修复前：id 相同 ⇒ ON CONFLICT DO NOTHING ⇒ created:false，
     // 修正被静默吞掉，库里仍是最初那条出处，而 CLI 报"PASS（无变化）"。
     const corrected = verifyCanonicalLink(
       repos,

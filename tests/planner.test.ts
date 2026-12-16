@@ -7,19 +7,14 @@ import {
   type ContentCatalog,
   type PlannerInput,
 } from "@/domain/planner";
+import { readingRetestIdsOf } from "@/domain/reading-retest";
+import { reviewDeckIdsOf } from "@/domain/review-deck";
 import { addDays, diffDays, isWeekendISO, todayISO } from "@/lib/date";
 import { CET6_EXAM_DATE } from "@/domain/exam-facts";
 import { SKILL_WEIGHTS } from "@/domain/types";
 import type { Recommendation, ReviewItem, SkillProfile, StudyTask } from "@/domain/models";
 import type { Skill } from "@/domain/types";
 
-/**
- * Planner 单元测试。
- *
- * Planner 是纯函数：不需要数据库、不需要时间 mock、不依赖内容库
- * （内容以 ContentCatalog 桩注入）。
- * 覆盖任务书要求的六个场景，外加边界与安全性场景。
- */
 
 const EXAM_DATE = CET6_EXAM_DATE;
 
@@ -169,6 +164,14 @@ describe("Finding 1 回归 · 考试日期与时区", () => {
   it("考试次日才报'日期已过'", () => {
     const out = planDay(baseInput({ today: "2026-12-13", examDate: CET6_EXAM_DATE }));
     expect(out.warnings.some((w) => w.includes("考试日期已过"))).toBe(true);
+    expect(out.notes.some((n) => n.includes("距考试 0 天"))).toBe(false);
+  });
+
+  it("下次考试日期待定时继续安排训练", () => {
+    const out = planDay(baseInput({ examDate: null }));
+    expect(out.notes.some((n) => n.includes("长期备考"))).toBe(true);
+    expect(out.warnings.some((w) => w.includes("考试日期已过"))).toBe(false);
+    expect(out.tasks.length).toBeGreaterThan(0);
   });
 
   it("目标日期为 2026-12-12 时，planDay 不因日期错位而误判", () => {
@@ -472,6 +475,68 @@ describe("场景 4 · 用户漏做了昨天", () => {
     const out = planDay(baseInput({ availableMinutes: 60, outstandingTasks: outstanding }));
     expect(out.tasks.some((t) => t.title.includes("补做"))).toBe(true);
   });
+
+  it("多天积压时最多带回两项，并为新的练习留出空间", () => {
+    const backlog = Array.from({ length: 10 }, (_, i) => ({
+      ...makeOutstandingTask(`old-${i}`, 9),
+      contentRef: { contentType: "translation_prompt" as const, contentId: `old-content-${i}` },
+    }));
+    const out = planDay(baseInput({ availableMinutes: 30, outstandingTasks: backlog }));
+    const makeup = out.tasks.filter((task) => task.title.startsWith("补做"));
+    expect(makeup).toHaveLength(2);
+    expect(out.tasks.some((task) => !task.title.startsWith("补做"))).toBe(true);
+    expect(out.plannedMinutes).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("真实阅读复做的每日预算", () => {
+  const readingOnly = {
+    executableSkills: ["reading" as const],
+    contentCatalog: { reading: CATALOG.reading },
+  };
+  const readingRetestIds = ["due-1", "due-1", "due-2", "due-3", "due-4", "due-5", "due-6"];
+
+  it("20 分钟内先做有限的到期题，再留时间做一组阅读", () => {
+    const input = baseInput({ ...readingOnly, availableMinutes: 20, readingRetestIds });
+    const out = planDay(input);
+    expect(out.tasks[0]).toMatchObject({
+      kind: "review",
+      estimatedMinutes: 6,
+      contentRef: { contentType: "reading_retest", contentId: '["due-1","due-2"]' },
+    });
+    expect(readingRetestIdsOf(out.tasks[0].contentRef)).toEqual(["due-1", "due-2"]);
+    expect(out.tasks.some((task) => task.contentRef?.contentType === "reading_target")).toBe(true);
+    expect(out.plannedMinutes).toBeLessThanOrEqual(20);
+    expect(planDay(input)).toEqual(out);
+  });
+
+  it("一天只有 5 分钟时给出能完整做完的一道到期题，休息日没有任务", () => {
+    const input = baseInput({ ...readingOnly, availableMinutes: 5, readingRetestIds });
+    expect(planDay(input).tasks).toMatchObject([{
+      kind: "review",
+      estimatedMinutes: 5,
+      contentRef: { contentType: "reading_retest", contentId: '["due-1"]' },
+    }]);
+    expect(planDay({ ...input, availableMinutes: 0 }).tasks).toEqual([]);
+  });
+
+  it("两个复习队列都有到期内容时仍为新练习留时间", () => {
+    const out = planDay(baseInput({
+      ...readingOnly,
+      availableMinutes: 60,
+      readingRetestIds,
+      dueReviewItems: Array.from({ length: 12 }, (_, i) => makeReviewItem(`legacy-${i}`)),
+    }));
+    const reviews = out.tasks.filter((task) => task.kind === "review");
+    expect(reviews.map((task) => task.contentRef?.contentType)).toEqual(["reading_retest", "review_deck"]);
+    expect(reviews.reduce((total, task) => total + task.estimatedMinutes, 0)).toBeLessThanOrEqual(15);
+    expect(out.tasks.some((task) => task.contentRef?.contentType === "reading_target")).toBe(true);
+  });
+
+  it("只有阅读复做时，常规日最多安排五道错题", () => {
+    const out = planDay(baseInput({ ...readingOnly, availableMinutes: 60, readingRetestIds }));
+    expect(out.tasks[0]).toMatchObject({ kind: "review", estimatedMinutes: 15, reviewItemCount: 5 });
+  });
 });
 
 describe("场景 5 · 某个模块明显薄弱", () => {
@@ -582,8 +647,8 @@ describe("边界与确定性", () => {
     const many = Array.from({ length: 30 }, (_, i) => makeReviewItem(`r${i}`));
     const out = planDay(baseInput({ availableMinutes: 60, dueReviewItems: many }));
     const review = out.tasks.find((t) => t.kind === "review");
-    expect(review).toBeDefined();
-    expect(review!.estimatedMinutes).toBeLessThanOrEqual(15);
+    expect(review).toMatchObject({ estimatedMinutes: 15, reviewItemCount: 5 });
+    expect(reviewDeckIdsOf(review!.contentRef)).toEqual(["r0", "r1", "r2", "r3", "r4"]);
   });
 
   it("每个任务都有非空 rationale（Today 必须能解释为什么练这个）", () => {

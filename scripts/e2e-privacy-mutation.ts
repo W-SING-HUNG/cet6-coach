@@ -1,37 +1,4 @@
 #!/usr/bin/env node
-/**
- * E2E **隐私配置门禁自身的**红/绿变异证明。
- *
- * ── 它证明什么 ──
- *
- * "门禁当前是绿的"不能证明门禁真的会拦住回归 —— 一条恒真的断言也是绿的。
- * 因此这里**故意把真实内容启动器写回默认合成清单**（缺陷形态），
- * 逐条证明门禁**确实会变红**，然后逐字节恢复。
- *
- * ── 它**绝不**启动任何服务（硬性要求）──
- *
- * 本脚本施加的变异是**纯配置对象**层面的：它改的是
- * `e2e/web-servers.ts` 里 `SYNTHETIC_WEB_SERVERS` 数组的内容，
- * 然后跑 **vitest**（纯 Node 进程内测试）。
- *
- * vitest **不会**执行 Playwright 的 `webServer` —— 只有 `playwright test`
- * 才会那样做。因此整个过程里：
- *
- * - 没有任何 `next start` 被拉起；
- * - 没有任何内容根被真正读取；
- * - 私有内容既没被打开也没被索引。
- *
- * 脚本会在施加变异**之前**断言这一点（检查自己没有调用 playwright CLI）。
- *
- * ── 每个变异必须证明五件事（沿用既有变异脚本的纪律）──
- *
- * 1. **锚点恰好命中一次** —— 否则"报无法施加并跳过"会让变异测试
- *    **看起来跑了但什么都没验证**。0 次或多次一律判**失败**。
- * 2. **变异真的改变了字节** —— 否则是空操作。
- * 3. **目标测试确实变红**，且失败原因是那条门禁。
- * 4. **恢复逐字节一致** —— 用 sha256 比对。
- * 5. **恢复后重新全绿**。
- */
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -82,23 +49,6 @@ const MUTATIONS: Mutation[] = [
     id: "P1",
     guard: "默认配置的 webServer 实际取值里不得出现真实内容启动器",
     file: "playwright.config.ts",
-    /*
-     * 缺陷形态：把真实启动器**加回默认配置** —— 这正是原始缺陷本身。
-     *
-     * ── 为什么变异点在这里，而不是往合成清单里塞 ──
-     *
-     * 早先把变异放在 `e2e/web-servers.ts`（把 REAL_CONTENT_WEB_SERVER 插进
-     * SYNTHETIC_WEB_SERVERS 数组）。那个写法是**顺序错误的代码**：
-     * 该常量定义在清单之后，于是模块在加载时就抛 TDZ 错误
-     * （"Cannot access before initialization"）。
-     *
-     * 那会让门禁"变红"—— 但**因为错误的理由**：测试根本没有执行，
-     * 只是 import 失败了。这种"捕获"是假象，且掩盖了真实判据是否有效。
-     * 因此变异必须是一个**语法/顺序都合法、语义上确实危险**的改动。
-     *
-     * 它同时把 import 补上，否则变异后的文件会因未定义标识符而
-     * 在加载期失败 —— 那又是"因为错误的理由变红"。
-     */
     from: `import { SYNTHETIC_WEB_SERVERS } from "./e2e/web-servers";`,
     to: `import { SYNTHETIC_WEB_SERVERS, REAL_CONTENT_WEB_SERVER } from "./e2e/web-servers";`,
     testName: "实际 webServer 取值里没有私有内容启动器",
@@ -126,18 +76,6 @@ const MUTATIONS: Mutation[] = [
     id: "P3",
     guard: "默认配置的 testIgnore 必须**实际生效**地排除真实专用 spec",
     file: "playwright.config.ts",
-    /*
-     * 缺陷形态：把 testIgnore 的值清空。
-     *
-     * ── 这是本轮新补上的变异，它证明了一个真实缺口 ──
-     *
-     * 早先的门禁只断言"配置里有 testIgnore 这个键"。把值改成 `[]` 时，
-     * 键还在 —— 源码字符串断言照样通过，而"排除"已经不成立：
-     * 真实专用 spec 会回到默认套件里，去连一个默认配置**不会启动**的服务。
-     *
-     * 因此判据必须落在**取值**上（见 tests/e2e-privacy-config.test.ts 的
-     * "实际生效地排除"用例）。
-     */
     from: `  testIgnore: E2E_REAL_ONLY_SPECS.map((name) => \`**/\${name}\`),`,
     to: `  testIgnore: [],`,
     testName: "实际生效**地排除了全部真实专用 spec",
@@ -180,17 +118,6 @@ const MUTATIONS: Mutation[] = [
     id: "P7",
     guard: "源码级检查清单必须覆盖**全部**实际注册的合成启动器（未登记的新启动器会失败）",
     file: "e2e/web-servers.ts",
-    /*
-     * 缺陷形态：新增一个默认合成启动器，但**不**把它加进
-     * `tests/e2e-privacy-config.test.ts` 的源码检查清单。
-     *
-     * 这正是任务书里"未登记的新默认启动器不能逃过检查"那条要求守护的
-     * 回归：没有这条判据时，新启动器的内容根从未被检查，而门禁全绿。
-     *
-     * 变异把一个**看似无害的新实例**（注释服务器、端口不冲突、无内容根）
-     * 追加进默认清单 —— 它不读私有内容，因此旧的判据全都拦不住它，
-     * 而新的实例推导判据必须报出来。
-     */
     from: `      PORT: String(E2E_A3_COMPANION_PORT),
     },
   },
@@ -253,12 +180,6 @@ interface TestRun {
   executed: number;
 }
 
-/**
- * 只跑 vitest（**绝不**跑 playwright）。
- *
- * 这一点是本脚本的安全前提：Playwright 的 webServer 只有 `playwright test`
- * 会启动；vitest 只会加载配置模块并读它的导出对象。
- */
 function runGuardTests(name?: string): TestRun {
   const vitestEntry = join(process.cwd(), "node_modules", "vitest", "vitest.mjs");
   const args =
@@ -339,7 +260,6 @@ function main(): void {
     }
 
     const mutated = original.replace(from, to);
-    // ② 必须真的改变字节
     if (mutated === original) {
       console.log(`  ✗ ${mutation.id} 变异未改变字节：${mutation.guard}`);
       problems.push(`${mutation.id}（空操作）`);

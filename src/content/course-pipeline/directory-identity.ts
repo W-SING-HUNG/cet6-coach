@@ -1,50 +1,9 @@
-/**
- * 本机目录**身份**判定（metadata-only，fail-closed）。
- *
- * ── 它解决的真实缺陷（评审指出的）──
- *
- * `scripts/course-a1-owner-acceptance.ts` 早先这样判断"使用者是否选中了
- * 本次创建的合成测试目录"：
- *
- *     pickedCorrectly = basename(picked.path) === FIXTURE_DIR_NAME;
- *
- * **只比目录名不足以证明它是同一个目录。** 只要机器上**任何其它位置**
- * 恰好有一个同名目录（例如 使用者的下载目录里有一份同名的旧测试夹，
- * 或上一次运行留下的未删净副本），这次验收就会把它当成"正确"而接受，
- * 随后**读取并检查那个目录的内容** —— 而它可能根本不是本次合成夹具，
- * 甚至可能包含真实材料。
- *
- * 对一条以"只碰合成材料"为硬约束的验收工具来说，这是必须失败关闭的。
- *
- * ── 判据：真实路径身份，而不是名字 ──
- *
- * 用 Node 内置的 `realpathSync.native` 把**两侧**都解析成规范真实路径，
- * 再用 `path.relative` 复核"从一侧到另一侧的空相对路径"。
- * 两侧都要解析的理由是具体的：Windows 上 `os.tmpdir()` 常带 8.3 短名
- * （形如 `C:\Users\<account>~1\AppData\...`），而系统文件夹对话框回传的是**长名**
- * 路径 —— 即使选对了，裸字符串比较也会不相等。因此**必须**归一后再比。
- *
- * ── 为什么是 metadata-only ──
- *
- * 本模块**只**调用 `realpathSync` / `statSync`：它们只碰目录项元数据，
- * **绝不打开文件、绝不枚举目录内容**。因此"身份未确认之前不读取任何内容"
- * 是一条**结构性**事实（本模块没有读内容的调用点），而不是调用顺序上的纪律。
- * 由 `tests/course-a1-workbench.test.ts` 的源码级门禁守护。
- *
- * ── 为什么不用 dev/ino 作为额外信号 ──
- *
- * 真实路径相等已经**同时**覆盖硬链接、目录联接（junction）与大小写/
- * 短名差异（`realpathSync.native` 会把它们全部收敛到同一个规范路径）。
- * 再叠一层 dev/ino 只会增加分支而不增加判据强度 —— 而每多一个分支，
- * 就多一处可能 fail-open 的地方。**严格相等 + 失败关闭**是这里要的性质。
- */
 
 import { realpathSync, statSync } from "node:fs";
 import { relative } from "node:path";
 
 /** 身份判定被拒绝的原因（每一种都有独立的处置措辞）。 */
 export type DirectoryIdentityRejection =
-  /** 我们自己创建的夹具根解析不了 —— 本次验收无法成立。 */
   | "expected_root_unresolvable"
   /** 选中路径解析不了（不存在 / 断链 / 权限不足 / 非法字符）。 */
   | "picked_path_unresolvable"
@@ -174,22 +133,6 @@ export function decideSourceAfterPick(
   return { remember: null, reason: verdict.reason, message: verdict.message };
 }
 
-/**
- * 一次"选择文件夹"尝试的完整处置（**纯数据输入**，便于直接驱动）。
- *
- * ── 谁会被改、谁不会被改（这是本轮唯一的行为变更面）──
- *
- * | 结局 | `nextSource` | 理由 |
- * | --- | --- | --- |
- * | `confirmed` | 规范化后的**真实路径** | 身份已核对 |
- * | `rejected`（同名但非本次目录） | **null** | 本轮的修复：严格失败关闭 |
- * | `cancelled` | **原样保留 `currentSource`** | 取消不是错误，**既有行为不变** |
- * | `dialog_unavailable` | **原样保留 `currentSource`** | 打不开不是错误，**既有行为不变** |
- *
- * `cancelled` 与 `dialog_unavailable` 刻意**不**清空：取消/重试的既有语义
- * （用户关掉窗口后还能对之前选好的目录继续）必须保持不变，否则本轮修复会
- * 顺手改掉一条与安全无关的交互行为 —— 那不是"聚焦修复"。
- */
 export interface PickResolutionInput {
   /** `pickFolder()` 的结局。 */
   outcome: string;

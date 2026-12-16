@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { Quote } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, Type } from "lucide-react";
 import { cn } from "@/lib/client-utils";
 import type { ReadingTrainingSession, TrainingQuestionView } from "@/services/expert-training";
 
@@ -28,11 +28,12 @@ export function StimulusPane({
   session,
   activeQuestion,
 }: {
-  session: ReadingTrainingSession;
+  session: Pick<ReadingTrainingSession, "groups">;
   activeQuestion: TrainingQuestionView | null;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const positions = useRef<Map<string, number>>(new Map());
+  const [enlarged, setEnlarged] = useState(false);
 
   /** 当前题所属的材料组；找不到时退回第一组。 */
   const activeGroup = useMemo(() => {
@@ -48,17 +49,14 @@ export function StimulusPane({
 
   const activeGroupId = activeGroup?.id ?? "";
 
-  // 切换材料组时：先存旧位置，再恢复新位置
-  const previousGroupId = useRef(activeGroupId);
-  useEffect(() => {
-    const container = scrollRef.current;
+  // 桌面端滚动发生在父级阅读栏，手机端由 Reader 记住页面位置。
+  useLayoutEffect(() => {
+    const container = scrollRef.current?.closest<HTMLElement>("[data-material-scroll]");
     if (!container) return;
-    if (previousGroupId.current !== activeGroupId) {
-      positions.current.set(previousGroupId.current, container.scrollTop);
-      const restored = positions.current.get(activeGroupId) ?? 0;
-      container.scrollTop = restored;
-      previousGroupId.current = activeGroupId;
-    }
+    container.scrollTop = positions.current.get(activeGroupId) ?? 0;
+    const remember = () => positions.current.set(activeGroupId, container.scrollTop);
+    container.addEventListener("scroll", remember, { passive: true });
+    return () => container.removeEventListener("scroll", remember);
   }, [activeGroupId]);
 
   if (!activeGroup) {
@@ -71,11 +69,13 @@ export function StimulusPane({
   );
 
   return (
-    <div ref={scrollRef} className="min-w-0">
+    <div ref={scrollRef} className="mx-auto min-w-0 max-w-[76ch] [overflow-wrap:anywhere]">
       <MaterialHeading
         group={activeGroup}
         groupIndex={groupIndex}
         groupCount={session.groups.length}
+        enlarged={enlarged}
+        onToggleSize={() => setEnlarged(!enlarged)}
       />
 
       {!hasMaterial ? (
@@ -87,6 +87,7 @@ export function StimulusPane({
       {activeGroup.passage ? (
         <ClozePassage
           passage={activeGroup.passage}
+          enlarged={enlarged}
           /* 选词填空：高亮"当前正在做的那一空"，让原文里的空位与本栏对得上 */
           activeBlankId={
             activeQuestion?.kind === "banked_cloze_blank" ? activeQuestion.blankId : null
@@ -94,7 +95,7 @@ export function StimulusPane({
         />
       ) : null}
 
-      {activeGroup.paragraphs ? <LabeledParagraphs paragraphs={activeGroup.paragraphs} /> : null}
+      {activeGroup.paragraphs ? <LabeledParagraphs paragraphs={activeGroup.paragraphs} enlarged={enlarged} /> : null}
     </div>
   );
 }
@@ -104,25 +105,35 @@ function MaterialHeading({
   group,
   groupIndex,
   groupCount,
+  enlarged,
+  onToggleSize,
 }: {
+  enlarged: boolean;
+  onToggleSize: () => void;
   group: ReadingTrainingSession["groups"][number];
   groupIndex: number;
   groupCount: number;
 }) {
   return (
     <div className="mb-4 border-b border-edge pb-3">
-      <p className="flex items-center gap-2 text-[12px] font-medium text-content-faint">
-        <Quote className="size-3.5 shrink-0" />
-        {groupCount > 1 ? `材料 ${groupIndex + 1} / ${groupCount}` : "阅读材料"}
-        {group.firstNumber !== null ? (
-          <span className="tabular font-normal">· 对应第 {group.firstNumber} 题起</span>
-        ) : null}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-accent">
+          <BookOpen className="size-4 shrink-0" aria-hidden />
+          {groupCount > 1 ? `材料 ${groupIndex + 1} / ${groupCount}` : "阅读材料"}
+          {group.firstNumber !== null ? (
+            <span className="tabular text-[13px] font-normal text-content-soft">对应第 {group.firstNumber} 题起</span>
+          ) : null}
+        </p>
+        <button type="button" onClick={onToggleSize} aria-pressed={enlarged}
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium text-content-soft transition-colors hover:bg-surface aria-pressed:bg-accent-soft aria-pressed:text-accent">
+          <Type className="size-4" aria-hidden />大字阅读
+        </button>
+      </div>
       {/*
         题组说明优先用真题自带的操作指令；没有时给出产品级说明。
         两者都只陈述"该怎么做"，不做任何内容改写。
       */}
-      <p className="mt-2 text-[12.5px] leading-relaxed text-content-soft">
+      <p className="mt-1 text-sm leading-relaxed text-content-soft">
         {group.instructions ?? "按真题原样作答。下文的材料与题目都来自这份试卷本身，未做任何改写。"}
       </p>
     </div>
@@ -140,7 +151,9 @@ function MaterialHeading({
 function ClozePassage({
   passage,
   activeBlankId,
+  enlarged,
 }: {
+  enlarged: boolean;
   passage: string;
   activeBlankId: string | null;
 }) {
@@ -166,7 +179,7 @@ function ClozePassage({
   }, [passage]);
 
   return (
-    <div className="prose-reading whitespace-pre-line text-content">
+    <div lang="en" className={cn("prose-reading whitespace-pre-line text-content", enlarged && "text-xl leading-[1.85]")}>
       {parts.map((part, index) =>
         part.type === "text" ? (
           <span key={index}>{part.value}</span>
@@ -198,7 +211,9 @@ function ClozePassage({
  */
 function LabeledParagraphs({
   paragraphs,
+  enlarged,
 }: {
+  enlarged: boolean;
   paragraphs: { label: string; text: string }[];
 }) {
   return (
@@ -207,11 +222,11 @@ function LabeledParagraphs({
         <li key={paragraph.label} id={`para-${paragraph.label}`} className="flex gap-3 scroll-mt-4">
           <span
             aria-hidden
-            className="tabular sticky top-0 h-fit shrink-0 rounded-sm border border-edge-strong bg-surface-sunken px-2 py-0.5 text-[12px] font-semibold text-content-soft"
+            className="tabular sticky top-0 h-fit shrink-0 rounded-sm border border-accent/15 bg-accent-soft px-2 py-0.5 text-[13px] font-semibold text-accent"
           >
             {paragraph.label}
           </span>
-          <p className="prose-reading min-w-0 text-[15px] text-content">
+          <p lang="en" className={cn("prose-reading min-w-0 text-content", enlarged && "text-xl leading-[1.85]")}>
             <span className="sr-only">段落 {paragraph.label}：</span>
             {paragraph.text}
           </p>

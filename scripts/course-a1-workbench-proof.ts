@@ -121,32 +121,6 @@ function wrapCjk(text: string, width = 24): string[] {
   return lines.filter((line) => line !== "");
 }
 
-/**
- * 递归快照：类型 + 相对路径 + 字节数 + **内容的完整 SHA-256**。
- *
- * ── 为什么必须是**完整哈希**，而不是内容前缀 ──
- *
- * 早先这里记录的是 `bytes.toString("base64").slice(0, 96)`
- * —— 也就是每个文件**前 72 字节**的内容窗口。那留下了一个真实的漏洞：
- * 一次"只改动第 73 字节之后"的写入**不会被发现**，而快照却显示"逐字节不变"。
- *
- * 对 A1 这样以"零写入"为核心主张的证明来说，那是最坏的失效形态：
- * 断言恒真、报告全绿，而它声称覆盖的性质**从未被验证**。
- *
- * 完整 SHA-256 让判据覆盖文件的**每一个字节**，代价只是一次流式读取
- * （合成夹具的总量很小；真实运行时的快照只作用于临时合成根）。
- *
- * ── 保留的判据（一条都没有削弱）──
- *
- * | 判据 | 由什么承载 |
- * | --- | --- |
- * | 存在性 | 条目被列进快照；新增条目 ⇒ diff 里出现 `+` |
- * | 相对路径身份 | `rel` 字段（重命名 ⇒ 一 `+` 一 `-`） |
- * | 文件/目录类型 | `F` / `D` 前缀（文件变目录也会被发现） |
- * | 字节数 | `size` 字段 |
- * | **内容** | **完整 sha256**（本轮的修复点） |
- * | 目录不可读 | `UNREADABLE` 条目 |
- */
 function snapshot(root: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
@@ -452,16 +426,13 @@ async function main(): Promise<void> {
     inspectSourceTree(sourceRoot);
     check("元数据浏览后源目录不变", diff(beforeBrowse, snapshot(sourceRoot)).length === 0);
 
-    // ── 6) 结果诚实性（前端契约） ──
     section("六、结果诚实性");
     check("范围内文件数 = 选中 + 排除", inspectionScoped.counts.selected + inspectionScoped.counts.excluded === inspection.counts.selected + inspection.counts.excluded);
     check("检查结果里**每一个** PDF 都有三态之一", inspection.counts.pdfParsed + inspection.counts.pdfWithoutTextLayer + inspection.counts.pdfFailed > 0);
     check("冲突与警告**每一条**都有处置说明", inspection.issues.every((issue) => issue.recovery.length > 0));
     check("冲突与警告里**不含**绝对路径", !JSON.stringify(inspection.issues).includes(root));
 
-    // ── 7) 快照判据的**因果**证明（本轮修复点） ──
     //
-    // 独立复评指出：旧快照只记录每个文件前 72 字节（base64 96 字符），
     // 因此"只动第 73 字节之后"的写入不会被发现。这一节证明：
     //   ① 那个盲区**确实存在**（旧判据对窗口外的改动判为"没变"）；
     //   ② 新判据（完整 sha256）**确实会发现**同一处改动；
@@ -497,11 +468,6 @@ async function main(): Promise<void> {
 function causalSnapshotProof(root: string, sourceRoot: string): void {
   section("七、快照判据的因果证明（窗口外的改动必须被发现）");
 
-  /*
-   * 造一个**远大于 72 字节**的合成文件，并确认它落在隔离合成根内 ——
-   * 变异绝不触碰任何真实内容（这里连 `private-content/` 都不碰，
-   * 用的是根下一个专门的因果探针目录）。
-   */
   const probeDir = join(root, "causal-probe");
   mkdirSync(probeDir, { recursive: true });
   const probePath = join(probeDir, "probe.bin");

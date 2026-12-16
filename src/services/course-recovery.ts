@@ -1,37 +1,3 @@
-/**
- * A3 **可执行、可验证的恢复**（Recovery）。
- *
- * ── 这个模块补的是什么 ──
- *
- * 上一轮交付了备份的**创建**与"可读回"验证，但没有给 使用者 一条**能真的执行**的恢复路径，
- * 内容快照也没有独立的完整性判据（只有一个字节总数）。
- *
- * 本模块补上三件事：
- *
- * 1. **内容快照清单（manifest）**：逐文件记录**相对路径 + 字节数 + SHA-256**，
- *    因此"内容备份完好"是一条可被独立核对的判据，而不是"复制成功"的自述。
- * 2. **恢复预演（默认）**：把"将要还原什么"逐项列出来 —— 数据库会回到哪一版、
- *    哪些课程包会回来、哪些文件会被覆盖。**零写入**。
- * 3. **恢复执行（须单独授权）**：默认 dry-run；真还原要求 `confirmed: true`
- *    这一条**独立于 A3 导入授权**的显式确认。
- *
- * ── SQLite 官方依据（本轮先查后改）──
- *
- * [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html)：原库不变、产出新库，
- * 且"generated output database is a consistent snapshot"；它是
- * [备份 API](https://www.sqlite.org/backup.html) 的官方替代方案。
- *
- * 恢复方向也必须遵守同一条纪律：**绝不**在库仍被其它连接打开时直接替换主文件。
- * 官方文档指出 `VACUUM INTO` 的输出在进程被强杀时可能不完整，因此
- * **每次恢复前都对快照再做一次完整读回校验**（不信任磁盘上"看起来存在"的文件）。
- *
- * ── 它**不**声称什么 ──
- *
- * **不存在跨文件系统与数据库的原子性。** 数据库文件与 `courses/` 目录是
- * 两类独立资源，成功/失败必须逐项报告，并且必须保留"还原前状态"的快照，
- * 以便在一次半完成的恢复之后回到原处。本模块的返回值刻意逐项列出
- * `db` 与 `content` 各自的结果。
- */
 
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -72,7 +38,6 @@ export const CONTENT_MANIFEST_FILENAME = "content-manifest.json";
 
 /** 一份内容快照的逐文件记录。 */
 export interface ContentManifestEntry {
-  /** 相对**快照根**的 POSIX 路径。**绝不是绝对路径。** */
   relativePath: string;
   bytes: number;
   sha256: string;
@@ -365,12 +330,11 @@ export function inspectBackup(backupDir: string): BackupInspection {
     const verification = verifyContentBackup(contentDir);
     result.content = { dirName: CONTENT_SNAPSHOT_DIRNAME, verification };
     if (!verification.ok) {
-      // 兼容上一轮的备份（没有清单）：此时内容快照**不可验证** ⇒ 不算恢复点。
       problems.push(
         verification.manifestReadable
           ? `内容快照与清单不一致：${verification.error ?? ""}`
           : "内容快照缺少完整性清单，无法验证 —— 不把它当作可执行的恢复点。" +
-            "（上一轮生成的备份没有清单；请用当前版本重新备份。）",
+            "请用当前版本重新备份。",
       );
     }
   }
@@ -482,24 +446,6 @@ export function previewRestore(input: PreviewRestoreInput): RestorePreview {
   if (inspection.content !== null) {
     const manifest = readContentManifest(contentSnapshotDir);
     if (manifest.ok && manifest.manifest !== null) {
-      /*
-       * 列出快照里的**课程 id**。
-       *
-       * ── 路径形状的两层不确定性 ──
-       *
-       * `createContentBackup(sourceDir, backupDir)` 用 `cpSync` 把**源目录本身**
-       * 复制成目标目录名，因此清单路径先是源目录名那一层。而 A3-b 传进来的
-       * 源是 `<内容根>/courses` ⇒ 快照里形如：
-       *
-       *     courses/<课程 id>/course.json
-       *
-       * 也就是说：**第一段是源目录名，第二段才是课程 id**。
-       * 早先"取第一段"会把 `courses` 当成课程 id —— 那是"看起来对"的判据
-       * （它在只有一门课时也长得像个名字）。
-       *
-       * 这里按结构判定：若第一段是字面量 `courses` 就跳过它，
-       * 否则取第一段。因此与源目录叫什么无关。
-       */
       const courses = new Set<string>();
       for (const entry of manifest.manifest.entries) {
         const segments = entry.relativePath.split("/").filter((part) => part !== "");
@@ -546,7 +492,6 @@ export function previewRestore(input: PreviewRestoreInput): RestorePreview {
   };
 }
 
-/** 只显示末几段路径（**绝不**回传绝对路径）。 */
 function relativeLabel(absolutePath: string): string {
   return absolutePath.split(/[\\/]/).filter((part) => part !== "").slice(-3).join("/");
 }
@@ -573,21 +518,6 @@ export interface ExecuteRestoreInput {
   confirmed: boolean;
   /** 还原前状态的快照放在哪里（**必须**与备份目录不同）。 */
   preRestoreDir: string;
-  /**
-   * 故障注入（可选，**只用于测试**）。
-   *
-   * ── 为什么需要这个缝 ──
-   *
-   * "恢复被中断"是任务书要求证明的五类场景之一。真实的中断（进程被杀、
-   * 磁盘满）在测试里无法可靠复现，而**假装**它发生（比如只断言返回值形状）
-   * 证明不了"中断时仍然逐项如实报告"。
-   *
-   * 因此这里给一个与 `runGuardedImport` 的 `openWrite` 同类的注入点：
-   * 它允许测试在**数据库已还原之后、内容还原之前**精确地失败，
-   * 从而检验那条最危险的中间状态是被如实报告的。
-   *
-   * 生产调用方**不传**它 ⇒ 行为不受影响。
-   */
   faults?: {
     /** 在内容还原之前抛错（模拟中断）。 */
     beforeContentRestore?: () => void;
@@ -740,14 +670,6 @@ export function executeRestore(input: ExecuteRestoreInput): ExecuteRestoreResult
         error: "拒绝恢复数据库：快照不再可用。",
       };
     }
-    /*
-     * ── 用**离线替换**模块（它拒绝在残留边车存在时动手）──
-     *
-     * 早先这里是 `replaceFileAtomic`：删 `-wal`/`-shm` → rename。
-     * 那一步会在"异常退出后残留 WAL"的库上**静默丢掉已提交事务**
-     * （SQLite 官方明确警告；本机合成库实测复现）。详见
-     * `course-wal-recovery.ts` 的模块头。
-     */
     const replaced = replaceDatabaseFile(input.dbFile, snapshotDb);
     if (!replaced.ok) {
       return {
@@ -865,19 +787,6 @@ export function executeRestore(input: ExecuteRestoreInput): ExecuteRestoreResult
   };
 }
 
-/**
- * 还原内容快照到目标 `courses/` 目录。
- *
- * ── 为什么必须**按结构**而不是按"猜一层" ──
- *
- * `createContentBackup(sourceDir, backupDir)` 用 `cpSync` 把**源目录本身**
- * 复制成目标目录名，因此快照里的路径形如 `<源目录名>/<课程 id>/...`。
- * 早先这里用"顶层只有一个条目就剥掉它"的启发式 —— 那在两门课的时候
- * 不成立（会剥错），而在只有一门课时又恰好能过，属于**看起来对**的判据。
- *
- * 现在的做法：把清单里的**每个相对路径**去掉第一段后再拼回目标，
- * 因此不依赖"顶层有几个条目"，也不依赖目录名。
- */
 function restoreContentTree(snapshotDir: string, targetCoursesDir: string): { files: number } {
   const read = readContentManifest(snapshotDir);
   if (!read.ok || read.manifest === null) {
@@ -893,20 +802,6 @@ function restoreContentTree(snapshotDir: string, targetCoursesDir: string): { fi
   for (const entry of read.manifest.entries) {
     const segments = entry.relativePath.split("/").filter((part) => part !== "");
     if (segments.length === 0) continue;
-    /*
-     * ── 清单路径**没有**额外的包装层（实测确认）──
-     *
-     * `cpSync(sourceDir, targetDir, { recursive: true })` 在 Node 上的语义是：
-     * 若 `targetDir` **不存在**，它会被创建，并把 `sourceDir` 的**内容**
-     * 放进去（而不是再套一层 `targetDir/sourceDir`）。
-     *
-     * 因此当源是 `<内容根>/courses` 时，清单里的路径直接就是
-     * `c1/course.json`、`c1/assets/a.pdf` —— **第一段就是课程 id**。
-     *
-     * 早先这里按"剥一层"实现，于是还原出 `courses/course.json`（把课程 id
-     * 那一层剥掉了），Companion 完全读不到。这条是实测抓到的：
-     * 判据的方向必须由**真实布局**决定，而不是由对 `cpSync` 的猜测决定。
-     */
     const target = join(targetCoursesDir, ...segments);
     mkdirSync(dirname(target), { recursive: true });
     cpSync(join(snapshotDir, ...segments), target);
@@ -914,17 +809,3 @@ function restoreContentTree(snapshotDir: string, targetCoursesDir: string): { fi
   }
   return { files };
 }
-
-/*
- * ── 关于"替换数据库文件"这件事 ──
- *
- * 早先本文件里有一个 `replaceFileAtomic`：删 `-wal`/`-shm` → rename。
- * 那一步在"异常退出后残留 WAL"的库上会**静默丢掉已提交事务**
- * （SQLite 官方明确警告；本机合成库实测复现：带 WAL 打开能看到 2 行，
- * 删掉 WAL 后只剩 1 行）。
- *
- * 因此它被整体搬到 `course-wal-recovery.ts`，并按官方要求改成
- * "让 SQLite 自己打开-关闭以收拢 WAL → 断言边车消失 → 再替换"。
- * 本文件不再直接触碰 `-wal`/`-shm`。
- */
-

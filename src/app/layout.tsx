@@ -1,19 +1,20 @@
 import type { Metadata, Viewport } from "next";
+import brand from "@/brand.json";
 import "./globals.css";
 import { AppShell } from "@/components/nav/app-shell";
 
 export const metadata: Metadata = {
   title: {
-    default: "CET-6 Coach",
-    template: "%s · CET-6 Coach",
+    default: brand.name,
+    template: `%s · ${brand.name}`,
   },
   description: "个人 CET-6 备考教练：诊断、动态计划与训练闭环。",
-  applicationName: "CET-6 Coach",
+  applicationName: brand.name,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "CET-6 Coach",
+    title: brand.name,
   },
   icons: {
     icon: [
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f7f4ee",
+  themeColor: "#f5f7fc",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

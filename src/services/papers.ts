@@ -45,31 +45,10 @@ export interface PaperLibrary {
     unavailable: number;
     /** 内容包存在但被改动过，索引已过期。仍可读，但必须标注。 */
     drifted: number;
-    /** 其中属于真题（real_past_paper）的数量。用于空库文案的诚实表述。 */
     realPapers: number;
   };
-  /**
-   * 内容根与试卷目录的**展示用**标签（`private-content` / `private-content/cet6/papers`）。
-   *
-   * ── 为什么不是绝对路径 ──
-   *
-   * 曾经这里返回 `getContentRoot()` / `getPapersDir()` 的真实绝对路径，而
-   * 真题库空状态把它直接渲染进 HTML（独立评审 F-2）：盘符、用户名、安装位置
-   * 因此进入浏览器。绝对路径是**服务端读盘**的输入，不是**界面**的输出。
-   *
-   * 现在这里只承载展示标签，由 `content/paper/paths.ts` 的投影函数产出 ——
-   * 它们是常量字符串，不可能泄漏本机布局。需要真实路径的调用方（导入器、
-   * 校验器）继续直接调 `getPapersDir()`，不走这个结构体。
-   */
   contentRootLabel: string;
   papersDirLabel: string;
-  /**
-   * 模考新鲜度索引（一次遍历算出，供列表与详情的行渲染共用）。
-   *
-   * `null` 表示**没有学习者**（未 onboard）：此时没有任何曝光可言，
-   * 因此每一份试卷都是 pristine。用 null 而不是"假装算过"，
-   * 是为了让"算不出来"与"算出来是空的"在类型上可区分。
-   */
   freshness: PaperFreshnessIndex | null;
   /** 池为 `mock_reserve` 的试卷按新鲜度分档计数。 */
   freshnessCounts: PaperFreshnessSummary;

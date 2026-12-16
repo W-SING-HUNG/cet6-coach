@@ -159,12 +159,6 @@ describe("曝光写入边界：全部判定都在服务层", () => {
     expect(result.content.courseContentVersion).toBe(1);
     expect(result.content.text).toBe(FIXTURE_READING_TEXT);
 
-    /*
-     * P0-3：响应带上下发正文的校验和。
-     *
-     * 它让"这份正文来自被校验的那一版"成为**可核对**的事实，
-     * 而不是调用方只能选择相信服务端。
-     */
     expect(result.contentChecksum).toMatch(/^[0-9a-f]{64}$/);
     expect(result.indexedContentVersion).toBe(1);
     // 它与索引登记的校验和一致 ⇒ 下发的就是被校验的那一份。
@@ -194,25 +188,11 @@ describe("曝光写入边界：全部判定都在服务层", () => {
     expect(second.content.text).toBe(FIXTURE_READING_TEXT);
     expect(countRows("course_exposure_event")).toBe(1);
 
-    /*
-     * P0-4：幂等命中返回的是**库里原有那条**行，且历史时刻未被覆盖。
-     *
-     * "不覆盖历史时间戳"是只追加语义的一部分：重试产生的新 `nowISO()`
-     * 不得改写首次揭示发生在什么时候。
-     */
     expect(second.event.id).toBe(firstEventId);
     expect(second.event.occurredAt).toBe("2026-03-01T10:00:00.000Z");
   });
 
   it("幂等是**数据库层**的：并发/竞争请求也只留一条观测", async () => {
-    /*
-     * P0-4 的核心：上一版用 `listExposureForSegment().find()` 然后插入，
-     * 那是 check-then-insert —— 两个并发请求可以同时通过检查。
-     *
-     * 现在的实现用确定性身份 + `ON CONFLICT(id) DO NOTHING`，
-     * 因此这里直接用**同一份身份**模拟竞争：即使调用方"忘了先查"，
-     * 数据库也只会留一条。
-     */
     importCourse();
 
     const { revealExposureIdentity } = await import("@/repositories/ports");
@@ -248,23 +228,7 @@ describe("曝光写入边界：全部判定都在服务层", () => {
     expect(countRows("course_exposure_event")).toBe(1);
   });
 
-  it("P1-2：`created` 来自**原子 INSERT 结果**，不是插入前的 SELECT", async () => {
-    /*
-     * 这一条守住 P1-2 的回归，并且**真的复现竞态窗口**。
-     *
-     * 缺陷形态：先 SELECT 判断是否存在，再用"插入前是否已存在"推 `created`。
-     * 另一个连接可能在 SELECT 之后、INSERT 之前提交同一身份的行 ——
-     * 此时本次 INSERT 实际被冲突跳过（`changes === 0`），`created` 却报 `true`，
-     * 调用方会以为自己写了新观测。
-     *
-     * 复现方式：Proxy 拦截底层连接，**只**对被测方法那条 INSERT 生效；
-     * 在它执行之前，先由"另一个连接"把同一身份的行写进去。
-     * 这样竞态窗口被确定性地撑开，不需要真的多进程。
-     *
-     * 注意：缺陷实现的 SELECT 用的也是 `prepare`，因此拦截必须**只**
-     * 匹配 INSERT —— 否则竞争行会在 SELECT 之前就写进去，那样连缺陷
-     * 实现也能给出正确答案，测试就失去了判据力（实测踩到）。
-     */
+  it("`created` 来自**原子 INSERT 结果**，不是插入前的 SELECT", async () => {
     importCourse();
 
     const { revealExposureIdentity } = await import("@/repositories/ports");
@@ -350,19 +314,6 @@ describe("曝光写入边界：全部判定都在服务层", () => {
   });
 
   it("**一个已验证快照**：校验与下发之间换包，绝不会返回另一份正文", () => {
-    /*
-     * 这是 P0-3 的判据。
-     *
-     * 上一版先读一次包做校验、落库曝光，然后**又解析一次** `course.json`
-     * 取正文。那两次读取之间盘上的文件可以被换掉，于是"校验过的内容"
-     * 与"下发的内容"不是同一份 —— 而曝光会声称它对应被校验的那一版。
-     *
-     * 现在校验与下发共用同一次读取的结果（`integrity.content`），
-     * 因此这条路径上不存在第二次读盘。
-     *
-     * 判据用**确定性**的方式证明：在 `appendExposure` 的那一刻换掉盘上
-     * 的正文，然后断言下发的仍是校验时那一份。
-     */
     importCourse();
     const originalChecksum = repos.courses.getPackage(COURSE_ID)!.manifestChecksum;
 
@@ -378,7 +329,7 @@ describe("曝光写入边界：全部判定都在服务层", () => {
   });
 
   it("**一个已验证快照（确定性）**：写入那一刻换包，绝不会返回另一份正文", () => {    /*
-     * 这是 P0-3 最强的一条判据。
+     * 检查同一次请求的读取次数。
      *
      * 它不依赖"恰好没读到"这种偶然，而是**主动**在写入曝光的那一刻
      * 换掉盘上的 `course.json`。若实现是"校验一次、下发前再读一次"，
@@ -442,11 +393,6 @@ describe("曝光写入边界：全部判定都在服务层", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    /*
-     * 四个字段必须互相对齐（P0-3 第 4 条）：
-     * 校验和 ↔ 索引登记值；内容版本 ↔ 请求版本 ↔ 索引版本；
-     * 段身份 ↔ 请求的 segmentId。
-     */
     expect(result.contentChecksum).toBe(repos.courses.getPackage(COURSE_ID)!.manifestChecksum);
     expect(result.indexedContentVersion).toBe(1);
     expect(result.content.courseContentVersion).toBe(1);
@@ -511,7 +457,6 @@ describe("曝光写入边界：全部判定都在服务层", () => {
 });
 
 // ===========================================================================
-// 二、失败关闭：正文绝不从不被求证的状态下发
 // ===========================================================================
 
 describe("揭示失败关闭：任何判定不过都不下发正文", () => {
@@ -660,7 +605,6 @@ describe("揭示失败关闭：任何判定不过都不下发正文", () => {
 });
 
 // ===========================================================================
-// 三、揭示曝光的接触语义（P0-5）+ 回退约束
 // ===========================================================================
 
 describe("reveal_requested 的接触语义（潜在接触，不是已确认看过）", () => {
@@ -694,13 +638,6 @@ describe("reveal_requested 的接触语义（潜在接触，不是已确认看�
   }
 
   it("**只有** reveal_requested ⇒ uncertain（潜在接触），绝不是 pristine", () => {
-    /*
-     * P0-5 的核心判据。
-     *
-     * 请求只说明"学习者要求看"，不证明他读到了。因此结论必须是
-     * `uncertain`（无法证明仍未见）—— 而不是 `exposed`（已证明接触），
-     * 更绝不是 `pristine`（完全没接触过）。
-     */
     importPaper();
     importCourse();
 
@@ -856,7 +793,6 @@ describe("reveal_requested 的接触语义（潜在接触，不是已确认看�
 });
 
 // ===========================================================================
-// 四、伴随视图只读：列表页绝不下发正文
 // ===========================================================================
 
 describe("伴随视图：只有身份与状态，没有正文", () => {
@@ -870,7 +806,6 @@ describe("伴随视图：只有身份与状态，没有正文", () => {
     expect(view.packageTrustworthy).toBe(true);
     expect(view.segments.length).toBeGreaterThan(0);
 
-    // 序列化后绝不含正文。
     const serialized = JSON.stringify(view);
     expect(serialized).not.toContain(FIXTURE_READING_TEXT);
     // 也不含合成中文段落 / 参考译文。
@@ -883,11 +818,6 @@ describe("伴随视图：只有身份与状态，没有正文", () => {
   });
 
   it("揭示过的段标记为「请求过阅读」，而不是「已看过」", () => {
-    /*
-     * P0-5：揭示只记录"请求过"，它不证明读过。
-     * 因此界面的措辞必须是潜在接触（`potential_contact`），
-     * 而不是已确认看过（`confirmed_seen`）。
-     */
     importCourse();
 
     const before = getCourseCompanionView(repos, PROFILE_ID, COURSE_ID)!;
@@ -974,13 +904,7 @@ describe("伴随视图：只有身份与状态，没有正文", () => {
   });
 });
 
-/**
- * P0-1：服务端风险重确认。
- *
- * 这一组证明"UI 确认面板不是安全边界"：学习者确认的是**页面渲染时**
- * 的风险，而服务端必须在写入曝光之前重新评估，并在风险变化时拒绝。
- */
-describe("揭示前的服务端风险重确认（P0-1）", () => {
+describe("揭示前的服务端风险重确认", () => {
   const PAPER_ID = "fixture-cet6-2024-12-v1";
   const SECTION = "reading.careful_reading";
 
@@ -1122,11 +1046,6 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
   });
 
   it("**确认过的风险与下发的正文属于同一次请求状态**", () => {
-    /*
-     * P0-1 第 8 条：确认的风险、校验的包、下发的正文必须指向同一份状态。
-     *
-     * 判据是响应里三个字段互相对齐：指纹 ↔ 内容校验和 ↔ 内容版本。
-     */
     importCourse();
     const risk = computeRevealRisk(repos, COURSE_ID, SEGMENT_ID);
     const record = repos.courses.getPackage(COURSE_ID)!;
@@ -1149,10 +1068,6 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
   });
 
   it("**页面 GET 之后新建链接** ⇒ 揭示被拒（端到端的竞态场景）", () => {
-    /*
-     * 这是 P0-1 最完整的场景：学习者在"没有关联真题"的状态下确认，
-     * 随后有人新建链接，揭示必须被拒。
-     */
     importPaper();
     importCourse();
 
@@ -1216,7 +1131,7 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
   });
 
   /**
-   * Round 3 P3：指纹必须**完整绑定**被确认的风险上下文。
+   * 指纹必须**完整绑定**被确认的风险上下文。
    *
    * ── 这一组守的两条具体缺陷 ──
    *
@@ -1396,9 +1311,9 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
   });
 
   /**
-   * P1-M：一段材料指向同一份卷子的**多个语义目标**时必须全部显示。
+   * 一段材料指向同一份卷子的**多个语义目标**时必须全部显示。
    *
-   * ── 独立审查复现的缺陷 ──
+   * ── 回归测试覆盖的缺陷 ──
    *
    * 投影按 paperId 分组后做了 `if (byPaper.has(link.paperId)) continue;`，
    * 于是同一段材料指向同一份卷子的第 1 组、第 2 组、整个大题时，
@@ -1407,7 +1322,7 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
    *
    * 这不是"信息过载"，而是**知情同意的范围被悄悄缩小**。
    */
-  describe("P1-M · 同一段材料的多个语义目标必须全部显示", () => {
+  describe("同一段材料的多个语义目标必须全部显示", () => {
     /** 三段阅读篇章对应的 section 都存在（仔细阅读）。 */
     const SECTION_CAREFUL = "reading.careful_reading";
     const SECTION_MATCHING = "reading.matching";
@@ -1467,7 +1382,6 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       expect(label, "必须出现第 1 组").toContain("第 1 组");
       expect(label, "必须出现第 2 组").toContain("第 2 组");
       expect(label, "必须出现整个大题").toContain("整个大题");
-      // 诚实计数：明确说"共 3 个目标"，而不是含糊的"多个"。
       expect(label, "必须给出诚实条数").toContain("共 3 个目标");
     });
 
@@ -1510,14 +1424,6 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       const label = risk.papers[0].targetLabel;
       expect(label, "section 粒度").toContain("整个大题");
       expect(label, "group 粒度").toContain("第 1 组");
-      /*
-       * question 粒度：界面上出现的是**题目 id 本身**（`q47`），
-       * 而不是"第 3 题"这种人工编号。
-       *
-       * 这是有意的诚实：`questionId` 是包内的稳定标识，而"第几题"是
-       * 卷面序号 —— 两者不是一回事。编一个"第 N 题"会比显示 id
-       * 更漂亮，但那是**猜测**，因此不做。
-       */
       expect(label, "question 粒度（显示题目 id，不猜卷面序号）").toContain("q47");
       expect(label, "三个粒度都在").toContain("共 3 个目标");
     });
@@ -1570,17 +1476,8 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       expect(twoTargets.papers[0].targetLabel).toContain("共 2 个目标");
     });
 
-  /**
-   * P2-A / P2-B：学习者可见的失败消息不得泄露内部信息。
-   *
-   * 两条独立审查发现：
-   * - P2-A：`risk.unprovableReason` 会原样到达浏览器，而它可能带磁盘路径；
-   * - P2-B：漂移错误消息里拼了截断的 manifest 校验和。
-   *
-   * 两者的共同点：**服务层判定完全正确**，但把内部细节泄漏到了界面上。
-   */
   describe("P2 · 学习者可见消息的显示安全", () => {
-    it("P2-A：不可求证原因**不含**磁盘路径或私有目录名", async () => {
+    it("不可求证原因**不含**磁盘路径或私有目录名", async () => {
       importCourse();
       // 把包目录删掉 ⇒ 走 `readCoursePackageIntegrity` 的失败分支。
       rmSync(join(contentRoot, "courses", COURSE_ID), { recursive: true, force: true });
@@ -1597,7 +1494,7 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       expect(containsPathLeak(reason), `不可求证原因不得含路径痕迹：${reason}`).toBe(false);
     });
 
-    it("P2-A：消毒函数本身能抹掉各类路径形态", async () => {
+    it("消毒函数本身能抹掉各类路径形态", async () => {
       const { sanitizeDisplayText, containsPathLeak } = await import("@/lib/display-safety");
 
       const cases = [
@@ -1617,7 +1514,7 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       }
     });
 
-    it("P2-B：漂移错误消息**不含**校验和片段，但保留可行动说明", () => {
+    it("漂移错误消息**不含**校验和片段，但保留可行动说明", () => {
       importCourse();
       const manifestPath = courseManifestPath();
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
@@ -1639,7 +1536,7 @@ describe("揭示前的服务端风险重确认（P0-1）", () => {
       expect(reason, "必须告诉用户该怎么做").toMatch(/重新导入/);
     });
 
-    it("P2-B：漂移的揭示错误消息**不含**校验和片段", () => {
+    it("漂移的揭示错误消息**不含**校验和片段", () => {
       importCourse();
       const manifestPath = courseManifestPath();
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;

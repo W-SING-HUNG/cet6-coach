@@ -1,27 +1,4 @@
 #!/usr/bin/env node
-/**
- * A3 受控课程接入 · **合成端到端证明**（`pnpm course:a3-proof`）。
- *
- * ── 它证明任务书 Validation 一节的十项 ──
- *
- * | # | 要求 | 本脚本的证明方式 |
- * | --- | --- | --- |
- * | 1 | A1 → 候选 → A2 审核 → A3 预演 → 晋升 → 导入 → 建链 → Companion | 真实磁盘 + 真实数据库走完整条链 |
- * | 2 | 三项写操作确实需要三次独立授权 | 缺 `confirmed` / `commit` 的调用一律被拒 |
- * | 3 | 每个写权限可被更低权限会话拒绝 | A1/A2 能力对象**没有**那些方法 |
- * | 4 | 首次 v8→v9 合成数据库迁移正确 | 真实 v8 库（从生产 DDL 切出）跑完整迁移 |
- * | 5 | 备份与恢复演练真实有效 | `VACUUM INTO` 快照被实际打开读回；与普通复制形成对照 |
- * | 6 | 晋升/导入/建链失败、重复提交、陈旧数据、目标冲突 | 逐项故障注入 |
- * | 7 | 课程材料、数据库及真题内容没有泄漏 | 响应/错误/终端输出断言无绝对路径与正文 |
- * | 8 | 既有 A1/A2 与主应用回归不退化 | 由 vitest / Playwright 套件覆盖（本脚本断言源码级隔离） |
- * | 9 | Playwright 通过真实本地服务完成使用者操作 | 由 `e2e/course-a3-workbench.spec.ts` 覆盖 |
- * | 10 | 未执行任何真实材料导入或真实数据库写入 | 全程 `os.tmpdir()` 隔离根 + 合成夹具 |
- *
- * ── 纪律 ──
- *
- * 全部合成夹具、隔离临时根。**不读任何真实课程材料、不碰 `data/cet6.db`、
- * 不起真实 HTTP 服务器**（那由 Playwright 覆盖）。
- */
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { openDatabase } from "@/db/client";
-import { SCHEMA_SQL } from "@/db/schema";
+import { SCHEMA_SQL, SCHEMA_VERSION } from "@/db/schema";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import type { Repositories } from "@/repositories/ports";
 import { runCourseIntake } from "@/content/course-pipeline";
@@ -203,19 +180,6 @@ async function main(): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "cet6-a3-proof-"));
   const previousContentRoot = process.env.CET6_CONTENT_ROOT;
   const previousDbPath = process.env.CET6_DB_PATH;
-  /**
-   * ── 隔离缺陷（本轮实测抓到并修复）──
-   *
-   * `CET6_DB_PATH` 早先只在**第四节**（导入）之前才设置。但第二节的
-   * `linkCanonical` 会经 `previewA3 → readImportState → getDbFile()`
-   * 读一次数据库 —— 那一刻 `CET6_DB_PATH` 还是空的，于是 `getDbFile()`
-   * 回落到默认库 `<cwd>/data/cet6.db`，**在仓库里凭空造出一个 v9 空库**。
-   *
-   * 它不会报错、也不会影响任何断言（空库读出来就是"未导入"），因此
-   * 全部 90 项照过 —— 又一个"隔离边界断言作用域小于它声称范围"的例子。
-   *
-   * 修复：**在任何步骤开始之前**把两个环境变量都指到临时根。
-   */
   process.env.CET6_DB_PATH = join(root, "cet6.db");
   process.env.CET6_CONTENT_ROOT = root;
   /**
@@ -560,7 +524,7 @@ async function main(): Promise<void> {
 
     // ═══════════════════════════════════════════════════════════════════
     console.log("");
-    console.log("四、A3-b 导入索引（首次 v8 → v9 迁移 + 备份）");
+    console.log("四、A3-b 导入索引（首次从 v8 迁移到当前版本 + 备份）");
     // ═══════════════════════════════════════════════════════════════════
 
     /*
@@ -609,7 +573,7 @@ async function main(): Promise<void> {
         | { id: string; v: number }
         | undefined;
       db.close();
-      check("库版本已从 v8 前进到 v9", Number(version) === 9, `version=${version}`);
+      check("库版本已从 v8 前进到当前版本", Number(version) === SCHEMA_VERSION, `version=${version}`);
       check("课程层表已创建", hasCourseTable);
       check("课程索引行已写入", row?.id === courseId && row?.v === 1, JSON.stringify(row));
     }
@@ -986,17 +950,6 @@ async function main(): Promise<void> {
       "产物只落在临时根内",
       existsSync(contentRoot) && existsSync(dbFile) && !existsSync(join(process.cwd(), "a3-proof-out")),
     );
-    /*
-     * ── 最强的一条隔离判据：**仓库里不得出现默认库** ──
-     *
-     * 早先这一节只断言"我用的 dbFile 在临时目录"，却**没有**断言
-     * "没有别的东西在仓库里造库"。实测因此漏掉一个真实泄漏：
-     * 第二节的 `linkCanonical` 在 `CET6_DB_PATH` 尚未设置时经
-     * `getDbFile()` 回落到 `<cwd>/data/cet6.db`，凭空造出一个 v9 空库，
-     * 而 90 项断言照过（空库读出来就是"未导入"）。
-     *
-     * 现在直接判仓库路径：它必须**不存在**。
-     */
     const defaultDb = join(process.cwd(), "data", "cet6.db");
     check(
       "仓库里**没有**被造出默认库 data/cet6.db",

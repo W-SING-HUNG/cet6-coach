@@ -1,188 +1,261 @@
+import { CoachPick } from "@/components/coach-pick";
+import { coachHome } from "@/services/coach";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, Layers } from "lucide-react";
+import { ArrowRight, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, Repeat2, TimerReset } from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
-import { todayISO } from "@/lib/date";
+import { listReadingRetests } from "@/services/reading-retest";
+import { formatDisplayDate, relativeDay, todayISO } from "@/lib/date";
+import { PageHeader, Panel } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/states";
-import { Button } from "@/components/ui/button";
 import { SKILL_LABELS } from "@/domain/types";
-import { relativeDay } from "@/lib/date";
+import { getPlannedReadingReview } from "@/services/plan";
+import { getReviewLibrary } from "@/services/drill-reminders";
+import { nextVerificationDate, noteRestStatus } from "@/services/note-review";
+import { NoteLibrary } from "./note-library";
 
 export const metadata = { title: "复习" };
 export const dynamic = "force-dynamic";
 
-/**
- * Review —— "现在什么值得我注意"。
- *
- * ── v1 的问题 ──
- * 它先花一整块篇幅解释"这个队列怎么实现的"（固定间隔、FSRS 字段已预留、
- * 启用后可看板会变），然后才给出到期列表。那是**实现说明**，
- * 不是学习者的决策依据。学习者打开这一页只想知道：
- * 现在有没有该复习的、有几项、都是什么。
- *
- * ── v2 的排序：可行动项优先 ──
- * 1. 到期项（可立即行动）—— 最上层，最显眼，直接可进入。
- * 2. 即将到期（不可行动但有信息价值）—— 收在下面，压缩为单行列表。
- * 3. 诚实说明（固定间隔、不推断掌握度）—— 移到末尾，缩短为一句。
- *
- * ── 诚实性边界（不得越过的措辞）──
- * 复习队列是"错题次日重现"的**固定间隔**规则，不是记忆强度调度。
- * 因此这一页**不**说"你快要忘了"这类推断 —— 系统并不知道遗忘程度；
- * 它只知道某题到了重现时间。同理不得把"错过 1 次"写成"没掌握"。
- */
-export default async function ReviewPage() {
+const primaryLink = "group inline-flex min-h-11 w-fit items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-surface-raised transition-colors hover:bg-accent-hover";
+
+export default async function ReviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ taskId?: string | string[] }>;
+}) {
   const repos = getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
+  const profileId = state.profile.id;
   const today = todayISO();
-  const due = repos.review.getDueItems(state.profile.id, today);
-  const all = repos.review.listAll(state.profile.id);
-  const upcoming = all.filter((item) => item.dueOn > today);
+  const { taskId } = await searchParams;
+  if (taskId !== undefined) {
+    const review = typeof taskId === "string" ? getPlannedReadingReview(repos, profileId, taskId, today) : null;
+    const nextItem = review?.pending[0];
+    const unavailable = review ? review.total - review.answered - review.pending.length : 0;
+    return (
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+        <PageHeader
+          title="今日阅读复做"
+          lead={nextItem ? "一题一题做。每次提交后，先看答案和下次复做日期，再继续。" : undefined}
+        />
+        {review && nextItem ? (
+          <Panel className="flex flex-col gap-4" aria-labelledby="next-review-heading">
+            <div>
+              <p className="tabular text-[13px] text-content-soft">
+                今日安排 {review.total} 题 · 已做 {review.answered} 题 · 全组预计 {review.task.estimatedMinutes} 分钟
+              </p>
+              <progress className="my-3 block h-2 w-full overflow-hidden rounded-full accent-accent" max={review.total} value={review.answered} aria-label="今日复做进度" />
+              {unavailable > 0 ? <p className="mt-1 text-[13px] text-content-soft">其中 {unavailable} 题暂时不可用，可以先做下面这道。</p> : null}
+              <h2 id="next-review-heading" className="mt-4 text-lg font-semibold text-content">
+                {nextItem.label}
+              </h2>
+            </div>
+            <Link
+              href={`/review/reading/${encodeURIComponent(nextItem.id)}?taskId=${encodeURIComponent(review.task.id)}`}
+              prefetch={false}
+              className={primaryLink}
+            >
+              {review.answered === 0 ? "开始今日复做" : "继续今日复做"}
+              <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+            </Link>
+          </Panel>
+        ) : (
+          <EmptyState
+            title={review?.task.status === "completed" ? "今日阅读复做已完成" : "此复做安排当前不可用"}
+            description={review?.task.status === "completed" ? "回到今日计划，看看接下来做什么。" : "回到今日计划查看最新任务。"}
+            action={<Link href="/today" className={primaryLink}>回到今日计划 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" /></Link>}
+          />
+        )}
+        {nextItem ? <Link href="/today" className="inline-flex min-h-10 w-fit items-center text-sm font-medium text-accent hover:underline">回到今日计划</Link> : null}
+      </div>
+    );
+  }
+
+  const reading = listReadingRetests(repos, profileId, today);
+  const notes = getReviewLibrary(repos, profileId, today).map(note => ({
+    ...note, paperPractice: undefined, checkOn: nextVerificationDate(note),
+  }));
+  const legacyDue = repos.review.getDueItems(profileId, today);
+  const legacyUpcoming = repos.review.listAll(profileId).filter((item) => item.dueOn > today);
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="border-b border-edge pb-5">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[30px]">
-              复习队列
-            </h1>
-            <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-content-soft">
-              做错的内容会自动进入这里。这一页只回答一件事：<strong className="font-medium text-content">现在有没有该复习的</strong>。
-            </p>
-          </div>
+      <PageHeader
+        title="复习队列"
+        lead="从「今日」按时间完成当天的安排。有余力时，也可以在这里选一题加练。"
+        aside={
+          <dl className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-lg border border-edge bg-surface-raised px-5 py-3">
+            <Metric label="阅读待复做" value={reading.due.length} />
+            <Metric label="即将到期" value={reading.upcoming.length} />
+            <Metric label="阅读已完成" value={reading.completedCount} />
+          </dl>
+        }
+      />
 
-          <div className="flex shrink-0 gap-6">
-            <Metric label="今天到期" value={due.length} tone={due.length > 0 ? "accent" : "neutral"} />
-            <Metric label="队列总数" value={all.length} />
-          </div>
+      <CoachPick home={coachHome(repos, profileId, today, state.skillProfile)} source="review" />
+
+      <NoteLibrary notes={notes} today={today} mode={noteRestStatus(repos, profileId, today)} />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <section aria-labelledby="reading-due-heading">
+            <h2 id="reading-due-heading" className="mb-3 flex items-center gap-2 text-lg font-semibold text-content">
+              <TimerReset aria-hidden className="size-5 text-accent" />到期的阅读错题
+            </h2>
+            {reading.due.length > 0 ? (
+              <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
+                {reading.due.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 transition-colors hover:bg-surface">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium text-content">{item.label}</p>
+                      <p className="mt-1 text-[13px] text-content-soft">
+                        {relativeDay(item.dueOn, today)}到期
+                        {item.reps > 0 ? ` · 已连续答对 ${item.reps} 次` : ""}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/review/reading/${encodeURIComponent(item.id)}`}
+                      prefetch={false}
+                      aria-label={`复做 ${item.label}`}
+                      className={primaryLink}
+                    >
+                      开始复做 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                className="border-solid border-edge py-10"
+                icon={
+                  <span aria-hidden className="relative grid size-16 place-items-center rounded-full bg-accent-soft text-accent">
+                    <BookOpenCheck className="size-8" strokeWidth={1.7} />
+                    <span className="absolute -top-1 right-0 size-3 rounded-full bg-amber-300" />
+                  </span>
+                }
+                title="今天没有到期的阅读错题"
+                description={
+                  reading.upcoming.length > 0
+                    ? `下一题将在 ${formatDisplayDate(reading.upcoming[0].dueOn)} 到期。`
+                    : reading.blocked.length ? "有部分题目暂停复做，详情见下方提示。"
+                      : "在软件里做真题阅读时，答错的题目会在次日进入复做。"
+                }
+                action={
+                  <Link
+                    href="/today"
+                    className={primaryLink}
+                  >
+                    回到今日计划 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+                  </Link>
+                }
+              />
+            )}
+          </section>
+
+          {reading.upcoming.length > 0 ? (
+            <section aria-labelledby="reading-upcoming-heading">
+              <h2 id="reading-upcoming-heading" className="mb-3 text-base font-semibold text-content">
+                即将到期的阅读错题 <span className="text-[13px] font-normal text-content-soft">{reading.upcoming.length} 题</span>
+              </h2>
+              <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
+                {reading.upcoming.slice(0, 12).map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+                    <span className="min-w-0 break-words text-content">{item.label}</span>
+                    <span className="text-[13px] text-content-soft">{formatDisplayDate(item.dueOn)}</span>
+                  </li>
+                ))}
+                {reading.upcoming.length > 12 ? (
+                  <li className="px-4 py-2.5 text-[13px] text-content-soft">还有 {reading.upcoming.length - 12} 题将在到期时显示。</li>
+                ) : null}
+              </ul>
+            </section>
+          ) : null}
+
+          {reading.blocked.length > 0 ? (
+            <section aria-labelledby="blocked-reading-heading">
+              <h2 id="blocked-reading-heading" className="mb-3 text-base font-semibold text-content">
+                暂时无法复做
+              </h2>
+              <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
+                {reading.blocked.map((item) => (
+                  <li key={item.id} className="px-4 py-3">
+                    <p className="break-words text-sm font-medium text-content">{item.label}</p>
+                    <p className="mt-1 text-[13px] text-content-soft">{item.message}</p>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/practice/papers" className="mt-2 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-accent hover:underline">检查试卷 <ArrowRight aria-hidden className="size-4" /></Link>
+            </section>
+          ) : null}
         </div>
-      </header>
-
-      <section aria-labelledby="due-heading">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="due-heading" className="text-[15px] font-semibold tracking-tight text-content">
-            今天到期
-            {due.length > 0 ? (
-              <span className="tabular ml-2 font-mono text-[12px] font-normal text-content-faint">
-                {due.length} 项
-              </span>
-            ) : null}
+        <Panel as="article">
+          <h2 className="flex items-center gap-2 font-semibold text-content">
+            <Repeat2 aria-hidden className="size-5 text-accent" />阅读错题怎么复习？
           </h2>
-          {due.length > 0 ? <p className="text-[12.5px] text-content-faint">按到期时间排列</p> : null}
-        </div>
+          <ol className="mt-4 space-y-4">
+            <ReviewStep icon={CalendarClock} title="次日再做一遍" note="先独立作答，提交后再对照原文找依据。" />
+            <ReviewStep icon={RefreshCw} title="答对后隔 3 天再做" note="如果答错，连续答对次数归零，次日再练。" />
+            <ReviewStep icon={CheckCheck} title="连续答对两次" note="这道题移出到期队列。换一篇新真题验证同样的方法。" />
+          </ol>
+          <Link href="/practice" className="group mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-sm bg-accent-soft text-sm font-medium text-accent transition-colors hover:bg-accent/15">
+            去练习 <ArrowRight aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+          </Link>
+        </Panel>
+      </div>
 
-        {due.length === 0 ? (
-          <EmptyState
-            icon={<Layers className="size-6" />}
-            title="今天没有需要复习的内容"
-            description={
-              all.length === 0
-                ? "还没有任何复习项。做完训练任务后，答错的内容会自动出现在这里 —— 这是正常状态，不是功能缺失。"
-                : `复习队列里有 ${all.length} 项内容，但都还没到重现的时间。`
-            }
-            action={
-              <Link href="/today">
-                <Button variant="secondary" size="sm" icon={<ArrowRight className="size-3.5" />}>
-                  去 Today 做训练
-                </Button>
+      {legacyDue.length > 0 || legacyUpcoming.length > 0 ? (
+        <section aria-labelledby="other-review-heading">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="other-review-heading" className="text-base font-semibold text-content">其他复习</h2>
+            {legacyDue.length > 0 ? (
+              <Link href="/today" className="text-sm font-medium text-accent hover:underline">
+                从今日计划开始
               </Link>
-            }
-          />
-        ) : (
-          /*
-            可行动项用宽画布的两列栅格：一屏能看到全部到期项，
-            而不是一条窄列往下排。每一项是独立可扫的条目，不是卡片。
-          */
+            ) : null}
+          </div>
           <ul className="grid gap-2.5 lg:grid-cols-2">
-            {due.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-col rounded-md border border-edge bg-surface-raised px-4 py-3"
-              >
-                <p className="text-[14px] leading-relaxed text-content">{item.prompt}</p>
-                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-edge pt-2 font-mono text-[11px] text-content-faint">
-                  <span>{SKILL_LABELS[item.skill]}</span>
-                  <span>到期 {relativeDay(item.dueOn, today)}</span>
-                  <span>已复习 {item.reps} 次</span>
-                  {item.lapses > 0 ? <span className="text-warn">错过 {item.lapses} 次</span> : null}
+            {[...legacyDue, ...legacyUpcoming.slice(0, 12)].map((item) => (
+              <li key={item.id} className="rounded-md border border-edge bg-surface-raised px-4 py-3">
+                <p className="text-sm leading-relaxed text-content">{item.prompt}</p>
+                <p className="mt-1 text-[13px] text-content-soft">
+                  {SKILL_LABELS[item.skill]} · {relativeDay(item.dueOn, today)}到期 · 已复习 {item.reps} 次
                 </p>
               </li>
             ))}
-          </ul>
-        )}
-      </section>
-
-      {upcoming.length > 0 ? (
-        <section aria-labelledby="upcoming-heading">
-          <h2
-            id="upcoming-heading"
-            className="mb-3 text-[15px] font-semibold tracking-tight text-content"
-          >
-            即将到期
-            <span className="tabular ml-2 font-mono text-[12px] font-normal text-content-faint">
-              {upcoming.length} 项
-            </span>
-          </h2>
-          {/*
-            不可行动的信息压缩为单行列表 —— 它有价值（让人知道队列在推进），
-            但不值得占用卡片级别的高度。
-          */}
-          <ul className="grid gap-x-6 gap-y-1.5 overflow-hidden rounded-md border border-edge bg-surface-raised px-4 py-3 lg:grid-cols-2">
-            {upcoming.slice(0, 12).map((item) => (
-              <li
-                key={item.id}
-                className="flex items-baseline justify-between gap-3 text-[13px]"
-              >
-                <span className="min-w-0 truncate text-content-soft">{item.prompt}</span>
-                <span className="shrink-0 font-mono text-[11px] text-content-faint">
-                  {relativeDay(item.dueOn, today)}
-                </span>
-              </li>
-            ))}
-            {upcoming.length > 12 ? (
-              <li className="text-[12px] text-content-faint">还有 {upcoming.length - 12} 项未显示。</li>
+            {legacyUpcoming.length > 12 ? (
+              <li className="text-[13px] text-content-soft">还有 {legacyUpcoming.length - 12} 项将在到期时显示。</li>
             ) : null}
           </ul>
         </section>
       ) : null}
 
-      {/*
-        诚实说明放在末尾并压到一句：
-        它是必要的边界声明，但它不是这一页的主线内容。
-      */}
-      <p className="border-t border-edge pt-4 text-[12.5px] leading-relaxed text-content-faint">
-        到期规则是「错题次日重现」的固定间隔，不是基于记忆强度的自适应调度 ——
-        系统只知道某题到了重现时间，并不知道你遗忘了多少。
-        数据库字段已为 FSRS 预留，启用后这一页的行为会真正变化。
-      </p>
     </div>
   );
 }
 
-function Metric({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: number;
-  tone?: "neutral" | "accent";
-}) {
+function ReviewStep({ icon: Icon, title, note }: { icon: LucideIcon; title: string; note: string }) {
+  return (
+    <li className="flex gap-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <div>
+        <p className="text-sm font-semibold text-content">{title}</p>
+        <p className="mt-1 text-[13px] leading-relaxed text-content-soft">{note}</p>
+      </div>
+    </li>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
   return (
     <div>
-      <p className="text-[11.5px] text-content-faint">{label}</p>
-      <p
-        className={
-          tone === "accent"
-            ? "tabular mt-0.5 text-[26px] leading-none font-semibold text-accent"
-            : "tabular mt-0.5 text-[26px] leading-none font-semibold text-content"
-        }
-      >
-        {value}
-      </p>
+      <dt className="text-[13px] text-content-soft">{label}</dt>
+      <dd className="tabular mt-0.5 text-[25px] leading-none font-semibold text-content">{value}</dd>
     </div>
   );
 }

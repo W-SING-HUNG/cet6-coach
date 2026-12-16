@@ -28,34 +28,6 @@ const PRISTINE_EXPLANATION = explainPaperFreshness({
   unresolved: [],
 });
 
-/**
- * 模考**新鲜度**在界面上的真实呈现（浏览器级验证）。
- *
- * ── 被验收的那个状态 ──
- *
- * 专用实例（端口 3250，`scripts/e2e-server-freshness.ts`）把三份**合成夹具**
- * 试卷全部设为「模考保留」，并构造出三种新鲜度：
- *
- * | 试卷 | 状态 | 界面必须表现 |
- * | --- | --- | --- |
- * | 2023-06 set1 | `pristine` | 不出现任何"已接触"提示 |
- * | 2024-12 set1 | `exposed` | 明确说"已在课程中接触过"，且**不是**严格未见模考 |
- * | 2024-12 set2 | `uncertain` | 明确说"无法确认"，**不得**被呈现为 pristine |
- *
- * ── 为什么必须是独立的数据库实例 ──
- *
- * 主 E2E 实例的库里根本没有课程包、链接与曝光 —— 在那里造不出这个状态；
- * 而它的库被全部 spec 共享，临时造状态会给别的 spec 留副作用，
- * 也会让本 spec 退化成顺序依赖（同一个根因）。
- *
- * ── 内容策略 ──
- *
- * 这里出现的每一份试卷 `sourceKind` 恒为 `test_fixture`，课程 provider 恒为
- * `test_fixture_provider`。断言明确要求界面**标注**它是测试夹具 ——
- * 若夹具能在 UI 上冒充真题，那正是内容策略被破坏的证据。
- *
- * 全程使用 `baseURL: E2E_FRESHNESS_BASE_URL` 覆盖，因此不会误打到主实例。
- */
 
 const PRISTINE = E2E_FRESHNESS_PRISTINE_PAPER_ID;
 const EXPOSED = E2E_FRESHNESS_EXPOSED_PAPER_ID;
@@ -73,7 +45,6 @@ test.describe("模考新鲜度：三种状态在真题库中如实呈现", () =>
     await page.waitForLoadState("networkidle");
     await expect(page.locator("h1").first()).toContainText("真题库");
 
-    // 三份夹具都在，且来源类型必须显式标注（夹具绝不能看起来像真题）。
     expect(await page.getByText("测试夹具", { exact: true }).count()).toBeGreaterThan(0);
     await expect(page.getByText("历年真题", { exact: true })).toHaveCount(0);
 
@@ -81,18 +52,18 @@ test.describe("模考新鲜度：三种状态在真题库中如实呈现", () =>
      * ── 已接触：徽标 + 一段"为什么" ──
      *
      * 徽标只有三五个字，回答不了"为什么它不再是严格未见模考" ——
-     * 而那是 UX 验收明确要求的。因此这里同时断言两样都在：
-     * 徽标（"已接触过相关内容"）与它旁边那段解释（"经人工核验的对应关系证明…"）。
+     * 同时检查状态和判断依据。
+     * 徽标（"已接触过相关内容"）与它旁边那段解释（"根据已核验的课程记录…"）。
      */
     await expect(page.getByText("已接触过相关内容").first()).toBeVisible();
-    await expect(page.getByText(/经人工核验的对应关系证明/).first()).toBeVisible();
+    await expect(page.getByText(/根据已核验的课程记录/).first()).toBeVisible();
 
-    // 必须说明"不代表会/不会做" —— 内容事实不得被读成能力判断。
-    await expect(page.getByText(/不代表你会做或不会做/).first()).toBeVisible();
+    // 已读记录和答题结果分开统计。
+    await expect(page.getByText(/接触记录与答题表现分开统计/).first()).toBeVisible();
 
     // ── 无法确认：必须也可见，且与"已接触"是不同的说法 ──
     await expect(page.getByText("是否接触过无法确认").first()).toBeVisible();
-    await expect(page.getByText(/系统目前/).first()).toBeVisible();
+    await expect(page.getByText(/当前记录无法证明这份试卷仍是新卷/).first()).toBeVisible();
 
     await expectNoHorizontalOverflow(page, "freshness papers list");
     await shot(page, "freshness-01-list");
@@ -206,7 +177,7 @@ test.describe("模考新鲜度：三种状态在真题库中如实呈现", () =>
     page,
   }) => {
     /*
-     * ── 本用例对应评审的 A 项 ──
+     * ── 本用例对应文案一致性检查 ──
      *
      * 核心是那句**证据范围限定**：结论的依据只是"本系统内"的记录，
      * 系统**无权**断言学习者在现实世界从未见过这份材料。
@@ -294,7 +265,7 @@ test.describe("模考新鲜度：三种状态在真题库中如实呈现", () =>
     await expect(page.getByText("是否接触过无法确认").first()).toBeVisible();
 
     // 保留区块的说明必须解释这些标注的含义（否则用户不知道那是什么意思）。
-    await expect(page.getByText(/不代表你会做或不会做这些题/).first()).toBeVisible();
+    await expect(page.getByText(/标记仅反映课程接触记录，答题表现按实际作答统计/).first()).toBeVisible();
 
     await expectNoHorizontalOverflow(page, "freshness practice");
     await shot(page, "freshness-05-practice");
@@ -350,7 +321,6 @@ test.describe("模考新鲜度：三种状态在真题库中如实呈现", () =>
       await page.waitForLoadState("networkidle");
       const body = await page.locator("body").innerText();
 
-      // 原始 Markdown 强调标记：渲染后绝不应当出现。
       expect(body, `${path} 渲染出的文本含 Markdown 标记 **`).not.toContain("**");
       // 行内代码反引号同理（`**` 之外最常见的泄漏形态）。
       expect(body, `${path} 渲染出的文本含行内代码标记`).not.toContain("`");

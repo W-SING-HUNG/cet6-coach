@@ -10,7 +10,7 @@
  *
  * ── 三条纪律 ──
  *
- * 1. **不传 `allowStale`**：陈旧一律失败关闭（P1-F2 的修复核心）。
+ * 1. **不传 `allowStale`**：陈旧一律失败关闭。
  *    测试要证明的是"过期视图保存被拒"这条路真实存在。
  * 2. **不 mock 保存**：`saveDraft` 直接调生产 `saveAdjudicationReview`。
  * 3. **全部合成**：源目录、真题库、候选都在 `.e2e/a2-intake-run/` 下，
@@ -93,7 +93,6 @@ function buildSyntheticPapers(root: string): string {
   return papersDir;
 }
 
-/** 只作展示的相对标签（绝不回传绝对路径）。 */
 function relativeLabelOf(absolutePath: string): string {
   return absolutePath.split(/[\\/]/).slice(-3).join("/");
 }

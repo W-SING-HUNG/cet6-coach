@@ -18,27 +18,6 @@ import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixtu
 import { linkIdOf } from "@/repositories/sqlite/courses";
 import { nowISO } from "@/lib/date";
 
-/**
- * 包漂移（package drift）的对抗性测试 —— 本次 Review Fix 的 F1 / F4 / F6。
- *
- * ── 这一组要钉死的那条边界 ──
- *
- * 索引记录的是**导入那一刻**的事实。盘上的 `course.json` / `paper.json`
- * 随时可以被改动，而**内容版本号不会自己变**。
- * 因此"版本相等"**不足以**说明"内容还是复核时那一份"：
- *
- *   版本相等只证明"没有人正式升过版"，不证明"包没被改过"。
- *
- * 修复前的实现正是在这里 fail-open：`verifyCanonicalLink` 只 push 一条
- * warning 然后照样写入，而运行时判据只比版本 —— 于是"不改版本号直接改盘"
- * 这条路径可以创造出链接真相，也可以让一条已失真的链接继续"可用"。
- *
- * ── 为什么每个用例都必须用真实临时文件 ──
- *
- * 漂移的定义就是"盘上的字节变了"。用内存夹具或 mock 校验和都测不到它 ——
- * 那只会测到"我们以为自己比较了校验和"。因此下面全部走
- * 真实临时目录 + 真实 DB + 真实服务路径。
- */
 
 let contentRoot: string;
 let db: DbHandle;
@@ -374,7 +353,6 @@ describe("F1-E 运行时包缺失或不可读：链接不可用", () => {
 });
 
 // ---------------------------------------------------------------------------
-// F. 结构漂移：绝不只信数据库的计数/版本
 // ---------------------------------------------------------------------------
 
 describe("F1-F 结构漂移：不信数据库计数，只认当前包结构", () => {
@@ -533,7 +511,6 @@ describe("F1 概览与列表口径一致（不得一处说可用、一处说不�
 
     const overview = getCourseLinkOverview(repos, COURSE_ID);
     expect(overview.verifiedUsable).toBe(0);
-    // 段总数读不到时如实给 null（或索引计数），但绝不假装可用
     expect(overview.matchedSegmentIds).toEqual([]);
   });
 });

@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm content:validate` —— 校验私有内容库中的全部试卷包。
- *
- * 关键性质：**只读**。它不写数据库、不改内容包、不生成文件。
- * 因此在任何时候运行它都是安全的，并且在导入前运行它就是最自然的检查动作。
- *
- * 空库时必须诚实输出「0 份」并以成功退出 —— 空内容库是合法状态，
- * 不是错误。绝不能为了"看起来有东西"而伪造内容。
- */
 
 import { existsSync } from "node:fs";
 import { getContentRoot, getPapersDir } from "@/content/paper/paths";
@@ -35,7 +26,7 @@ function main(): void {
   const contentRoot = getContentRoot();
   const papersDir = getPapersDir();
 
-  console.log("CET-6 Coach · 私有内容库校验");
+  console.log("Summit Six · 私有内容库校验");
   console.log(`内容根：${contentRoot}`);
   console.log(`试卷目录：${papersDir}`);
   console.log("");
@@ -141,7 +132,6 @@ function main(): void {
     console.log(`    manifest sha256: ${result.checksum?.slice(0, 16)}…`);
     for (const warning of result.warnings) console.log(`    ! ${warning}`);
 
-    // 内容策略提醒：非真题来源必须显式暴露，防止夹具冒充真题
     if (result.sourceKind === "test_fixture") {
       console.log(`    ! 这是测试夹具（test_fixture），不会被当作真题使用`);
     } else if (result.sourceKind === "sample") {
@@ -154,7 +144,6 @@ function main(): void {
   const failed = results.length - ok;
   const real = results.filter((result) => result.sourceKind === "real_past_paper").length;
   // 三种核验状态分开计数。
-  // 早先把「非 verified」全部算成 unverified，会让 partially_verified 的卷子
   // 在汇总里被显示为"未核验"，与上方逐包的明细自相矛盾。
   const unverified = results.filter(
     (result) => result.sourceKind === "real_past_paper" && result.verificationStatus === "unverified",
