@@ -1,55 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { CET6_EXAM_DATE } from "@/domain/exam-facts";
+import { addDays, todayISO } from "@/lib/date";
 import { attachErrorCollectors } from "./helpers";
 
-/**
- * 学习设置：保存真的落库，刷新之后还在，非法值被拒绝。
- *
- * ── 为什么这个 spec 现在才有 ──
- *
- * `/settings` 此前只被布局与响应式 spec **渲染**过一次（断言 gutter 与标题），
- * 两条保存路径 `updateGoalAction` / `updatePreferencesAction` 既没有浏览器覆盖，
- * 也没有单元测试覆盖 —— 也就是说"改完点保存，计划按新目标重建"这句产品承诺，
- * 在此之前没有任何自动化证据。
- *
- * ── 它守的是什么（按重要性）──
- *
- * 1. **保存真的写入数据库，而不是只在前端改了个 state。**
- *    判据是 `reload()` 之后值仍在。只断言"点了保存出现成功文案"是测不到这一点的：
- *    一个把 `router.refresh()` 去掉、或把 Server Action 换成假实现的回归，仍然会让
- *    成功文案出现。
- * 2. **两组设置互相独立。** 改考试目标不得顺带重置学习时间（反之亦然）。
- *    这是 `SettingsForms` 把两个 `<section>` 分成两份表单的理由，值得断言。
- * 3. **非法值被拒绝，且不写入。** 目标分数低于 220 时服务端 schema 会拒绝；
- *    界面必须给出错误文案，并且库里的旧值不能被改掉。
- * 4. **没有修改时保存键不可用。** 这既是工效，也挡住"空提交"这类无意义写入。
- *
- * ── 数据隔离 ──
- *
- * 本 spec 跑在默认 `playwright.config.ts` 的主实例上（合成夹具试卷、独立数据库
- * `.e2e/cet6-e2e.db`），与日常开发库 `data/cet6.db` 完全隔离。
- *
- * 它**不**假设文件名顺序：前置状态（onboarding + 诊断）由本文件自己通过真实
- * 界面建立，而不是复用 `flow.spec.ts` 留下的状态。早先的布局 spec 曾因为
- * 依赖执行顺序而在单跑时假失败，那是同一类缺陷。
- */
-
-/**
- * 把「1 小时 4 分」/「57 分钟」/「60」这类文本解析成分钟数。
- *
- * 三种形态都要支持，因为它们出现在不同的地方：`Field` 的 label 后缀是
- * `minutesLabel()` 的完整形态（「1 小时」），而 `MinuteChips` 的按钮文字只有
- * 裸数字（「60」）。早先只处理前两种，于是读档位时抛了「无法从「60」解析」。
- */
-function parseMinutesLabel(label: string): number {
-  const trimmed = label.trim();
-  if (/^\d+$/.test(trimmed)) return Number(trimmed);
-
-  const hours = /(\d+)\s*小时/.exec(trimmed);
-  const minutes = /(\d+)\s*分/.exec(trimmed);
-  if (!hours && !minutes) throw new Error(`无法从「${label}」解析分钟数`);
-  return (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0);
-}
 
 test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
   /* 前置状态只建一次：三条用例共用同一个已 onboard 的实例。 */
@@ -112,13 +64,12 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     const preferences = page.locator("section", { has: page.getByRole("heading", { name: "常规可投入时间" }) });
 
     /* ── 记录学习时间的当前值，用于证明两组设置互相独立 ── */
-    const weekdayChip = preferences
-      .locator("div")
-      .filter({ has: page.locator('label:text-is("工作日每天")') })
-      .locator('button[aria-pressed="true"]');
-    const weekdayBefore = parseMinutesLabel(await weekdayChip.first().innerText());
+    const weekday = preferences.getByRole("slider", { name: "工作日每天" });
+    const weekdayBefore = await weekday.inputValue();
 
-    /* ── 改考试目标 ── */
+    /* ── 确定了下一场考试后，可以恢复按日期备考 ── */
+    const studyMode = goalSection.getByLabel("备考方式");
+    const newExamDate = addDays(todayISO(), 120);
     const scoreInput = goalSection.locator('input[type="number"]');
     const scoreBefore = await scoreInput.inputValue();
     const newScore = scoreBefore === "620" ? "635" : "620";
@@ -127,6 +78,8 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     const saveGoal = goalSection.getByRole("button", { name: "保存目标" });
     await expect(saveGoal, "未修改时保存键应不可用").toBeDisabled();
 
+    await studyMode.selectOption("exam");
+    await goalSection.getByLabel("考试日期").fill(newExamDate);
     await scoreInput.fill(newScore);
     await expect(saveGoal, "修改后保存键应可用").toBeEnabled();
     await saveGoal.click();
@@ -144,19 +97,18 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
       "刷新后目标分数应仍为新值 —— 否则保存没有落库",
     ).toHaveValue(newScore);
 
-    /* ── 考试日期不得因为改分数而漂移（单一事实来源）── */
-    await expect(goalSectionAfter.locator('input[type="date"]')).toHaveValue(CET6_EXAM_DATE);
+    await expect(goalSectionAfter.getByLabel("备考方式")).toHaveValue("exam");
+    await expect(goalSectionAfter.getByLabel("考试日期")).toHaveValue(newExamDate);
 
     /* ── 学习时间没有被这次保存影响 ── */
-    const weekdayAfter = parseMinutesLabel(
-      await page
-        .locator("div")
-        .filter({ has: page.locator('label:text-is("工作日每天")') })
-        .locator('button[aria-pressed="true"]')
-        .first()
-        .innerText(),
-    );
-    expect(weekdayAfter, "改考试目标不应改动学习时间").toBe(weekdayBefore);
+    await expect(weekday, "改考试目标不应改动学习时间").toHaveValue(weekdayBefore);
+
+    await goalSectionAfter.getByLabel("备考方式").selectOption("ongoing");
+    await goalSectionAfter.getByRole("button", { name: "保存目标" }).click();
+    await expect(goalSectionAfter.getByText("考试目标已保存，今日计划已按新目标重建。")).toBeVisible();
+    await page.reload();
+    await expect(goalSectionAfter.getByLabel("备考方式")).toHaveValue("ongoing");
+    await expect(goalSectionAfter.getByLabel("考试日期")).toHaveCount(0);
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);
@@ -172,48 +124,76 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     const saveTimes = preferences.getByRole("button", { name: "保存时间" });
     await expect(saveTimes, "未修改时保存键应不可用").toBeDisabled();
 
-    /* 工作日那一组 chip（周末是另一组，两者独立） */
-    const weekdayField = page.locator("div").filter({ has: page.locator('label:text-is("工作日每天")') });
-    const chips = weekdayField.locator("button[aria-pressed]");
-    expect(await chips.count(), "时间档位必须存在").toBeGreaterThan(0);
+    const weekday = preferences.getByRole("slider", { name: "工作日每天" });
+    const weekend = preferences.getByRole("slider", { name: "周末每天" });
+    const before = await weekday.inputValue();
+    const weekendBefore = await weekend.inputValue();
+    await weekday.press(before === "0" ? "ArrowRight" : "ArrowLeft");
+    await expect(saveTimes).toBeEnabled();
+    await preferences.getByRole("button", { name: "撤销修改" }).click();
+    await expect(weekday).toHaveValue(before);
+    await expect(saveTimes).toBeDisabled();
 
-    const currentMinutes = parseMinutesLabel(
-      await weekdayField.locator('button[aria-pressed="true"]').first().innerText(),
-    );
-
-    /*
-     * 挑一个与当前不同的档位。不依赖 onboarding 的默认值：默认值属于产品
-     * 承诺，会随产品调整，而"选一个不同的档位"永远成立。
-     */
-    const candidates = [30, 45, 60, 90, 120];
-    const target = candidates.find((value) => value !== currentMinutes);
-    if (target === undefined) throw new Error(`没有可用的不同档位（当前 ${currentMinutes}）`);
-
-    await weekdayField.getByRole("button", { name: String(target), exact: true }).first().click();
-
-    await expect(saveTimes, "选择新档位后保存键应可用").toBeEnabled();
+    // 手输支持非整档分钟数。越界、空值和取消都不能写入。
+    const edit = preferences.getByRole("button", { name: /工作日每天.*手动输入/ });
+    const dialog = page.getByRole("dialog");
+    const input = dialog.getByRole("textbox");
+    const apply = dialog.getByRole("button", { name: "应用" });
+    await edit.click();
+    await expect(input).toHaveValue(before);
+    for (const invalid of ["", "-1", "1.5", "601"]) {
+      await input.fill(invalid);
+      await expect(apply).toBeDisabled();
+    }
+    await input.fill("600");
+    await expect(apply).toBeEnabled();
+    await input.press("Escape");
+    await expect(weekday).toHaveValue(before);
+    await expect(saveTimes).toBeDisabled();
+    const target = before === "77" ? "83" : "77";
+    await edit.click();
+    await input.fill(target);
+    await apply.click();
+    await expect(weekday).toHaveValue(target);
+    await expect(saveTimes).toBeEnabled();
     await saveTimes.click();
     await expect(preferences.getByText("常规时间已保存，今日计划已重建。")).toBeVisible({ timeout: 30_000 });
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
 
-    /*
-     * 刷新后的判据是**选中的档位**，不是文案里的数字：aria-pressed 由服务端
-     * 下发的新值决定，因此它同时证明了"写入"与"回读"。
-     */
-    const weekdayAfter = parseMinutesLabel(
-      await page
-        .locator("div")
-        .filter({ has: page.locator('label:text-is("工作日每天")') })
-        .locator('button[aria-pressed="true"]')
-        .first()
-        .innerText(),
-    );
-    expect(weekdayAfter, "刷新后学习时间应仍为新选择").toBe(target);
+    await expect(weekday, "刷新后保留手输的精确分钟数").toHaveValue(target);
+    await expect(weekend).toHaveValue(weekendBefore);
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);
+  });
+
+  test("可保存每周休息日并添加、移除单独的休息日期", async ({ page }) => {
+    await page.goto("/settings");
+    const section = page.locator("section", { has: page.getByRole("heading", { name: "常规可投入时间" }) });
+    const weekly = section.getByLabel("每周固定休息");
+    const initialWeekly = await weekly.inputValue();
+    const updatedWeekly = initialWeekly === "3" ? "2" : "3";
+    const restDate = addDays(todayISO(), 13);
+
+    await weekly.selectOption(updatedWeekly);
+    await section.getByLabel("提前安排休息日期").fill(restDate);
+    await section.getByRole("button", { name: "添加", exact: true }).click();
+    await section.getByRole("button", { name: "保存时间" }).click();
+    await expect(section.getByText("常规时间已保存，今日计划已重建。")).toBeVisible();
+    await page.reload();
+    await expect(weekly).toHaveValue(updatedWeekly);
+    const remove = section.getByRole("button", { name: `移除 ${restDate} 的休息安排` });
+    await expect(remove).toBeVisible();
+
+    await remove.click();
+    await weekly.selectOption(initialWeekly);
+    await section.getByRole("button", { name: "保存时间" }).click();
+    await expect(section.getByText("常规时间已保存，今日计划已重建。")).toBeVisible();
+    await page.reload();
+    await expect(weekly).toHaveValue(initialWeekly);
+    await expect(remove).toHaveCount(0);
   });
 
   test("非法目标分数被拒绝，且库里的旧值不被覆盖", async ({ page }) => {

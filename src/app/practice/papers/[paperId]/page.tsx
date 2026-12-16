@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, Clock, Headphones, Info, Lock, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Clock, Headphones, Info, Languages, Lock, PenLine, Play } from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperDetailView } from "@/services/papers";
@@ -30,16 +30,18 @@ import { PoolSwitch } from "./pool-switch";
 
 export const dynamic = "force-dynamic";
 
-/**
- * 试卷详情。
- *
- * 这个页面的首要职责是**如实呈现官方结构**，而不是尽快让用户开始刷题。
- * 因此它按官方顺序列出全部 8 个大题（即使当前包是部分内容），
- * 并明确区分三件事：
- * - 内容包里有这一部分（可以进入浏览结构）
- * - 内容包里没有这一部分（如实说缺，不假装）
- * - 执行模式还没实现（"后续阶段"，而不是一个点了没反应的按钮）
- */
+
+const PARTS = {
+  写作: { icon: PenLine, id: "paper-writing" },
+  听力: { icon: Headphones, id: "paper-listening" },
+  阅读: { icon: BookOpen, id: "paper-reading" },
+  翻译: { icon: Languages, id: "paper-translation" },
+};
+const JUMPS = [
+  ...Object.entries(PARTS).map(([title, part]) => ({ title, id: part.id })),
+  { title: "调整用途", id: "paper-pool" },
+  { title: "核对来源", id: "paper-source" },
+];
 
 const GROUP_LABELS: Record<PaperSectionType, string> = {
   writing: "作文",
@@ -70,22 +72,15 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
    * 而这次缺口的成因正是"同一条规则只有部分入口遵守"。
    */
   const startable = isPaperStartableForPractice(record);
-  /*
-   * 严格未见模考资格（**唯一判据**，domain 层纯函数）。
-   *
-   * 它与 `startable` 是**两个不同的问题**，因此刻意不是同一个谓词：
-   *   - `startable`：这份卷子的**策略池**允许它作为日常训练开始吗？（使用者的策略）
-   *   - `strictMockEligible`：系统还能诚实地说它**完全没见过**吗？（内容事实）
-   *
-   * 一份保留卷可以同时"不可开始训练"且"已接触过" —— 两个结论并存且都必须可见。
-   */
+  const readingTypes = (Object.keys(GROUP_LABELS) as PaperSectionType[])
+    .filter((type) => presentTypes.has(type) && isTrainableReadingSection(type));
   const strictMockEligible = freshness ? isPaperEligibleForStrictMock(freshness) : null;
 
   return (
     <div>
       <Link
         href="/practice/papers"
-        className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-content-faint transition-colors hover:text-content"
+        className="mb-4 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-content-soft transition-colors hover:text-content"
       >
         <ArrowLeft className="size-3.5" />
         返回真题库
@@ -115,14 +110,14 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
         <Notice tone={packageStatus === "drifted" ? "warn" : "danger"} className="mt-5" title={PACKAGE_STATUS_LABELS[packageStatus]}>
           <p>{packageIssue ?? "内容包状态异常。"}</p>
           {packageStatus === "drifted" ? (
-            <p className="mt-1.5 font-mono text-[12px] text-content-faint">pnpm content:import</p>
+            <p className="mt-1.5 font-mono text-[12px] text-content-faint">pnpm content:import --commit</p>
           ) : null}
         </Notice>
       ) : null}
 
       {content === null && packageStatus === "ok" ? (
         <Notice tone="warn" className="mt-5" title="无法解析试卷内容">
-          内容包存在但未能解析出结构，因此这里不展示任何题目。这是包的问题，不是页面问题。
+          暂时无法读取题目。请检查本机试卷包的格式并重新校验。
         </Notice>
       ) : null}
 
@@ -136,20 +131,6 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
         </Notice>
       ) : null}
 
-      {/*
-        ── 严格未见模考的事实陈述（本阶段新增）──
-
-        只在**模考保留**上出现：那份承诺只在这里被作出。
-
-        这段话刻意同时说三件事，缺一不可：
-        1. **是什么事实** —— 你在课程中看过这份卷子的哪个部分；
-        2. **它不意味着什么** —— 不代表你会做或不会做（那是表现证据的事，
-           课程曝光永远不产生表现证据）；
-        3. **所以呢** —— 它不再适合作为「严格未见」的模考材料，
-           但它仍然按照你的选择留在模考保留。
-
-        池归属**没有**被系统改动 —— 那是 使用者的策略，见下方「备考归属」。
-      */}
       {isPaperReservedForMock(record) && freshness && !strictMockEligible ? (
         <Notice
           tone="warn"
@@ -165,9 +146,15 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
         </Notice>
       ) : null}
 
-      <PaperMeta detail={detail} />
-
-      <section className="mt-8">
+      <section className="mt-6">
+        <div className="mb-5 flex flex-wrap gap-2">
+          {JUMPS.map(({ title, id }) => (
+            <a href={`#${id}`} key={id}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-edge bg-surface-raised px-3 text-sm font-medium text-content-soft transition-colors hover:border-accent/40 hover:text-accent">
+              {title}
+            </a>
+          ))}
+        </div>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <h2 className="text-[15px] font-semibold tracking-tight text-content">试卷结构</h2>
           <p className="text-[12px] text-content-faint">
@@ -175,7 +162,7 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
           </p>
         </div>
 
-        <div className="flex flex-col gap-6">
+        <div className="grid items-start gap-5 xl:grid-cols-2">
           <StructureBlock
             title="写作"
             types={["writing"]}
@@ -191,7 +178,6 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
             content={content}
             presentTypes={presentTypes}
             startable={startable}
-            accent="listening"
           />
           <StructureBlock
             title="阅读"
@@ -212,12 +198,11 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
         </div>
       </section>
 
-      <section className="mt-10 grid gap-4 lg:grid-cols-2">
+      <section id="paper-pool" className="mt-6 grid scroll-mt-24 gap-5 lg:grid-cols-2">
         <Panel>
           <h2 className="text-[15px] font-semibold tracking-tight text-content">备考归属</h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
-            刻意保留未做过的近年真题作为「模考保留」，后面才能用没见过的卷子做真实模考。
-            这是你的策略，系统不会替你判断。
+            近期没做过的真题可以留作模考。切换到「模考保留」后，系统会关闭这套卷的训练入口。
           </p>
           <div className="mt-3">
             <PoolSwitch paperId={record.id} pool={record.pool} />
@@ -261,25 +246,28 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
             于是这句话在保留卷上就是假的 —— 用户会看到一个说可以、
             却怎么点都进不去的页面。
           */}
-          {startable ? (
-            <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
-              阅读部分的三个大题<strong className="font-medium text-content">现在可以直接作答</strong> ——
-              在真题上作答、交卷、看到确定性的对错结果与正确答案。
+          {readingTypes.length === 0 ? (
+            <p className="mt-1.5 text-sm text-content-soft">这份卷子暂时没有可训练的阅读大题。</p>
+          ) : startable ? (
+            <p className="mt-1.5 text-sm leading-relaxed text-content-soft">
+              这份卷子有 {readingTypes.length} 个阅读大题<strong className="font-medium text-content">现在可以直接作答</strong>，交卷后可对照答案。
             </p>
           ) : (
             <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
               这份试卷被设为<strong className="font-medium text-content">模考保留</strong>，
-              因此不提供作答训练 —— 刻意留住没做过的真题，后面才能用真正没见过的卷子做模考。
-              想现在练它，请先在上方把它移回训练池。
+              不提供作答训练。想现在练习，可在「备考归属」中移回训练池。
             </p>
           )}
           <ul className="mt-3 space-y-1 text-[12px] text-content-faint">
-            <li>· {startable ? "可作答" : "可作答（移回训练池后）"}：选词填空、长篇阅读（匹配）、仔细阅读</li>
-            <li>· 仅浏览：听力（需要音频交互）、写作与翻译（需要主观评分）</li>
-            <li>· 后续阶段：整卷计时模考、听写与按题精听</li>
+            {readingTypes.length > 0 ? (
+              <li>· {startable ? "可作答" : "可作答（移回训练池后）"}：{readingTypes.map((type) => GROUP_LABELS[type]).join("、")}</li>
+            ) : null}
+            <li>· 仅浏览：听力、写作与翻译。可在纸上作答，听力请配合原声。</li>
+            <li>· 整卷模考：在「计划」安排日期，完成后记录用时与各项表现。</li>
           </ul>
         </Panel>
       </section>
+      <PaperMeta detail={detail} />
     </div>
   );
 }
@@ -324,7 +312,7 @@ function PaperMeta({ detail }: { detail: PaperDetail }) {
   ];
 
   return (
-    <Panel className="mt-6">
+    <Panel id="paper-source" className="mt-6 scroll-mt-24">
       <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-content">
         <Info className="size-4 text-content-faint" />
         来源与版本
@@ -333,7 +321,7 @@ function PaperMeta({ detail }: { detail: PaperDetail }) {
         {rows.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-3 border-b border-edge pb-2 text-[13px]">
             <dt className="shrink-0 text-content-faint">{row.label}</dt>
-            <dd className="min-w-0 text-right text-content-soft">{row.value}</dd>
+            <dd className="min-w-0 text-right text-content-soft [overflow-wrap:anywhere]">{row.value}</dd>
           </div>
         ))}
       </dl>
@@ -348,26 +336,25 @@ function StructureBlock({
   content,
   presentTypes,
   startable,
-  accent,
 }: {
-  title: string;
+  title: keyof typeof PARTS;
   types: PaperSectionType[];
   paperId: string;
   content: PaperDetail["content"];
   presentTypes: Set<PaperSectionType>;
   /** 这份试卷当前是否可以作为日常训练材料（池策略）。 */
   startable: boolean;
-  accent?: "listening";
 }) {
   const sections = (content?.sections ?? []).filter((section) => types.includes(section.type));
 
+  const { icon: Icon, id } = PARTS[title];
   return (
-    <div>
-      <h3 className="mb-2 flex items-center gap-2 text-[14px] font-semibold tracking-tight text-content">
-        {accent === "listening" ? <Headphones className="size-4 text-content-faint" /> : null}
+    <div id={id} className="min-w-0 scroll-mt-24">
+      <h3 className="mb-2.5 flex items-center gap-2 text-base font-semibold text-content">
+        <Icon aria-hidden className="size-5 text-accent" />
         {title}
       </h3>
-      <ul className="overflow-hidden rounded-md border border-edge bg-surface-raised">
+      <ul className="overflow-hidden rounded-lg border border-edge bg-surface-raised">
         {types.map((type) => {
           const section = sections.find((item) => item.type === type);
           const present = presentTypes.has(type);
@@ -376,7 +363,7 @@ function StructureBlock({
             : 0;
 
           return (
-            <li key={type} className="border-b border-edge px-4 py-3 last:border-b-0">
+            <li key={type} className="border-b border-edge px-4 py-4 transition-colors last:border-b-0 hover:bg-surface">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0">
                   <p className="text-[14px] text-content">
@@ -410,7 +397,7 @@ function StructureBlock({
                       startable ? (
                         <Link
                           href={`/practice/papers/${paperId}/train/${section.id}`}
-                          className="inline-flex items-center gap-1.5 rounded-sm border border-accent bg-accent-soft px-2.5 py-1.5 text-[12px] font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-accent px-3 text-[13px] font-medium text-surface-raised transition-colors hover:bg-accent-hover"
                         >
                           <Play className="size-3" />
                           开始训练
@@ -424,7 +411,7 @@ function StructureBlock({
                     ) : null}
                     <Link
                       href={`/practice/papers/${paperId}/section/${section.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-sm border border-edge-strong bg-surface-raised px-2.5 py-1.5 text-[12px] font-medium text-content transition-colors hover:border-content-faint"
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-edge-strong bg-surface-raised px-3 text-[13px] font-medium text-content transition-colors hover:border-content-faint"
                     >
                       查看结构
                       <ArrowRight className="size-3" />
@@ -444,8 +431,7 @@ function StructureBlock({
       {title === "听力" ? (
         <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-relaxed text-content-faint">
           <Clock className="mt-px size-3.5 shrink-0" />
-          听力合计 35% 卷面。可以进入各部分查看结构并播放原始录音；
-          听写与按题精听属于后续阶段。
+          听力占卷面 35%。若试卷附带音频，进入对应部分即可播放。
         </p>
       ) : null}
     </div>

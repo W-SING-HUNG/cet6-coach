@@ -1,43 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:extract` —— 私有源目录 → 可复核的候选课程包。
- *
- * ── 这条命令**不打开数据库** ──
- *
- * 它是纯文件系统操作：读源目录、抽 PDF 文本层、生成候选。
- * 匹配所需的 canonical 内容由**磁盘上的规范化真题包**提供
- * （见 `course-pipeline/canonical.ts`）—— 刻意不走 `getRepositories()`。
- *
- * 理由不只是"不需要"，而是本项目已经踩过一次的缺陷形态：一个自称只读的命令
- * 经由迁移-capable 的连接工厂打开库，**打开本身**就把 使用者的 v8 库迁成了 v9
- * （见 `content-policy/LEARNING_MODEL.md` 的只读路径约束）。这里**根本不 import 任何数据库模块**，
- * 因此"不写库"是结构性事实，而不是纪律要求。
- *
- * ── 它绝不创建 `verified` canonical 链接 ──
- *
- * 机器匹配只产**建议**。高分、精确指纹、文件名、套别号、题号都不是人工核验。
- *
- * 用法：
- *   pnpm course:extract --source <dir> --id <course-id> [选项]
- *
- * 必填：
- *   --source <dir>        私有源目录（原始课程材料所在处）
- *   --id <course-id>      课程 id（小写字母/数字/._-）
- *
- * 选填：
- *   --title <text>        课程标题（默认取 source 目录名）
- *   --provider <slug>     提供方（自由字符串，默认 "local"）
- *   --edition <text>      版次标签
- *   --content-version <n> 内容版本（对已晋升课程的语义修正才递增；默认 1）
- *   --note <text>         来源说明
- *   --rights-note <text>  权利说明（这份材料为何可合法留在本机）
- *   --papers-dir <dir>    canonical 真题包目录（默认 private-content/cet6/papers）
- *   --out <dir>           候选输出目录（默认 private-content/course-candidates）
- *   --plan <file>         人工分段计划（**显式给出即强制**；不可用则失败关闭）
- *   --no-plan             明确**忽略**已存在的计划，走自动分段
- *   --json                以 JSON 输出报告
- *   --dry-run             只清点与抽取，**不写任何文件**
- */
 
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -139,43 +100,11 @@ async function main(): Promise<void> {
 
   const sourceLabel = sourceRoot.split(/[\\/]/).filter((part) => part !== "").pop() ?? "source";
 
-  /*
-   * ── 人工分段计划：**显式可选输入** ──
-   *
-   * 自动分段仍是默认。计划只在"人明确提供了它"或"默认位置存在一份"时生效。
-   *
-   * 位置刻意**不在候选目录里**：`course:extract` 重跑会备份并替换整个候选目录，
-   * 计划放在那里会在每次重新抽取时被搬进 `.prev-*`。
-   *
-   * 计划路径**只出现在内存里** —— 它绝不进入候选文件（任务书明确禁止
-   * 持久化绝对计划路径）。候选只记录计划的**校验和**。
-   *
-   * ── F5：显式 `--plan` **必须失败关闭** ──
-   *
-   * | 情形 | 语义 |
-   * | --- | --- |
-   * | `--plan` **未提供** | 自动分段是合法的（默认路径） |
-   * | 默认位置**恰好**有一份计划 | 自动加载它（既有行为不变） |
-   * | `--plan <path>` **显式提供** | 那份计划是**强制的** |
-   *
-   * 显式给出的计划若不存在 / 读不了 / 坏 JSON / 校验不过 / 陈旧 /
-   * 绑错课程 —— 命令必须**非零退出**，且**绝不**静默改走自动分段。
-   *
-   * 原因是实测过的 fail-open：`course:extract --plan <不存在的文件>`
-   * 退出 0 并按自动分段跑。操作者以为自己的结构生效了，实际没有 ——
-   * 那正是"静默分叉"，也是本任务最不能接受的形态。
-   */
   const planPath =
     args.plan !== null
       ? resolve(args.plan)
       : join(getCourseSegmentationPlansDir(), `${args.id}.json`);
 
-  /**
-   * 显式 `--plan` 的失败关闭出口。
-   *
-   * 错误码刻意**机器可读**（`PLAN_*`），便于脚本与门禁分类，而不必解析中文句子。
-   * 消息里**只出现文件名**（绝不打印绝对路径 —— 与 F-C 同一套纪律）。
-   */
   function failClosedPlan(code: string, detail: string): never {
     const label = sanitizeForDisplay(planPath.split(/[\\/]/).pop() ?? "", 80);
     console.error(`计划失败关闭：${code}`);
@@ -251,7 +180,7 @@ async function main(): Promise<void> {
     planSource = "（默认位置没有计划 ⇒ 走自动分段）";
   }
 
-  console.log(`CET-6 Coach · 课程导入与匹配流水线（course:extract）`);
+  console.log(`Summit Six · 课程导入与匹配流水线（course:extract）`);
   /*
    * ── 源目录路径必须**消毒后**才打印（F-C）──
    *
@@ -533,7 +462,6 @@ async function main(): Promise<void> {
           },
           materials: result.grouping.proposals.length,
           segments: result.archive.manifest.segments.length,
-          // 分段模式证据（**安全元数据**：计数、校验和、问题码；绝不含正文）
           segmentationMode: result.archive.metadata.segmentation.modeEvidence,
           segmentationPlan: {
             provided: planInput !== undefined,
@@ -560,7 +488,6 @@ async function main(): Promise<void> {
 
   // ── 写候选包 ──
   //
-  // 只在 `course-candidates/<id>/` 下写。**绝不触碰 `courses/`。**
   if (existsSync(candidateDir)) {
     // 重新抽取同一门课：旧候选先备份再替换。
     // 刻意**不**静默覆盖 —— 旧候选可能带着一份已签署的 review.json。

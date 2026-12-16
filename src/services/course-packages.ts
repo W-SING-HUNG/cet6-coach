@@ -107,12 +107,6 @@ export function createPackageIntegrityCache(): PackageIntegrityCache {
   return { courses: new Map(), papers: new Map() };
 }
 
-/**
- * 读取一个课程包的当前状态。
- *
- * 失败（包不存在 / 缺 manifest / 解析不过）返回 `ok: false` 并给出可读原因 ——
- * 调用方必须**失败关闭**，绝不把"读不到"当成"没变化"。
- */
 export function readCoursePackageIntegrity(
   record: Pick<CoursePackageRecord, "id" | "packagePath" | "manifestChecksum">,
   cache: PackageIntegrityCache,
@@ -129,7 +123,7 @@ export function readCoursePackageIntegrity(
           ok: false,
           packagePath: record.packagePath,
           /*
-           * ── 措辞纪律（P2-B）──
+           * ── 措辞纪律──
            *
            * 这个字符串会**出现在界面上**（经 `packageIssue` 或 404 响应）。
            * 因此它不得包含内部目录结构（`private-content/courses/...`）
@@ -167,7 +161,7 @@ export function readCoursePackageIntegrity(
       };
     } catch {
       /*
-       * ── 措辞纪律（独立评审 F-2 的同类根因）──
+       * ── 措辞纪律──
        *
        * 这个 `reason` 会经 `packageIssue` 出现在界面上。底层异常消息可能
        * 回显被拒绝的路径输入（`UnsafePathError` 就是这么写的），而
@@ -205,7 +199,7 @@ export function readPaperPackageIntegrity(
         return {
           ok: false,
           packagePath: record.packagePath,
-          // 措辞纪律同课程包（P2-B）：不带内部目录结构。
+          // 措辞纪律同课程包：不带内部目录结构。
           reason: "这份真题包不存在，或缺少 paper.json 清单文件。",
         };
       }

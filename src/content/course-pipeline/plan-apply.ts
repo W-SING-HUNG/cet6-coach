@@ -1,42 +1,3 @@
-/**
- * 把**人工分段计划**确定性地应用到抽取产物上，产出候选段。
- *
- * ── 这个模块的定位 ──
- *
- * 它是"计划 → 候选段"这条路径的**唯一实现**。自动分段（`segment.ts`）
- * 与它并列：**自动分段仍是默认**，计划是**显式可选输入**。
- *
- *   自动抽取/分组
- *     → 没有计划：走既有 `extractSegmentsForMaterial`（行为**完全不变**）
- *     → 有计划  ：校验计划后，由本模块**确定性**构造段落
- *
- * ── 三条硬约束 ──
- *
- * 1. **确定性。** 同一份（源字节, 计划）必须产出逐字节相同的段。
- *    因此本模块不读时钟、不依赖文件系统枚举顺序、不依赖对象键顺序。
- * 2. **不发明内容。** 段正文全部来自抽取产物的行；计划只提供**结构**。
- * 3. **不写入任何东西。** 纯函数；写盘由 CLI 决定。
- *
- * ── 为什么段 id 也必须是确定性的 ──
- *
- * 段 id 会进入 `course.json`，而 `course.json` 的字节决定 `courseChecksum`。
- * 若 id 里含随机量或时间戳，那么"同一份计划重跑一次"就会产出不同的候选校验和，
- * 复核会被无谓地判成陈旧。因此 id 由 (计划的素材作用域, 序号) 推导。
- *
- * ── 投影**只消费规范解析结构** ──
- *
- * 本模块**不再**自己读 `plan.units[].assignments` 去推坐标。结构来自
- * `resolvePlanContent` 的 `ResolvedPlanContent`：它已经定好
- * "每一行属于哪个单元哪个通道"与"每个通道有哪些范围（按源文档顺序）"。
- *
- * 理由是实测过的缺陷形态：早先的实现让校验、覆盖率、计数、投影
- * **各自推导一遍**计划结构，于是：
- *
- * - 同一个通道的第二条范围被 `find()` 吞掉（覆盖率却报"完整"）；
- * - 同一单元同一通道的重叠被判"幂等"，而投影把重叠行写了两遍。
- *
- * 只有一处推导，才可能保证"每一个被计入覆盖率的范围都真的进了正文"。
- */
 
 import { createHash } from "node:crypto";
 import { joinTextLines } from "@/content/pipeline/text-utils";
@@ -61,24 +22,6 @@ import type {
 // 计划里的段 id 作用域
 // ---------------------------------------------------------------------------
 
-/**
- * 计划段 id 的作用域前缀。
- *
- * ── 为什么不能直接用材料提案 id ──
- *
- * 自动分段的 id 复用 `segmentIdOf(materialProposalId, ...)`，因为它的段
- * 天然属于某一份材料。人工计划的段也落在某一份材料下（V1 单资产契约），
- * 但它的**作用域**还必须额外绑定"是哪一份计划"：
- *
- * 因此计划用自己的作用域 —— 并且它**必须含计划校验和**：
- *
- * > 人的结构输入一变 ⇒ 计划校验和变 ⇒ **段 id 变** ⇒ `course.json` 变
- * > ⇒ 候选校验和变 ⇒ 已签的复核自动陈旧。
- *
- * 这正是任务书要求的"改变人的结构输入必须改变候选身份"。
- * 若不把校验和放进 id，那么"只把第 3 行挪到另一个单元"这种改动
- * 有可能产出**完全相同**的段 id 集合，从而让旧复核看起来仍然有效。
- */
 export function planSegmentScope(planDigest: string): string {
   // 作用域取计划校验和的前 8 位：足够区分，且仍然满足包内 id 的 slug 约束。
   return `p${planDigest.slice(0, 8)}`;
@@ -191,20 +134,6 @@ export interface ApplyPlanResult {
   };
 }
 
-/**
- * 由一个**已解析**的计划确定性地构造候选段。
- *
- * 前置条件：计划已通过 `validatePlanShape` 与 `resolvePlanContent`
- * （`resolved` 只在没有致命问题时非 null）。本函数**不做**校验 ——
- * 校验需要报出结构化问题，而那属于校验层的职责。
- *
- * ── 投影的两条硬规则 ──
- *
- * 1. **某个通道的每一个范围都必须进正文**，按源文档顺序拼接。
- *    **绝不 `find()`。** 计划允许一个通道有多个范围，用 `find()` 会静默丢掉
- *    第二条之后的内容 —— 而覆盖率还会报"完整"。
- * 2. **不发明内容。** 正文全部来自抽取产物的行；结构来自计划。
- */
 export function applySegmentationPlan(input: ApplyPlanInput): ApplyPlanResult {
   const { planDigest, materialProposalId, documents, resolved } = input;
   const lineIndex = new Map<string, PlanLine>();
@@ -250,7 +179,6 @@ function buildSegment(
   projectedLineCounts: { source: number; referenceTranslation: number; notes: number },
 ): ProposedSegment {
   const title = unit.title;
-  // 通道 → 它的**全部**范围（绝不用 find() 只取第一条）
   const sourceAssignments = unit.assignmentsByChannel.source;
   const referenceAssignments = unit.assignmentsByChannel.reference_translation;
   const notesAssignments = unit.assignmentsByChannel.notes;
@@ -335,14 +263,6 @@ function buildSegment(
       // 结构完全来自人 —— 不是"只靠文件夹标签"
       folderLabelOnly: false,
     },
-    /*
-     * `reviewRequired: true` —— **人工计划不减少复核**。
-     *
-     * 这是任务书最强调的一条：**计划不等于复核。**
-     * 人定了结构，仍要有人在生成出来的候选上确认"这确实是我想要的结构"。
-     * 因此计划生成的段**照常**要求段裁决（`segment_requires_review`），
-     * 门禁照常 `REVIEW_REQUIRED`，`review.json` 照常不存在。
-     */
     reviewRequired: true,
     reviewNotes: [
       "该段的**结构**来自人工分段计划（不是自动判据），但计划**不是**复核记录 —— " +
@@ -394,28 +314,6 @@ export interface PlanChannelLineCounts {
   notes: number;
 }
 
-/**
- * 校验"投影写出的行数"与"覆盖率计入的行数"**逐通道相等**。
- *
- * ── 为什么它必须是一个独立可测的纯函数（F2/F3 的兜底守卫）──
- *
- * 这两条缺陷之所以能一路走到独立复评，正是因为**没有任何地方比对过**
- * "覆盖率说完整"与"投影真的写了内容"。把这条判据放在内联 `if` 里
- * 会产生一个测试上的死角：只有**同时**破坏投影才可能触发它，
- * 于是"这条守卫有没有用"永远无法被单独立验证（实测确认过：
- * 单独去掉内联断言，任何测试都不会变红）。
- *
- * 抽成纯函数后：
- *
- * - 正常路径上它返回 `null`（没有偏差）；
- * - 任何偏差都返回**可读的**说明，含逐通道的 `实际/应有`；
- * - 变异测试可以**直接**用一对伪造的计数调用它，证明它确实会报错 ——
- *   因此"去掉这条守卫"立刻会被一条测试抓住。
- *
- * 三个通道都要求**恰好相等**：`resolved` 的每一行都来自目标资产
- * （计划只针对它），而目标资产必然属于主材料提案，因此投影一定
- * 能取到那些行。任何差值都是投影漏掉了某个范围。
- */
 export function planProjectionMismatch(
   projected: PlanChannelLineCounts,
   counted: PlanChannelLineCounts,
@@ -451,12 +349,6 @@ export function automaticSegmentationEvidence(): SegmentationModeEvidence {
   };
 }
 
-/**
- * 计划模式的证据（**聚合计数 + 计划校验和**，绝不含正文与绝对路径）。
- *
- * `unassigned` 里的未指派坐标**只保留前若干条**：它足以让人定位问题，
- * 而让证据文件随未指派行数无限膨胀没有任何收益（完整形态由计划校验和唯一确定）。
- */
 export function plannedSegmentationEvidence(
   plan: SegmentationPlanFile,
   planDigest: string,

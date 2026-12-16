@@ -3,30 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COURSE_MANIFEST_SCHEMA_VERSION } from "@/domain/course";
 
-/**
- * 课程包测试夹具构造器。
- *
- * ── 三条硬约束（与试卷夹具同源，理由完全相同）──
- *
- * 1. **合成内容，且显眼可辨。** 主题是通用说明文与通用方法说明，
- *    **不是**任何真实 CET 材料，也**不是**任何真实课程材料。
- *    provider 写死为 `test_fixture_provider` —— 参数里不提供覆盖它的选项，
- *    因此"夹具冒充真实课程"在构造层面就不可能。
- * 2. **不进生产内容路径。** 只在测试临时目录 / E2E 内容根下使用；
- *    `private-content/courses/` 与 `pnpm course:import` 都不会遇到它。
- * 3. **不产生任何学习者观测。** 它是软件测试夹具。
- *
- * 放在 `scripts/` 而不是 `tests/`：单元测试与 E2E 两者都要用它，
- * 而 Playwright 禁止 spec 之间互相 import（同 `scripts/paper-fixture.ts`）。
- *
- * ── 它必须能表达的那件事 ──
- *
- * 「一份逻辑材料、多种表示」：默认夹具里
- * `material-reading` 同时有 PDF 与 DOCX 两种表示 —— 用于固定
- * "两个文件不等于两份课程材料"这条语义。
- */
 
-/** provider 是写死常量，不是参数 —— 夹具不得冒充任何真实 provider。 */
 const FIXTURE_PROVIDER = "test_fixture_provider" as const;
 
 export function sha256Hex(buffer: Buffer | string): string {
@@ -87,12 +64,6 @@ export interface CourseFixtureOptions {
    * 默认写入 `COURSE_MANIFEST_SCHEMA_VERSION`。
    */
   schemaVersion?: number;
-  /**
-   * **刻意省略** `schemaVersion` 字段。
-   *
-   * 用显式开关而不是"传 undefined"：`options.x ?? default` 无法区分
-   * "没传"与"传了 undefined"，那样写出的用例会假装在测缺失、实际测的是默认值。
-   */
   omitSchemaVersion?: boolean;
   /** 覆盖 rightsNote（用于验证"元数据变更不涨版本"）。 */
   rightsNote?: string;

@@ -1,57 +1,4 @@
 #!/usr/bin/env node
-/**
- * Structural source scanner: find token occurrences that are neither comments nor
- * pattern definitions.
- *
- * ── Why this module exists ──
- *
- * The release gate exempts a handful of files from the internal-vocabulary scan,
- * because those files must *name* the forbidden tokens: a scanner has to contain
- * what it searches for, and `CONTRIBUTING.md` has to be able to say "do not write
- * X".
- *
- * An exemption like that is only legitimate if it is **proven** rather than
- * promised. The first proof attempt stripped comments, strings and RegExp
- * literals with regexes and looked at what remained. It had a hole: the template
- * literal strip removed the whole template including its `${...}` interpolations,
- * so
- *
- *     const x = `SOMETOKEN FINAL VERDICT ${y}`;
- *
- * became invisible. Template literals are the most ordinary way to build a string
- * in modern JavaScript, which makes them the most likely place for a real
- * reference to appear.
- *
- * ── Why not a better regex ──
- *
- * Template literals nest: `` `a${`b${c}`}d` `` is valid, and an interpolation can
- * contain strings, comments and further templates. Regexes cannot track that
- * nesting, so any pattern-based stripper is approximately correct and fails on
- * the next shape someone writes. A state machine with an explicit stack does not
- * have that failure mode.
- *
- * ── What counts as a hit ──
- *
- * Every position that is **not inside a comment**, classified by where it was
- * found:
- *
- *   - `code`            — ordinary source, including identifiers and operators
- *   - `string`          — a quoted string value
- *   - `template-text`   — the literal characters of a template
- *   - `interpolation`   — the code inside `${...}`
- *   - `regexp`          — a RegExp literal
- *
- * Comments are the only exclusion, because a comment cannot be returned to a
- * user. A string or template *can* be, so tokens there are reported.
- *
- * RegExp literals are reported too. That matters for honesty: the gate's own
- * pattern definitions live in RegExp literals, and reporting them would make the
- * gate fail on itself. The gate therefore does not pass its own pattern
- * definitions through this function — it scans for tokens and lets this module
- * classify; the caller decides what to do with each class. Keeping the
- * classification here, and the policy there, means neither can silently widen the
- * other.
- */
 
 /**
  * @typedef {"code" | "string" | "template-text" | "interpolation" | "regexp"} Region
@@ -437,18 +384,6 @@ export { classifyRegions };
  * had enumerated.
  */
 if (process.argv[1] && process.argv[1].endsWith("structural-scan.mjs")) {
-  /*
-   * A synthetic probe token, not a real name.
-   *
-   * This self-test needs *some* identifier to plant in each structural position,
-   * and it used to use the internal workflow's assistant-tool name, assembled
-   * from fragments. That was a disclosure dressed as a fixture: the fragments
-   * reconstruct the name for any reader. A self-test measures the *classifier*,
-   * so the token only has to be an identifier the classifier can be pointed at.
-   *
-   * This one is visibly synthetic, is not any product's name, and is used with
-   * `FINAL VERDICT` rather than a real verdict phrase for the same reason.
-   */
   const TOKEN = "Syntheticprobe";
   const VERDICT = "FINAL VERDICT";
   // Assembled from TOKEN, so this file never carries the literal token it scans for.

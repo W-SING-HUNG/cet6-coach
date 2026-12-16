@@ -22,19 +22,9 @@ import { createSqliteRepositories } from "@/repositories/sqlite";
 import { createTestDb, resetDb } from "@/db/client";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
 import { getDiagnosticOutcome, startDiagnostic, submitDiagnostic } from "@/services/diagnostic";
+import { applyPracticeEvidence } from "@/services/profile";
 import { planDay, type ContentCatalog } from "@/domain/planner";
 
-/**
- * MAJOR-1 · 诊断三态语义契约的守护测试。
- *
- * 契约（见 src/domain/types.ts 的 AssessmentStatus 注释）：
- * - assessed              ⇒ mastery ≠ unknown（有方向性结论）
- * - insufficient_evidence ⇒ mastery = unknown（有工具但证据不够）
- * - unassessed            ⇒ mastery = unknown（没有工具）
- *
- * 旧缺陷：`toMastery` 用 confidence 判定，产生 `assessed + low confidence + unknown mastery`
- * 这一自相矛盾的状态。本文件确保它不再出现。
- */
 
 function itemOf(dimension: DiagnosticDimension, index = 0) {
   return DIAGNOSTIC_ITEMS.filter((i) => i.dimension === dimension)[index];
@@ -282,7 +272,7 @@ describe("持久化保持三态与结论", () => {
           ];
 
     submitDiagnostic(repos, { sessionId: session.id, answers });
-    return { repos, profileId };
+    return { db, repos, profileId };
   }
 
   it("充足证据落库后：assessed 且 mastery 非 unknown；听力 unassessed", () => {
@@ -350,6 +340,25 @@ describe("持久化保持三态与结论", () => {
     const stored = repos.skillProfile.get(profileId)!;
     expect(stored.skills.translation.status).toBe("insufficient_evidence");
     expect(stored.skills.translation.mastery).toBe("unknown");
+  });
+
+  it("查看诊断只重算基线，保留随后练习写入的能力估计", () => {
+    const { db, repos, profileId } = seed("insufficient");
+    try {
+      const baseline = getDiagnosticOutcome(repos, profileId)!;
+      const trained = applyPracticeEvidence(repos, profileId, [{ skill: "reading", correct: 4, total: 4 }])!;
+      expect(trained.skills.reading.score).toBeGreaterThan(baseline.skills.reading.score);
+      expect(trained.skills.reading.evidenceCount).toBeGreaterThan(baseline.skills.reading.evidenceCount);
+
+      const changesBefore = db.prepare("SELECT total_changes() AS n").get();
+      const outcome = getDiagnosticOutcome(repos, profileId);
+
+      expect(outcome?.dimensionResults).toEqual(baseline.dimensionResults);
+      expect(repos.skillProfile.get(profileId)).toEqual(trained);
+      expect(db.prepare("SELECT total_changes() AS n").get()).toEqual(changesBefore);
+    } finally {
+      db.close();
+    }
   });
 });
 

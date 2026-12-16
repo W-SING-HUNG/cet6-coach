@@ -1,13 +1,25 @@
 import { contentRepository } from "@/content";
-import { planDay, daysUntil, isWeekend, type ContentCatalog, type ContentOption } from "@/domain/planner";
-import type { DailyPlan, StudyTask, TaskContentRef } from "@/domain/models";
+import { planDay, daysUntil, type ContentCatalog, type ContentOption, type PlannerInput, type PlannedTask } from "@/domain/planner";
+import { readingRetestIdsOf } from "@/domain/reading-retest";
+import { WRITTEN_EXAM_DURATION_MINUTES } from "@/domain/paper";
+import { isReviewDeckTask } from "@/domain/review-deck";
+import { studyAvailability, type StudyRestReason } from "@/domain/study-availability";
+import type { DailyPlan, StudyPreferences, StudyTask, TaskContentRef } from "@/domain/models";
 import type { ContentItem } from "@/content/types";
 import type { Skill } from "@/domain/types";
 import type { Repositories } from "@/repositories/ports";
-import { addDays, nowISO, todayISO } from "@/lib/date";
+import { addDays, isISODate, nowISO, todayISO } from "@/lib/date";
 import { availableMinutesSchema } from "@/lib/validation";
 import { isReadingTargetRef, listReadingTargetCandidates, readingContentOptions, projectReadingTask, canonicalTargetKey, type ReadingTargetCandidate } from "./reading-plan";
-import { taskHrefOf } from "@/domain/reading-target";
+import { plannedReadingHref, taskHrefOf } from "@/domain/reading-target";
+import { submitReadingRun, type SubmitReadingRunInput, type SubmitReadingRunResult } from "./expert-training";
+import { listReadingRetests, type ReadingRetestSummary } from "./reading-retest";
+import { getTaskReviewItems } from "./practice";
+import { baselinePracticeFocus, cycleCalendar, cycleContext, cycleReadingSelection } from "./cycle-training";
+import { cycleAvailability } from "@/domain/study-cycle";
+import { intensiveTasks, mockSchedule } from "@/domain/intensive-plan";
+import { drillReminders } from "./drill-reminders";
+import type { StudyCycle } from "@/domain/models";
 
 /**
  * Today 计划服务。
@@ -32,14 +44,6 @@ export interface TodayTaskView {
   href: string;
   /** 该任务是否为真实真题阅读训练（界面据此措辞，不再靠 kind 猜）。 */
   isRealPaperReading: boolean;
-  /**
-   * **面向学习者的标题**。阅读任务用解析后的 canonical 真实目标渲染，
-   * 而不是历史行里那句早已作废的合成素材标题。
-   *
-   * 为什么不能直接用 `task.title`：一条历史合成阅读任务的标题写着
-   * 「阅读训练 12 分钟」，而它点下去落在某个真实真题大题上。
-   * 把旧标题当主文案就是在骗人 —— 它没说清目的地，分钟数也不属于那个大题。
-   */
   displayTitle: string;
   /**
    * **面向学习者的时长**（分钟）。
@@ -123,8 +127,9 @@ export interface TodayTaskView {
 export function effectiveMinutesOf(view: TodayTaskView): number | null {
   // 1) 重复项：同一目标只算一次
   if (view.canonicalDuplicate) return null;
+  if (view.task.status === "completed") return view.displayMinutes;
   // 2) 不可执行的投影阅读任务：今天不可执行 → 不构成当前工作量
-  if (view.isRealPaperReading && !view.contentReady) return null;
+  if ((view.isRealPaperReading || view.task.kind === "review") && !view.contentReady) return null;
   // 3) 投影成功的阅读任务：用真实目标的排练预算
   if (view.isRealPaperReading) return view.displayMinutes;
   // 4) 其余任务：用任务自身的时长
@@ -133,8 +138,10 @@ export function effectiveMinutesOf(view: TodayTaskView): number | null {
 
 export interface TodayView {
   date: string;
+  cyclePause: "upcoming" | "ended" | "canceled" | null;
   examDate: string;
   daysRemaining: number;
+  examCountdownActive: boolean;
   targetScore: number;
   examName: string;
   availableMinutes: number;
@@ -150,6 +157,7 @@ export interface TodayView {
   /** 今天是否为"短日"（可用时间明显低于常规），用于 UI 提示 */
   isShortDay: boolean;
   regularMinutes: number;
+  restReason: StudyRestReason | "no-time" | null;
   /** 今天的复习队列 */
   dueReviewCount: number;
   hasDiagnostic: boolean;
@@ -175,7 +183,7 @@ export interface TodayView {
 function resolveContent(ref: TaskContentRef | null): ContentItem | null {
   if (!ref || !ref.contentId) return null;
   // 复习任务引用的是队列而不是内容文件，内容库里没有对应条目
-  if (ref.contentType === "review_deck") return null;
+  if (ref.contentType === "review_deck" || ref.contentType === "reading_retest" || ref.contentType === "guided_drill") return null;
   /**
    * 真实真题阅读大题**刻意不在内容库里**。
    *
@@ -208,9 +216,8 @@ function resolveContent(ref: TaskContentRef | null): ContentItem | null {
  * 后者的根因正是"每个别名各预留一次"：同一份材料被当成了 N 份独立工作量。
  * 把认领逻辑收敛到一处，这两种漂移就不再可能各自发生。
  *
- * 认领顺序刻意与 `nextTask` 的选择顺序一致（进行中 → 待完成 → 其余），
- * 因此**主导动作永远不会是被判为重复的那一条** —— 否则会出现
- * "主 CTA 说重复、次入口反而可用"的荒谬状态。
+ * 已完成的同目标任务先认领，其余按进行中、待完成、跳过排序。
+ * 完成交卷后，同一大题的待做别名因此不会重新成为主动作。
  *
  * 判据是领域标识（`canonicalKey`），不是 href / 标题 / 任务 id：
  * 编码、尾斜杠、大小写任何变化都不会让同一个目标被当成两个，
@@ -229,9 +236,10 @@ function claimCanonicalTargets(views: TodayTaskView[]): {
 } {
   const claimed = new Set<string>();
   const claimOrder = [
+    ...views.filter((view) => view.task.status === "completed"),
     ...views.filter((view) => view.task.status === "in_progress"),
     ...views.filter((view) => view.task.status === "pending"),
-    ...views.filter((view) => view.task.status !== "in_progress" && view.task.status !== "pending"),
+    ...views.filter((view) => view.task.status === "skipped"),
   ];
   const duplicateIds = new Set<string>();
   const byCanonicalKey = new Map<string, TodayTaskView[]>();
@@ -249,105 +257,38 @@ function claimCanonicalTargets(views: TodayTaskView[]): {
   return { duplicateIds, byCanonicalKey };
 }
 
-/**
- * 逾期补做任务的分区与预留 —— **按 canonical 目标去重，同一目标只算一份工作**。
- *
- * ── 返回三样东西，都来自同一个认领裁决 ──
- *
- * 1. `representatives`：交给 `planDay` 装箱的补做任务，每个 canonical 目标最多一条；
- * 2. `duplicateAliases`：同一目标的其余别名。它们**仍然要留在计划里**
- *    （界面显示「与上一条同一部分」，用户看得到自己还有这些历史条目），
- *    但不参与装箱 —— 因为它们不是独立的工作量；
- * 3. `reserve`：这个目标因"投影放大"需要从预算里预留的分钟数。
- *
- * ── 为什么必须同时修"装箱"与"预留" ──
- *
- * 两者都会让同一份材料被当成 N 份：
- *
- * - 预留按任务累加 ⇒ 6 条别名把 60 分钟日压到 13 分钟，10 条压到 7 分钟，
- *   30 分钟日直接归零 —— 系统声称没时间，而时间一直都在；
- * - 装箱按任务累加 ⇒ 10 条别名各占 3 分钟装箱额度（共 30），
- *   而聚合只认其中一份（7 分钟），差额 23 分钟被白白吃掉，
- *   当天真正的第二/第三个阅读目标因此排不进来。
- *
- * 只修其中一边，另一边仍会把可用时间变成排不出的空转。
- *
- * ── 预留取多少 ──
- *
- * `max(0, effective − min(estimated))`：
- *
- * - 投影**放大**时才需要预留；
- * - 取组内**最小**的历史值，因为 planner 可能只装下最小的那一条别名 ——
- *   那是差额最大的情形，预留必须覆盖它；
- * - 组内历史值相同时（旧模板生成的别名恒等），退化为
- *   `max(0, effective − estimated)`，与别名条数**无关**。
- *   这正是"加别名不会越加越少"的关键性质。
- *
- * ── 不参与去重的任务 ──
- *
- * 没有 canonical 身份的任务（非阅读 / 引用失效的阅读）**逐条保留**，
- * 全部进入 `representatives`：它们各自是独立的合法工作量，
- * 不得因为"都没有身份"而被互相去重。它们的预留为 0
- * （有效分钟数 ≤ 历史值，方向安全）。
- *
- * `toTaskView` + `effectiveMinutesOf` + `claimCanonicalTargets` 全部与
- * `getTodayView` 共用，不另立第二套判据。
- */
+/** 投影后的真实用时参与装箱，历史任务行留在原计划里。 */
 function partitionOutstandingForPlanning(
   repos: Repositories,
   profileId: string,
   outstanding: StudyTask[],
 ): {
-  representatives: StudyTask[];
+  representatives: PlannerInput["outstandingTasks"];
   duplicateAliases: Array<{ task: StudyTask; canonicalKey: string }>;
-  reserve: number;
 } {
   const views = outstanding.map((task) => toTaskView(repos, profileId, task));
   const { byCanonicalKey } = claimCanonicalTargets(views);
-
-  /*
-   * 每个 canonical 目标选一条代表。
-   *
-   * 用 `claimCanonicalTargets` 的认领顺序（进行中 → 待完成）挑选，
-   * 与 `getTodayView` 判定"谁是重复"的顺序**完全一致** ——
-   * 否则可能出现"装箱的那条被判为重复、被去重的那条反而被认领"的错位。
-   */
-  const representativesByKey = new Map<string, StudyTask>();
-  for (const group of byCanonicalKey.values()) {
-    representativesByKey.set(group[0].canonicalKey!, group[0].task);
-  }
-
-  // 再按仓库既有顺序（plan_date, sort_order）分流，保持确定性
-  const representatives: StudyTask[] = [];
+  const representatives: PlannerInput["outstandingTasks"] = [];
   const duplicateAliases: Array<{ task: StudyTask; canonicalKey: string }> = [];
   for (const view of views) {
     const key = view.canonicalKey;
-    // 无 canonical 身份：独立工作量，逐条保留
-    if (key === null) {
-      representatives.push(view.task);
-      continue;
+    if (key && byCanonicalKey.get(key)?.[0].task.id !== view.task.id) {
+      duplicateAliases.push({ task: view.task, canonicalKey: key });
+    } else {
+      representatives.push({
+        ...view.task,
+        estimatedMinutes: effectiveMinutesOf(view) ?? 0,
+        projectedContentId: key ?? undefined,
+      });
     }
-    if (representativesByKey.get(key)?.id === view.task.id) representatives.push(view.task);
-    // 带着自己的 canonical 身份返回：调用方要按"目标是否真被排入"再筛一次
-    else duplicateAliases.push({ task: view.task, canonicalKey: key });
   }
-
-  let reserve = 0;
-  for (const group of byCanonicalKey.values()) {
-    /*
-     * 同一 canonicalKey ⇒ 同一试卷同一大题 ⇒ 同一排练预算，
-     * 因此组内每一条的 `effectiveMinutes` 必然相等（取第一条即可）。
-     */
-    const effective = effectiveMinutesOf(group[0]);
-    if (effective === null) continue; // 不可执行：今天不构成工作量，无需预留
-    const smallestEstimate = Math.min(...group.map((view) => view.task.estimatedMinutes));
-    reserve += Math.max(0, effective - smallestEstimate);
-  }
-
-  return { representatives, duplicateAliases, reserve };
+  return { representatives, duplicateAliases };
 }
 
-function toTaskView(repos: Repositories, profileId: string, task: StudyTask): TodayTaskView {
+function toTaskView(
+  repos: Repositories, profileId: string, task: StudyTask,
+  reviewContext?: { date: string; pendingRetestIds: ReadonlySet<string> },
+): TodayTaskView {
   /*
    * 阅读类任务（含**历史合成行**）统一走投影。
    *
@@ -356,6 +297,7 @@ function toTaskView(repos: Repositories, profileId: string, task: StudyTask): To
    * 及其真实卷次/大题名/排练预算；历史 DB 行本身一个字节都不改。
    */
   const projection = projectReadingTask(repos, profileId, task);
+  const completedReading = task.status === "completed" && isReadingTargetRef(task.contentRef?.contentType);
 
   if (projection.kind === "converged") {
     const { candidate, href } = projection;
@@ -390,8 +332,8 @@ function toTaskView(repos: Repositories, profileId: string, task: StudyTask): To
       content: null,
       contentReady: false,
       contentPendingReason: projection.reason,
-      // 不可用时**不展示任何时长**：没有真实目标就没有可信的分钟数
-      minutesLabel: "",
+      // 已交卷任务保留当时的预算。待做任务缺少有效目标时没有可信时长。
+      minutesLabel: completedReading ? `${task.estimatedMinutes} 分钟` : "",
       href: taskHrefOf(task.id, task.contentRef),
       isRealPaperReading: true,
       /*
@@ -406,12 +348,12 @@ function toTaskView(repos: Repositories, profileId: string, task: StudyTask): To
        * 具体**为什么**不可用由 `contentPendingReason` 给出（模考保留 /
        * 库为空 / 内容包不可用），那是三件不同的事。
        */
-      displayTitle: "阅读训练 · 待重新安排",
-      displayMinutes: null,
+      displayTitle: completedReading ? task.title : "阅读训练 · 待重新安排",
+      displayMinutes: completedReading ? task.estimatedMinutes : null,
       canonicalKey: null,
       canonicalDuplicate: false,
       isHistoricalCompleted: false,
-      effectiveMinutes: null,
+      effectiveMinutes: completedReading ? task.estimatedMinutes : null,
       candidate: null,
     };
   }
@@ -448,32 +390,116 @@ function toTaskView(repos: Repositories, profileId: string, task: StudyTask): To
     };
   }
 
+  // 自备训练和整卷都有学习者确认的实际用时。没有关联记录的旧任务才使用原预算。
+  const minutes = task.status === "completed" && task.kind === "guided_drill"
+    ? repos.records.getSessionForTask(profileId, task.id)?.durationMinutes ?? task.estimatedMinutes
+    : task.estimatedMinutes;
   const content = resolveContent(task.contentRef);
   const isReview = task.kind === "review" || task.contentRef?.contentType === "review_deck";
-  const missing = task.contentRef !== null && content === null && !isReview;
-  const pending =
-    content?.type === "listening_pending"
-      ? content.reason
-      : missing
-        ? "该任务引用的内容不存在，可能是内容库更新导致的引用失效。"
-        : null;
+  const missing = task.contentRef !== null && content === null && !isReview && task.contentRef.contentType !== "guided_drill";
+  let pending = content?.type === "listening_pending" ? content.reason : null;
+  if (missing) pending = "该任务引用的内容不存在，可能是内容库更新导致的引用失效。";
+  if (reviewContext && task.status !== "completed") {
+    if (task.contentRef?.contentType === "reading_retest" && !readingRetestIdsOf(task.contentRef)
+      .some((id) => reviewContext.pendingRetestIds.has(id))) {
+      pending = "这组错题当前不可继续。可以开始今天的其他练习。";
+    } else if (isReviewDeckTask(task) && getTaskReviewItems(repos, profileId, task, reviewContext.date).length === 0) {
+      pending = "这组复习目前没有待做的项目。";
+    }
+  }
 
   return {
     task,
     content,
     contentReady: pending === null,
     contentPendingReason: pending,
-    minutesLabel: `${task.estimatedMinutes} 分钟`,
+    minutesLabel: `${minutes} 分钟`,
     href: taskHrefOf(task.id, task.contentRef),
     isRealPaperReading: false,
     displayTitle: task.title,
-    displayMinutes: task.estimatedMinutes,
+    displayMinutes: minutes,
     canonicalKey: null,
     canonicalDuplicate: false,
     isHistoricalCompleted: false,
-    effectiveMinutes: task.estimatedMinutes,
+    effectiveMinutes: minutes,
     candidate: null,
   };
+}
+
+export function plannedTaskHref(view: TodayTaskView): string {
+  return view.isRealPaperReading && view.contentReady &&
+    (view.task.status === "pending" || view.task.status === "in_progress")
+    ? plannedReadingHref(view.href, view.task.id)
+    : view.href;
+}
+
+export function getPlannedReadingReview(
+  repos: Repositories, profileId: string, taskId: string, today: string,
+): { task: StudyTask; pending: ReadingRetestSummary[]; total: number; answered: number } | null {
+  const plan = repos.plan.getPlan(profileId, today);
+  const task = plan?.tasks.find((item) => item.id === taskId && item.status !== "skipped");
+  if (!task) return null;
+  const ids = readingRetestIdsOf(task.contentRef);
+  if (ids.length === 0) return null;
+  const due = new Map(listReadingRetests(repos, profileId, today).due.map((item) => [item.id, item]));
+  const pending = task.status === "completed" ? [] : ids.flatMap((id) => {
+    const item = due.get(id);
+    return item ? [item] : [];
+  });
+  const answered = ids.filter((id) => repos.readingRetests.get(profileId, id)?.lastReviewedOn === today).length;
+  return { task, pending, total: ids.length, answered };
+}
+
+/** 链接上的任务 ID 只表达来处，归属与试卷目标以当前数据库为准。 */
+export function getPlannedReadingTask(
+  repos: Repositories,
+  profileId: string,
+  taskId: unknown,
+  paperId: string,
+  sectionId: string,
+): { task: StudyTask; candidate: ReadingTargetCandidate } | null {
+  if (typeof taskId !== "string" || !taskId) return null;
+  const task = repos.plan.getTask(taskId);
+  if (!task || (task.status !== "pending" && task.status !== "in_progress")) return null;
+  const plan = repos.plan.getPlanById(task.planId);
+  if (plan?.profileId !== profileId) return null;
+
+  const projection = projectReadingTask(repos, profileId, task);
+  if (projection.kind !== "converged") return null;
+  const { candidate } = projection;
+  if (candidate.paperId !== paperId || candidate.sectionId !== sectionId) return null;
+  if (plan.tasks.some((other) =>
+    other.status === "completed" && other.contentRef?.contentType === "reading_target" &&
+    other.contentRef.contentId === canonicalTargetKey(candidate),
+  )) return null;
+  return { task, candidate };
+}
+
+export function submitPlannedReadingRun(
+  repos: Repositories,
+  profileId: string,
+  input: SubmitReadingRunInput,
+  taskId?: string,
+): SubmitReadingRunResult {
+  if (!taskId) return submitReadingRun(repos, profileId, input);
+
+  return repos.transaction(() => {
+    const run = repos.expert.getRun(input.runId);
+    const planned = run?.profileId === profileId
+      ? getPlannedReadingTask(repos, profileId, taskId, run.paperId, run.sectionId)
+      : null;
+    const submitted = submitReadingRun(repos, profileId, input);
+    if (submitted.ok && planned && submitted.result.summary.skipped < submitted.result.summary.total) {
+      const { task, candidate } = planned;
+      const completed = repos.plan.completeTask(task.id, submitted.result.submittedAt, {
+        title: `真实真题阅读训练 · ${candidate.label}`,
+        estimatedMinutes: candidate.minutes,
+        contentRef: { contentType: "reading_target", contentId: canonicalTargetKey(candidate) },
+      });
+      if (!completed) throw new Error("今日任务状态已变化，交卷未保存。");
+    }
+    return submitted;
+  });
 }
 
 /**
@@ -531,136 +557,200 @@ export function getExecutableSkills(
   return (Object.keys(resolved) as Skill[]).filter((skill) => (resolved[skill] ?? []).length > 0);
 }
 
-/** 常规可用分钟数：工作日 / 周末分别取自用户偏好。 */
-export function regularMinutesFor(repos: Repositories, profileId: string, date: string): number {
+function studyPreferencesFor(repos: Repositories, profileId: string): StudyPreferences {
   const profile = repos.learner.getProfile();
-  if (!profile) return 60;
-  return isWeekend(date) ? profile.preferences.weekendMinutes : profile.preferences.weekdayMinutes;
+  return profile?.id === profileId ? profile.preferences : { weekdayMinutes: 60, weekendMinutes: 120 };
 }
 
-/**
- * 为指定日期生成或读取计划。
- * @param force 为 true 时强制重排（例如用户修改了今天可用时间）
- */
+export function regularMinutesFor(repos: Repositories, profileId: string, date: string): number {
+  return cycleAvailability(date, studyPreferencesFor(repos, profileId), intensiveOn(repos, profileId, date)?.intensiveMinutes).minutes;
+}
+
+function intensiveOn(repos: Repositories, profileId: string, date: string) {
+  const cycle = repos.studyCycles.getLatest(profileId);
+  return cycle?.intensiveMinutes && cycle.startOn <= date && date <= cycle.endOn ? cycle : null;
+}
+
+function intensiveDay(
+  repos: Repositories, cycle: StudyCycle, preferences: StudyPreferences, today: string,
+  minutes: number, used: number, done: StudyTask[], reviews: PlannedTask[], targetScore?: number,
+) {
+  const calendar = cycleCalendar(repos, cycle, today, preferences, minutes);
+  const results = repos.studyCycles.listMocks(cycle.profileId).filter((mock) =>
+    mock.cycleId === cycle.id && mock.date <= today && mock.date <= cycle.endOn);
+  const mock = mockSchedule(calendar, today, results, used, targetScore).find((slot) => slot.date === today && !slot.recorded);
+  const budget = minutes - used;
+  // 导入过的可训练阅读题仍走原有计时、逐题批改和错题队列。所有保留卷继续隔离。
+  const candidate = !mock && budget > 0 && !results.some((row) => row.date === today)
+    ? listReadingTargetCandidates(repos, cycle.profileId).find((item) =>
+        item.questionCount > 0 && (item.lastRunStatus === null || item.lastRunStatus === "in_progress"))
+    : null;
+  const readingTask: PlannedTask | null = candidate ? {
+    kind: "reading_comprehension", skill: "reading", priority: "core",
+    title: candidate.label, estimatedMinutes: candidate.minutes,
+    contentRef: { contentType: "reading_target", contentId: candidate.refId },
+    rationale: "用训练卷独立完成一组题，核对每道错题的原文依据。留作整卷模考的题请勿提前练习。",
+  } : null;
+  const recallCount = budget >= 5 ? drillReminders(repos, cycle.profileId, today, cycle).length : 0;
+  return intensiveTasks({ calendar, today, results, targetScore, budget, done, mock, reviews, readingTask,
+    recallDue: recallCount > 0, recallCount });
+}
+
+function cyclePauseOn(repos: Repositories, profileId: string, date: string): TodayView["cyclePause"] {
+  const cycle = repos.studyCycles.getLatest(profileId);
+  if (!cycle) return null;
+  if (cycle.endOn < cycle.startOn) return "canceled";
+  if (date < cycle.startOn) return "upcoming";
+  return date > cycle.endOn ? "ended" : null;
+}
+
+/** 阶段检查先占一个完整大题的预算，其他任务仍使用日计划的时间分配规则。 */
+function dailyTraining(
+  repos: Repositories, profileId: string, date: string, preferences: StudyPreferences, budget: number,
+) {
+  const cycle = repos.studyCycles.getLatest(profileId);
+  const candidates = budget > 0 ? listReadingTargetCandidates(repos, profileId) : [];
+  let focus: PlannedTask | null = null;
+  let since = addDays(date, -14);
+  let reading = candidates;
+  if (budget > 0 && cycle && cycle.startOn <= date && cycle.endOn >= date) {
+    const { calendar, evidence } = cycleContext(repos, cycle, date, preferences);
+    const phase = calendar.currentPhase!;
+    since = phase.startOn;
+    const selection = cycleReadingSelection(repos, profileId, calendar, evidence, candidates, budget);
+    const target = selection.focus;
+    if (target && target.minutes <= budget) {
+      focus = {
+        kind: "reading_comprehension",
+        skill: "reading",
+        priority: "core",
+        title: target.label,
+        rationale: `${phase.label}。请独立答完全部 ${target.questionCount} 题再交卷，保留本次正确率与用时。`,
+        contentRef: { contentType: "reading_target", contentId: target.refId },
+        estimatedMinutes: target.minutes,
+      };
+    }
+    // 当前需要一份新题时，旧卷和不符合复测条件的题不能替代它。
+    reading = selection.needsFresh ? [] : candidates.filter((item) => !selection.reserved.has(item.refId));
+    const practice = phase.kind === "targeted" && baselinePracticeFocus(evidence);
+    if (practice) {
+      // 进行中的练习仍优先。其余同进度的题，优先练这次摸底中错误比例较高的题型。
+      reading = reading.map((item) => {
+        const sameType = item.sectionType === practice.sectionType && item.sourceKind === practice.sourceKind;
+        return {
+          ...item,
+          priorityRank: 2 * item.priorityRank + (sameType ? 0 : 1),
+          rationaleNote: sameType ? `摸底时这类题有失分。先独立作答，再核对错因。${item.rationaleNote}` : item.rationaleNote,
+        };
+      });
+    }
+  }
+  const remaining = budget - (focus?.estimatedMinutes ?? 0);
+  const catalog = remaining > 0 ? getContentCatalog(repos, profileId, reading) : {};
+  const outstanding = remaining > 0
+    ? repos.plan.getOutstandingCoreTasks(profileId, date, since).filter((task) => task.kind !== "review")
+    : [];
+  // 本阶段留给后续检查的题，也不能通过旧计划的补做路径被提前占用。
+  const eligible = new Set(reading.map((item) => item.refId));
+  const filtered = reading === candidates ? outstanding : outstanding.filter((task) =>
+    task.kind !== "reading_comprehension" ||
+    (task.contentRef?.contentType === "reading_target" && eligible.has(task.contentRef.contentId))
+  );
+  return { focus, remaining, catalog, ...partitionOutstandingForPlanning(repos, profileId, filtered) };
+}
+
+/** 当天已占用的计划时间。阶段余量提示与实际排课使用同一算法。 */
+export function completedPlanMinutes(repos: Repositories, profileId: string, plan: DailyPlan | null) {
+  return (plan?.tasks ?? []).reduce((sum, task) =>
+    task.status === "completed" ? sum + (effectiveMinutesOf(toTaskView(repos, profileId, task)) ?? 0) : sum, 0);
+}
+
+/** 当天从阶段页主动登记整卷也要有对应任务。调用方在登记成绩的同一事务内完成它。 */
+export function ensureTodayMockTask(repos: Repositories, profileId: string, today: string): StudyTask {
+  const plan = ensurePlan(repos, profileId, today);
+  const existing = plan.tasks.find((task) => task.kind === "guided_drill" &&
+    task.contentRef?.contentId === "mock" && task.status !== "skipped");
+  if (existing) return existing;
+  const updated = repos.plan.savePlan(profileId, {
+    ...plan,
+    tasks: [...plan.tasks, {
+      kind: "guided_drill", skill: "reading", priority: "core", title: "自主整卷模考",
+      rationale: "从阶段计划登记的整卷训练。", estimatedMinutes: WRITTEN_EXAM_DURATION_MINUTES,
+      contentRef: { contentType: "guided_drill", contentId: "mock" }, status: "pending", order: plan.tasks.length,
+    }],
+  });
+  return updated.tasks[updated.tasks.length - 1];
+}
+
+/** 计时与作答绑定任务 ID。重排时只复用同一天、同一内容、要求和时长完全未变的任务。 */
+function matchOpenTask(open: StudyTask[], task: PlannedTask) {
+  const index = open.findIndex((item) =>
+    item.kind === task.kind && item.skill === task.skill && item.estimatedMinutes === task.estimatedMinutes &&
+    item.title === task.title && item.rationale === task.rationale &&
+    item.contentRef?.contentType === task.contentRef?.contentType &&
+    item.contentRef?.contentId === task.contentRef?.contentId);
+  if (index >= 0) return open.splice(index, 1)[0].id;
+}
+
+/** 按日保存计划，设置变化或用户调整分钟数时重排未完成的部分。 */
 export function ensurePlan(
   repos: Repositories,
   profileId: string,
   date: string,
-  options?: { availableMinutes?: number; force?: boolean; generatedBy?: DailyPlan["generatedBy"] },
+  options?: { availableMinutes?: number | null; force?: boolean; generatedBy?: DailyPlan["generatedBy"] },
 ): DailyPlan {
   const existing = repos.plan.getPlan(profileId, date);
-  const profile = repos.skillProfile.get(profileId);
-  const goal = repos.learner.getGoal(profileId);
+  const preferences = studyPreferencesFor(repos, profileId);
+  const intensive = intensiveOn(repos, profileId, date);
+  const availability = cycleAvailability(date, preferences, intensive?.intensiveMinutes);
+  const protectedRest = availability.restReason === "lunar-new-year";
+  // 首次打开这一天时才把单日预设带入任务。之后以「今日」里的调整或恢复常规为准。
+  const preset = !existing && intensive
+    ? repos.studyCycles.listDayOverrides(profileId, intensive.id).find((day) => day.date === date)?.minutes
+    : undefined;
+  const override = options?.availableMinutes !== undefined
+    ? options.availableMinutes
+    : existing?.todayMinutesOverride ?? preset ?? null;
+  const availableMinutes = protectedRest ? 0 : override ?? availability.minutes;
+  const paused = cyclePauseOn(repos, profileId, date);
 
-  const regular = regularMinutesFor(repos, profileId, date);
-
-  if (existing && !options?.force && options?.availableMinutes === undefined) {
+  if (existing && existing.availableMinutes === availableMinutes && !options?.force && options?.availableMinutes === undefined &&
+      ((!paused && availableMinutes > 0) || ((paused || existing.availableMinutes === 0) &&
+        existing.tasks.every((task) => task.status === "completed" || task.status === "skipped")))) {
     return existing;
   }
 
-  const availableMinutes = options?.availableMinutes ?? existing?.availableMinutes ?? regular;
-  const examDate = goal?.examDate ?? addDays(date, 180);
-
-  const dueReviews = repos.review.getDueItems(profileId, date);
-  const outstanding = repos.plan.getOutstandingCoreTasks(profileId, date);
-  const recentSkills = repos.records.getRecentlyPractisedSkills(profileId, addDays(date, -6));
-
-  // 真实真题阅读候选只发现一次，目录与可执行模块共用它（避免重复解析试卷包）
-  const readingCandidates = listReadingTargetCandidates(repos, profileId);
-  const catalog = getContentCatalog(repos, profileId, readingCandidates);
-
-  /*
-   * 保留已完成任务：重排不应抹掉今天已经做过的事。
-   *
-   * 它们在下面被原样搬进新计划（不是待办，但确实是当天发生过的事实）。
-   */
-  const done = (existing?.tasks ?? []).filter((t) => t.status === "completed");
-
-  /*
-   * ── 单位对齐：planner 按 `estimatedMinutes` 装箱，聚合按 `effectiveMinutes` 计数 ──
-   *
-   * 两处**单位不同**，因此在"投影改变了时长"的任务上会各自漂移。投影只作用于
-   * 阅读类任务，而新排的阅读任务其目录时长与投影后的目标预算**恒等**
-   * （见 `getContentCatalog` 的 `readingContentOptions`），因此差额只可能来自：
-   *
-   * 1. **已完成任务**：它们先占预算，`planDay` 只拿剩下的（见下）。
-   * 2. **逾期补做任务**：它的 `estimatedMinutes` 是**历史值**，而投影后
-   *    `effectiveMinutes` 是**真实目标的排练预算**。投影可能把它**放大**
-   *    （实测：历史 12 分钟 → 目标 26 分钟），于是 planner 按 12 装箱、
-   *    聚合按 26 计数 —— 差额会顶穿当天预算。
-   *
-   * 第二条是本次审计中按同一缺陷类追出来的（评审只报了第一条）。
-   * 两条都在**服务边界**修，因为只有这里同时看得到"装箱依据"与"计数依据"。
-   */
-  const doneMinutes = done.reduce(
-    (sum, task) => sum + (effectiveMinutesOf(toTaskView(repos, profileId, task)) ?? 0),
-    0,
-  );
-
-  /*
-   * 逾期补做任务：按 **canonical 目标**分区，同一目标只当**一份**工作量。
-   *
-   * 只有 `representatives` 进 `planDay` 装箱 —— 同一目标的其余别名虽然
-   * 仍然留在计划里（界面显示「与上一条同一部分」），但不占装箱额度，
-   * 因为它们不是独立可执行的工作量。
-   *
-   * 刻意复用 `toTaskView` + `effectiveMinutesOf` + `claimCanonicalTargets`
-   * （与 `getTodayView` 完全同一套），不另写"这条补做任务会占多少分钟"
-   * 或"谁和谁是同一份材料"的第二套判据 —— 两套必然漂移，
-   * 而两种漂移方向都已经实测过：预留不足 ⇒ 计划虚高；过度预留 ⇒ 计划为空。
-   */
-  const {
-    representatives: outstandingRepresentatives,
-    duplicateAliases: outstandingDuplicateAliases,
-    reserve: outstandingReserve,
-  } = partitionOutstandingForPlanning(repos, profileId, outstanding);
-
-  const budgetForNewWork = Math.max(0, availableMinutes - doneMinutes - outstandingReserve);
-
+  const profile = repos.skillProfile.get(profileId);
+  const goal = repos.learner.getGoal(profileId);
+  const examDate = goal && !preferences.examCountdownPaused && goal.examDate >= date ? goal.examDate : null;
+  const done = (existing?.tasks ?? []).filter((task) => task.status === "completed");
+  const doneMinutes = completedPlanMinutes(repos, profileId, existing);
+  const budgetForNewWork = paused ? 0 : Math.max(0, availableMinutes - doneMinutes);
+  const { focus, remaining, catalog, representatives, duplicateAliases } =
+    dailyTraining(repos, profileId, date, preferences, intensive ? 0 : budgetForNewWork);
+  const canPlan = remaining > 0;
   const output = planDay({
     today: date,
     examDate,
     targetScore: goal?.targetScore ?? 550,
-    /*
-     * **只把剩余预算交给 planner**：已完成的那部分已经花掉了，
-     * 补做任务的投影差额也已经预留 —— 两者都不能再被排一次。
-     * 这是本不变量唯一的实现点。
-     */
-    availableMinutes: budgetForNewWork,
+    availableMinutes: intensive ? budgetForNewWork : remaining,
+    totalDailyMinutes: availableMinutes,
+    completedReviewMinutes: done.reduce((total, task) =>
+      total + (task.kind === "review" ? task.estimatedMinutes : 0), 0),
     profile,
-    dueReviewItems: dueReviews,
-    /*
-     * 只交**每个 canonical 目标一条代表**：同一目标的其余别名不是独立工作量，
-     * 让它们参与装箱会白白吃掉当天额度（实测 10 条别名吃掉 23 分钟）。
-     */
-    outstandingTasks: outstandingRepresentatives,
-    recentCompletedSkills: recentSkills,
+    dueReviewItems: budgetForNewWork ? repos.review.getDueItems(profileId, date) : [],
+    readingRetestIds: budgetForNewWork ? listReadingRetests(repos, profileId, date).due.map((item) => item.id) : [],
+    outstandingTasks: representatives,
+    recentCompletedSkills: canPlan ? repos.records.getRecentlyPractisedSkills(profileId, addDays(date, -6)) : [],
     executableSkills: getExecutableSkills(repos, profileId, catalog),
     contentCatalog: catalog,
   });
 
-  // 内容已由 planner 直接绑定（时长来自素材本身），这里不再二次分配。
-  const tasks = output.tasks;
-
-  /*
-   * ── 只有**真的排进今天**的目标才保留它的重复别名 ──
-   *
-   * 别名不占装箱额度，但 `getTodayView` 会让每个 canonical 目标贡献
-   * **一条**有效分钟数 —— 无论它是被认领的代表还是别名。
-   *
-   * 因此若代表因为放不下而**没有被排入**（预算太小），别名也不能落库：
-   * 否则那个目标今天根本没被安排，却仍会以别名身份计入计划占用。
-   * 实测（历史 12 分钟 → 目标 7 分钟，可用 5 分钟）：
-   * 代表放不进 ⇒ planned=0 正确；但别名一落库 ⇒ **planned=7 > 可用 5**。
-   *
-   * 判据用**装箱结果**，不是"代表是否存在" —— 只有 planner 真的收下了它，
-   * 这个目标今天才算被安排。
-   *
-   * 这里必须走 `projectReadingTask` 而不是直接读 `contentRef`：补做任务的引用
-   * 仍是历史合成篇章（`reading_passage`），它的 canonical 身份只有**投影**
-   * 之后才存在。新排的阅读任务则携带 `reading_target` 引用，
-   * 投影对它同样是幂等的（直接解析到同一个目标）。
-   */
+  const tasks = intensive
+    ? intensiveDay(repos, intensive, preferences, date, availableMinutes, doneMinutes, done,
+      output.tasks.filter((task) => task.kind === "review"), goal?.targetScore)
+    : focus ? [focus, ...output.tasks] : output.tasks;
+  // 同目标的历史别名只在代表今天被排入时展示。
   const packedCanonicalKeys = new Set(
     tasks
       .map((task) => {
@@ -670,42 +760,20 @@ export function ensurePlan(
       })
       .filter((key): key is string => key !== null),
   );
-  const persistedAliases = outstandingDuplicateAliases.filter((alias) =>
+  const persistedAliases = duplicateAliases.filter((alias) =>
     packedCanonicalKeys.has(alias.canonicalKey),
   );
 
+  const open = (existing?.tasks ?? []).filter((item) => item.status === "pending" || item.status === "in_progress");
   return repos.plan.savePlan(profileId, {
     date,
-    // 存**用户真正拥有的**当天预算（不是给 planner 的那个余额）：
-    // "今天有多少时间"必须如实显示 60，而不是扣除后的余额。
     availableMinutes,
-    /*
-     * ── 落库的计划总量：为什么它不再等于"显示的计划占用" ──
-     *
-     * 这个数**不是**学习者看到的"计划占用"（那个是 `getTodayView` 的
-     * `plannedMinutes`，由 `effectiveMinutesOf` 统一算出）。它的用途是让
-     * **库里**也有一句不夸大当天安排的话。
-     *
-     * 它与显示值的关系**可以往两个方向偏**，不能简单说成"保守"：
-     *
-     * - 补做任务被投影放大时，显示值会比它**大**（实测 57 落库 / 52 显示：
-     *   落库按历史值算，显示按真实目标预算算）；
-     * - 同一目标存在多条重复别名时，显示值会比它**小**
-     *   （显示只认一份，落库含全部别名行）。
-     *
-     * 因此**唯一权威的显示口径始终是 `getTodayView().plannedMinutes`**。
-     *
-     * `planned_for_minutes ≤ available_minutes` 也**不是**普遍成立的：
-     * 用户可以把今天的可用时间改到比**已经完成的**时间还少
-     * （实测：已完成 40 分钟，可用改成 0）。那时诚实的记录就是
-     * "落库 40 / 可用 0，且不再排新内容" —— 已完成的事实不该被抹掉
- * 或压缩到可用时间以内来让这条不等式成立。
-     */
-    plannedForMinutes: doneMinutes + output.plannedMinutes,
+    todayMinutesOverride: protectedRest ? null : override,
+    plannedForMinutes: doneMinutes + tasks.reduce((sum, task) => sum + task.estimatedMinutes, 0),
     generatedBy: options?.generatedBy ?? (existing ? "deterministic_planner" : profile ? "diagnostic_initial" : "deterministic_planner"),
     notes: output.notes,
     // planner 的提示必须落库：它是用户理解"今天计划为何如此"的唯一来源
-    warnings: output.warnings,
+    warnings: intensive || paused || (!canPlan && availableMinutes > 0) || focus ? [] : output.warnings,
     tasks: [
       ...done.map((task) => ({
         id: task.id,
@@ -720,6 +788,7 @@ export function ensurePlan(
         order: task.order,
       })),
       ...tasks.map((task, index) => ({
+        id: matchOpenTask(open, task),
         kind: task.kind,
         skill: task.skill,
         priority: task.priority,
@@ -741,7 +810,8 @@ export function ensurePlan(
       ...persistedAliases.map(({ task }, index) => ({
         kind: task.kind,
         skill: task.skill,
-        priority: task.priority,
+        // 历史别名只用于展示。避免它们在下一天再次进入补做队列。
+        priority: "optional" as const,
         title: task.title,
         rationale: task.rationale,
         estimatedMinutes: task.estimatedMinutes,
@@ -759,7 +829,13 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
   const profile = repos.skillProfile.get(profileId);
   const examDate = goal?.examDate ?? addDays(date, 180);
 
-  const built = plan.tasks.map((task) => toTaskView(repos, profileId, task));
+  const preferences = studyPreferencesFor(repos, profileId);
+  const availability = cycleAvailability(date, preferences, intensiveOn(repos, profileId, date)?.intensiveMinutes);
+  const retests = plan.tasks.some((task) =>
+    task.contentRef?.contentType === "reading_retest" && task.status !== "completed"
+  ) ? listReadingRetests(repos, profileId, date).due : [];
+  const reviewContext = { date, pendingRetestIds: new Set(retests.map((item) => item.id)) };
+  const built = plan.tasks.map((task) => toTaskView(repos, profileId, task, reviewContext));
 
   /*
    * ── 同一 canonical 目标只能被"认领"一次（F2）──
@@ -783,7 +859,10 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     .map((view) => ({ ...view, effectiveMinutes: effectiveMinutesOf(view) }));
 
   const completed = plan.tasks.filter((t) => t.status === "completed");
-  const activeTasks = plan.tasks.filter((t) => t.status !== "completed");
+  const activeTasks = tasks.filter(({ task, canonicalDuplicate }) =>
+    !canonicalDuplicate && (task.status === "pending" || task.status === "in_progress")
+  );
+  const totalCount = completed.length + activeTasks.length;
 
   /*
    * ── 分钟数聚合必须用**有效分钟数**，不是 `task.estimatedMinutes`（F8）──
@@ -828,11 +907,11 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
       view.isRealPaperReading &&
       view.canonicalKey !== null &&
       !view.canonicalDuplicate &&
-      view.task.status !== "completed" &&
+      (view.task.status === "pending" || view.task.status === "in_progress") &&
       view.contentReady,
   );
 
-  const regular = regularMinutesFor(repos, profileId, date);
+  const regular = availability.minutes;
   const dueReviews = repos.review.getDueItems(profileId, date);
   const activity = repos.records.getActivity(profileId, 7, date);
 
@@ -856,25 +935,28 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
 
   return {
     date,
+    cyclePause: cyclePauseOn(repos, profileId, date),
     examDate,
     daysRemaining: daysUntil(date, examDate),
+    examCountdownActive: Boolean(goal && !preferences.examCountdownPaused && goal.examDate >= date),
     targetScore: goal?.targetScore ?? 550,
     examName: goal?.examName ?? "CET-6",
     availableMinutes: plan.availableMinutes,
     plannedMinutes,
     completedMinutes,
     completedCount: completed.length,
-    totalCount: plan.tasks.length,
-    progress: plan.tasks.length === 0 ? 0 : completed.length / plan.tasks.length,
+    totalCount,
+    progress: totalCount === 0 ? 0 : completed.length / totalCount,
     tasks,
     nextTask:
-      tasks.find((t) => t.task.status === "in_progress") ??
-     tasks.find((t) => t.task.status === "pending" && t.contentReady) ??
+      activeTasks.find((t) => t.task.status === "in_progress" && t.contentReady) ??
+      activeTasks.find((t) => t.task.status === "pending" && t.contentReady) ??
       null,
     warnings,
     notes: plan.notes,
     isShortDay: plan.availableMinutes <= 30 && plan.availableMinutes < regular,
     regularMinutes: regular,
+    restReason: plan.availableMinutes === 0 ? availability.restReason ?? "no-time" : null,
     dueReviewCount: dueReviews.length,
     hasDiagnostic: Boolean(profile?.basedOnDiagnosticId),
     recentActivity: activity.map((a) => ({
@@ -891,19 +973,32 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
 export function setAvailableMinutes(
   repos: Repositories,
   profileId: string,
-  minutes: number,
+  minutes: number | null,
   date: string = todayISO(),
+  expected?: { date: string; minutes: number },
 ): { ok: true; plan: DailyPlan } | { ok: false; error: string } {
-  const parsed = availableMinutesSchema.safeParse(minutes);
+  if (!isISODate(date) || repos.learner.getProfile()?.id !== profileId) {
+    return { ok: false, error: "请先确认当前学习者和日期。" };
+  }
+  const parsed = availableMinutesSchema.nullable().safeParse(minutes);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "时间无效" };
   }
-  const plan = ensurePlan(repos, profileId, date, {
-    availableMinutes: parsed.data,
-    force: true,
-    generatedBy: "deterministic_planner",
+  const availability = studyAvailability(date, studyPreferencesFor(repos, profileId));
+  if (parsed.data !== null && parsed.data > 0 && availability.restReason === "lunar-new-year") {
+    return { ok: false, error: "春节初一是休息日，今日计划会从下个学习日接着排。" };
+  }
+  return repos.transaction(() => {
+    if (expected && (expected.date !== date || repos.plan.getPlan(profileId, date)?.availableMinutes !== expected.minutes)) {
+      return { ok: false as const, error: "日期或今天的可用时间已变化，请刷新后再调整。" };
+    }
+    const plan = ensurePlan(repos, profileId, date, {
+      availableMinutes: parsed.data,
+      force: true,
+      generatedBy: "deterministic_planner",
+    });
+    return { ok: true as const, plan };
   });
-  return { ok: true, plan };
 }
 
 /** 把今天未完成的非核心任务顺延到明天的计划里。 */

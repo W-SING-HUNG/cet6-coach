@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Headphones, Music, Play, Quote } from "lucide-react";
+import { ArrowLeft, ChevronDown, Headphones, Lock, Music, Play, Quote } from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperDetail } from "@/services/papers";
@@ -11,12 +11,12 @@ import {
   SECTION_QUESTION_COUNTS,
   SECTION_SCORE_WEIGHTS,
   sectionSkill,
+  isPaperStartableForPractice,
   type PaperSectionType,
 } from "@/domain/paper";
 import { SKILL_LABELS } from "@/domain/types";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { Notice } from "@/components/ui/states";
-import { Button } from "@/components/ui/button";
 import { percent } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -66,11 +66,28 @@ export default async function PaperSectionPage({
   const assetsById = new Map(detail.assets.map((asset) => [asset.id, asset]));
   const questionCount = section.groups.reduce((sum, group) => sum + group.questions.length, 0);
 
+  const startable = isPaperStartableForPractice(detail.record);
+  const groups = (
+    <div className="mt-7 flex flex-col gap-6">
+      {section.groups.map((group, index) => (
+        <GroupPanel
+          key={group.id}
+          group={group}
+          index={index}
+          noun={GROUP_NOUN[type]}
+          paperId={paperId}
+          audio={group.audioAssetId ? assetsById.get(group.audioAssetId) ?? null : null}
+          missingAudio={Boolean(group.audioAssetId) && !assetsById.has(group.audioAssetId ?? "")}
+        />
+      ))}
+    </div>
+  );
+
   return (
-    <div>
+    <div className="mx-auto w-full max-w-4xl [overflow-wrap:anywhere]">
       <Link
         href={`/practice/papers/${paperId}`}
-        className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-content-faint transition-colors hover:text-content"
+        className="mb-4 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-content-soft transition-colors hover:text-content"
       >
         <ArrowLeft className="size-3.5" />
         返回试卷
@@ -87,40 +104,39 @@ export default async function PaperSectionPage({
       />
 
       <Notice tone="info" className="mt-5" title="这是结构浏览，不是作答">
-        按这部分作答、计时交卷与结果回写属于后续阶段。当前可以核对题面、选项、答案与听力素材是否齐备 ——
-        导入的真题在第一次使用前值得先人工确认一遍。
+        在这里核对题目和材料，答案与解析默认收起。浏览不会计入作答成绩。
       </Notice>
 
-      {/* 阅读三题型已有可用的作答训练，从这里直接进入 —— 浏览页是核对入口，
-          训练页是真正的训练入口，两者职责不同但应当互相可达。 */}
-      {isTrainableReadingSection(section.type) ? (
-        <Panel className="mt-5 border-accent/30 bg-surface-raised">
-          <h2 className="text-[15px] font-semibold tracking-tight text-content">可以直接作答这一部分</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
-            阅读三种题型已支持在真题上作答、交卷并看到确定性的对错结果与正确答案。
-            本页只用来核对内容是否正确，不显示作答界面。
-          </p>
-          <div className="mt-3">
-            <Link href={`/practice/papers/${paperId}/train/${section.id}`}>
-              <Button icon={<Play className="size-3.5" />}>进入作答训练</Button>
-            </Link>
+      {startable && isTrainableReadingSection(section.type) ? (
+        <Panel className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-content">可以直接作答这一部分</h2>
+            <p className="mt-1 text-sm text-content-soft">先独立完成，交卷后核对答案。</p>
           </div>
+          <Link href={`/practice/papers/${paperId}/train/${section.id}`}
+            className="group inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-surface-raised hover:bg-accent-hover">
+            <Play aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />进入作答训练
+          </Link>
         </Panel>
       ) : null}
 
-      <div className="mt-7 flex flex-col gap-6">
-        {section.groups.map((group, index) => (
-          <GroupPanel
-            key={group.id}
-            group={group}
-            index={index}
-            noun={GROUP_NOUN[type]}
-            paperId={paperId}
-            audio={group.audioAssetId ? assetsById.get(group.audioAssetId) ?? null : null}
-            missingAudio={Boolean(group.audioAssetId) && !assetsById.has(group.audioAssetId ?? "")}
-          />
-        ))}
-      </div>
+      {startable ? groups : (
+        <Panel className="mt-4 border-warn/25 bg-warn-soft">
+          <h2 className="flex items-center gap-2 font-semibold text-warn">
+            <Lock aria-hidden className="size-4" />模考保留
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-content-soft">
+            这份试卷已保留，暂不开放训练。提前查看会接触题目，之后做整卷时请如实标记为做过或见过。
+          </p>
+          <details className="group mt-2">
+            <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-sm font-medium text-warn hover:underline">
+              仍需核对题面
+              <ChevronDown aria-hidden className="size-4 group-open:rotate-180 motion-safe:transition-transform" />
+            </summary>
+            {groups}
+          </details>
+        </Panel>
+      )}
 
       <section className="mt-9">
         <Panel className="bg-surface">
@@ -128,9 +144,7 @@ export default async function PaperSectionPage({
           <ul className="mt-3 space-y-1.5 text-[13px] leading-relaxed text-content-soft">
             {type.startsWith("listening.") ? (
               <>
-                <li>· 听力考的是音频理解，因此必须用原始录音训练，而不是读原文。</li>
-                <li>· 原文（transcript）的用途是做完之后核对没听出来的地方，提前看会毁掉训练效果。</li>
-                <li>· 播放器可正常播放整卷录音；听写、按题跳转与精听模式属于后续阶段。</li>
+                <li>先听原始录音答题，再展开原文核对没听出的词句。没有附带录音时，请使用自备的配套音频。</li>
               </>
             ) : type === "reading.matching" ? (
               <>
@@ -144,12 +158,11 @@ export default async function PaperSectionPage({
               </>
             ) : type === "writing" ? (
               <>
-                <li>· 写作是本项目后期唯一需要 AI 批改的部分，本阶段只保存题面与要求。</li>
-                <li>· 没有参考范文时它留空，不生成 —— 生成的范文会污染对真实水平的判断。</li>
+                <li>先按题目要求独立写作，再逐项检查观点、论据、语法和拼写。参考范文只用来对照，不计分。</li>
               </>
             ) : type === "translation" ? (
               <>
-                <li>· 翻译为汉译英段落，本阶段只保存原文、说明与（若有）参考译文。</li>
+                <li>先独立完成汉译英，再对照原文逐句检查是否漏译、误译。</li>
               </>
             ) : (
               <>
@@ -232,17 +245,17 @@ function GroupPanel({
       ) : null}
 
       {group.passage ? (
-        <div className="mt-4 border-l-2 border-edge-strong pl-4">
+        <div className="mt-4 rounded-md bg-surface p-4 sm:p-5">
           <p className="mb-1.5 flex items-center gap-1.5 font-mono text-[11px] text-content-faint">
             <Quote className="size-3" />
             文章
           </p>
-          <div className="whitespace-pre-line text-[13.5px] leading-[1.75] text-content-soft">{group.passage}</div>
+          <div className="prose-reading whitespace-pre-line text-content">{group.passage}</div>
         </div>
       ) : null}
 
       {group.paragraphs ? (
-        <div className="mt-4 border-l-2 border-edge-strong pl-4">
+        <div className="mt-4 rounded-md bg-surface p-4 sm:p-5">
           <p className="mb-2 font-mono text-[11px] text-content-faint">段落（{group.paragraphs.length} 段）</p>
           <div className="flex flex-col gap-2">
             {group.paragraphs.map((paragraph) => (
@@ -250,7 +263,7 @@ function GroupPanel({
                 <span className="mt-0.5 shrink-0 font-mono text-[12px] font-semibold text-content-faint">
                   {paragraph.label}
                 </span>
-                <p className="text-[13.5px] leading-[1.7] text-content-soft">{paragraph.text}</p>
+                <p className="prose-reading text-content">{paragraph.text}</p>
               </div>
             ))}
           </div>
@@ -284,7 +297,7 @@ function GroupPanel({
           <summary className="cursor-pointer text-[13px] font-medium text-warn">
             听力原文（建议做完再展开）
           </summary>
-          <p className="mt-2 whitespace-pre-line text-[13px] leading-[1.75] text-content-soft">{group.transcript}</p>
+          <p className="mt-2 prose-reading whitespace-pre-line text-content-soft">{group.transcript}</p>
         </details>
       ) : null}
     </Panel>
@@ -296,7 +309,7 @@ function QuestionItem({ question }: { question: PaperQuestion }) {
 
   return (
     <li className="border-t border-edge pt-3 first:border-t-0 first:pt-0">
-      <p className="flex gap-2.5 text-[13.5px] leading-relaxed text-content">
+      <p className="flex gap-2.5 text-base leading-relaxed text-content">
         <span className="tabular shrink-0 font-mono text-[12px] font-semibold text-content-faint">
           {question.number}
         </span>
@@ -316,7 +329,7 @@ function QuestionItem({ question }: { question: PaperQuestion }) {
       {question.kind === "mcq" ? (
         <ul className="mt-2 ml-6 flex flex-col gap-1">
           {question.options.map((option) => (
-            <li key={option.id} className="flex gap-2 text-[13px] text-content-soft">
+            <li key={option.id} className="flex gap-2 text-[15px] leading-relaxed text-content-soft">
               <span className="shrink-0 font-mono text-[12px] text-content-faint">{option.id}</span>
               <span>{option.label}</span>
             </li>
@@ -334,7 +347,7 @@ function QuestionItem({ question }: { question: PaperQuestion }) {
           ) : null}
           {question.referenceEssay ? (
             <details>
-              <summary className="cursor-pointer text-content-soft">参考范文（若有）</summary>
+              <summary className="cursor-pointer py-2 text-sm font-medium text-accent hover:underline">参考范文（若有）</summary>
               <p className="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-content-soft">
                 {question.referenceEssay}
               </p>
@@ -348,7 +361,7 @@ function QuestionItem({ question }: { question: PaperQuestion }) {
           {question.instructions ? <p>要求：{question.instructions}</p> : null}
           {question.referenceTranslation ? (
             <details>
-              <summary className="cursor-pointer text-content-soft">参考译文</summary>
+              <summary className="cursor-pointer py-2 text-sm font-medium text-accent hover:underline">参考译文</summary>
               <p className="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-content-soft">
                 {question.referenceTranslation}
               </p>
@@ -360,8 +373,8 @@ function QuestionItem({ question }: { question: PaperQuestion }) {
       ) : null}
 
       <details className="mt-2 ml-6">
-        <summary className="cursor-pointer text-[12px] text-content-faint hover:text-content-soft">答案与解析</summary>
-        <div className="mt-1.5 space-y-1 text-[12.5px] text-content-soft">
+        <summary className="cursor-pointer py-2 text-sm font-medium text-accent hover:underline">答案与解析</summary>
+        <div className="mt-1.5 space-y-1 rounded-md bg-accent-soft p-3 text-sm text-content-soft">
           <p className="font-mono">{answerText}</p>
           {question.explanation ? <p className="leading-relaxed">{question.explanation}</p> : null}
         </div>

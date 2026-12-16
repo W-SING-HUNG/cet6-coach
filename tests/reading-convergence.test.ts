@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { createTestDb, resetDb } from "@/db/client";
 import { completeOnboarding } from "@/services/onboarding";
 import { startDiagnostic, submitDiagnostic } from "@/services/diagnostic";
-import { ensurePlan, getTodayView } from "@/services/plan";
+import { ensurePlan, getTodayView, plannedTaskHref, submitPlannedReadingRun } from "@/services/plan";
 import { getTaskDetail, resolveLegacyReadingTask, submitTask } from "@/services/practice";
 import { getContentView } from "@/app/practice/[taskId]/content-view";
 import { listReadingTargetCandidates, resolveReadingTask } from "@/services/reading-plan";
@@ -16,7 +16,7 @@ import {
   readingTargetHrefOf,
   taskHrefOf,
 } from "@/domain/reading-target";
-import { listAllReadingTargets, getSectionTrainingState } from "@/services/expert-training";
+import { listAllReadingTargets, getSectionTrainingState, startReadingRun } from "@/services/expert-training";
 import { getPaperDetail } from "@/services/papers";
 import { runImport } from "@/services/paper-import";
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
@@ -24,22 +24,6 @@ import { DIAGNOSTIC_ITEMS } from "@/content/diagnostic-bank";
 import { CET6_EXAM_DATE } from "@/domain/exam-facts";
 import type { Repositories } from "@/repositories/ports";
 
-/**
- * 阅读训练收敛回归（本次改动的核心契约）。
- *
- * ── 被守护的产品规则 ──
- *
- * 「面向 CET-6 的阅读训练只使用真实历年真题，且只走 Expert Training 工作面
- *   与它的不可变台账」——
- * 在本次改动之前，Today 会把 `practice-library.ts` 里**合成**的阅读篇章
- * 排进计划，点进去落在旧执行器 `/practice/[taskId]`，走 Phase-1 的旧闭环。
- * 于是同一个产品里存在两套面向学习者的阅读训练系统，而学习者看到的那一套
- * 是合成材料。
- *
- * 这些测试把收敛结果固定下来。每一条都对应任务书要求的一个断言，
- * 并且**刻意断言"不发生什么"**（不出现合成内容、不写台账、不消耗保留材料）——
- * 因为这条改动的价值恰恰在于防止某条路径重新出现。
- */
 
 // ---------------------------------------------------------------------------
 // 夹具：私有内容根 + 测试夹具试卷（sourceKind 恒为 test_fixture）
@@ -53,13 +37,6 @@ interface Fixture {
   paperId: string;
 }
 
-/**
- * 建立"已 onboard + 已诊断 + 已有真实阅读大题可练"的环境。
- *
- * 内容用 `scripts/paper-fixture.ts` 的夹具构造器：它写死 `sourceKind` 为
- * `test_fixture`，因此**绝不会**冒充真题（见 tests/architecture.test.ts 的门禁）。
- * 内容根指向 `data/` 下的独立目录，不触碰用户的 `private-content/`。
- */
 function buildFixture(options?: { pool?: "training" | "mock_reserve" }): Fixture {
   const db = createTestDb();
   resetDb(db);
@@ -136,7 +113,6 @@ describe("需求 1 · Today 的阅读训练不再解析到合成 reading_passage
       for (const task of reading) {
         // 引用类型必须是真实真题目标
         expect(task.contentRef?.contentType).toBe("reading_target");
-        // 而绝不能是内容库的合成篇章
         expect(task.contentRef?.contentType).not.toBe("reading_passage");
 
         const decoded = decodeReadingTarget(task.contentRef!.contentId);
@@ -240,7 +216,6 @@ describe("需求 2 · 阅读 CTA 到达 canonical Expert Training / 真实真题
       expect(reading.isRealPaperReading).toBe(true);
       expect(reading.href).toMatch(/^\/practice\/papers\/[^/]+\/train\/[^/]+$/);
       expect(reading.href).toContain("fixture-cet6-2024-12-set1");
-      // 绝不再指向旧执行器
       expect(reading.href).not.toBe(`/practice/${reading.task.id}`);
     });
   });
@@ -270,11 +245,6 @@ describe("需求 2 · 阅读 CTA 到达 canonical Expert Training / 真实真题
 
   it("旧执行器对历史合成阅读任务重定向到规范工作面（而不是渲染合成篇章）", () => {
     withFixture(undefined, ({ repos, profileId }) => {
-      /*
-       * 构造一条**历史遗留**的阅读任务：它引用的是 practice-library 的
-       * 合成篇章（本次改动之前生成的计划就是这种形态）。
-       * 它可能仍然躺在今天或前几天的计划里（Today 的「补做」区）。
-       */
       const legacy = repos.plan.savePlan(profileId, {
         date: "2026-09-27",
         availableMinutes: 60,
@@ -346,15 +316,6 @@ describe("需求 2 · 阅读 CTA 到达 canonical Expert Training / 真实真题
       if (view.kind === "unsupported") {
         expect(view.reason).toContain("真实历年真题");
       }
-      /*
-       * 合成正文绝不能进入**可渲染的字段**。
-       *
-       * 注意 `title` 里会出现"为什么城市需要树" —— 那是任务/内容的标题，
-       * 被用于"这条任务引用的是什么"的说明性文案，不是题面正文。
-       * 因此判据必须落在真正会被呈现为阅读材料的地方：`passage`。
-       * 断言"整个序列化结果不含该字符串"会把标题也算进去，那是**过强**的断言
-       * （它约束的是一条诊断文案不该提到被拒绝的内容名），而不是"合成正文没下发"。
-       */
       expect(JSON.stringify(view)).not.toContain("合成正文不应被下发");
       expect(view).not.toHaveProperty("passage");
       expect(view).not.toHaveProperty("questions");
@@ -364,7 +325,6 @@ describe("需求 2 · 阅读 CTA 到达 canonical Expert Training / 真实真题
 });
 
 // ---------------------------------------------------------------------------
-// 需求 3：模考保留绝不被选为普通阅读练习
 // ---------------------------------------------------------------------------
 
 describe("需求 3 · mock-reserve 试卷绝不被选为普通阅读练习", () => {
@@ -382,14 +342,6 @@ describe("需求 3 · mock-reserve 试卷绝不被选为普通阅读练习", () 
       const targets = listAllReadingTargets(repos, profileId);
       expect(targets.length).toBeGreaterThan(0);
 
-      /*
-       * 字段名与类型现在如实表达语义：`pool`（`PaperPool`）。
-       *
-       * 早先它叫 `progress` 且类型是 `string`，装的却是 `record.pool` ——
-       * 那个不匹配直接导致调用方写裸字符串比较（`progress === "training"`），
-       * 绕过领域层唯一的权威谓词。现已改为 `pool: PaperPool`，
-       * 并统一经 `isPaperStartableForPractice` / `isPaperReservedForMock` 判断。
-       */
       expect(targets[0].pool).toBe("mock_reserve");
     });
   });
@@ -440,7 +392,6 @@ describe("需求 3 · mock-reserve 试卷绝不被选为普通阅读练习", () 
 });
 
 // ---------------------------------------------------------------------------
-// 需求 4：没有合适的真实材料 → 如实不可用，绝不用合成内容顶替
 // ---------------------------------------------------------------------------
 
 describe("需求 4 · 无可用的真实训练材料时给出如实不可用状态，绝不回退合成内容", () => {
@@ -613,10 +564,10 @@ describe("需求 5 · 历史记录保持可读，不被破坏性改写", () => {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// 评审 F1 · 历史合成任务必须被投影成 truthful 的真实真题 CTA
+// 历史合成任务必须被投影成 truthful 的真实真题 CTA
 // ---------------------------------------------------------------------------
 
-describe("评审 F1 · Today 对历史合成阅读任务的投影是「真话」", () => {
+describe("Today 对历史合成阅读任务的投影是「真话」", () => {
   /**
    * 构造一条**历史遗留**任务：引用合成篇章、至今 pending。
    *
@@ -685,7 +636,6 @@ describe("评审 F1 · Today 对历史合成阅读任务的投影是「真话」
       expect(legacy!.displayTitle).toMatch(/\d{4} 年 \d+ 月/);
       expect(legacy!.displayTitle).toContain("阅读");
       expect(legacy!.displayTitle).not.toContain("fixture-");
-      // 绝不能再暴露合成素材的标题
       expect(legacy!.displayTitle).not.toContain("为什么城市需要树");
       expect(JSON.stringify(legacy)).not.toContain("为什么城市需要树");
     });
@@ -713,7 +663,6 @@ describe("评审 F1 · Today 对历史合成阅读任务的投影是「真话」
         `/practice/papers/${legacy.candidate!.paperId}/train/${legacy.candidate!.sectionId}`,
       );
       expect(legacy.href).toMatch(/^\/practice\/papers\/[^/]+\/train\/[^/]+$/);
-      // 绝不指向旧执行器
       expect(legacy.href).not.toBe(`/practice/${legacy.task.id}`);
       /*
        * 标题/时长/跳转三者必须来自**同一个**目标 ——
@@ -774,7 +723,6 @@ describe("评审 F1 · Today 对历史合成阅读任务的投影是「真话」
     expect(legacy.displayMinutes).toBeNull();
     expect(legacy.minutesLabel).toBe("");
     expect(legacy.contentPendingReason).toBeTruthy();
-    // 原因必须指向真实材料的缺失，且绝不含合成回退
     expect(legacy.contentPendingReason).toContain("真实历年真题");
     /*
      * 标题同样不得沿用历史行 —— 历史行写着「阅读训练 12 分钟」，
@@ -787,10 +735,10 @@ describe("评审 F1 · Today 对历史合成阅读任务的投影是「真话」
 });
 
 // ---------------------------------------------------------------------------
-// 评审 F2 · 同一个 canonical 目标只给一个入口
+// 同一个 canonical 目标只给一个入口
 // ---------------------------------------------------------------------------
 
-describe("评审 F2 · 同一 canonical 目标只被认领一次", () => {
+describe("同一 canonical 目标只被认领一次", () => {
   /**
    * 写入一条历史合成阅读任务（逾期 → 会进 Today 的补做区）。
    *
@@ -1045,17 +993,15 @@ describe("评审 F2 · 同一 canonical 目标只被认领一次", () => {
       expect(done.canonicalKey).not.toBeNull();
       expect(done.task.status).toBe("completed");
 
-      // 但它绝不构成"下一步"：主导动作不会是它
       expect(view.nextTask?.task.id, "主导动作不应是已完成的任务").not.toBe("done-reading");
     });
   });
 });
 
 // ---------------------------------------------------------------------------
-// 评审 F9 · 已完成的历史合成阅读是**历史事实**，不得重包装成真实真题
 // ---------------------------------------------------------------------------
 
-describe("评审 F9 · 已完成的历史合成阅读不得被伪装成真题", () => {
+describe("已完成的历史合成阅读不得被伪装成真题", () => {
   /**
    * 写入一条**已完成**的历史合成阅读任务。
    *
@@ -1246,10 +1192,10 @@ describe("评审 F9 · 已完成的历史合成阅读不得被伪装成真题", 
 });
 
 // ---------------------------------------------------------------------------
-// 评审 F8 · 分钟数聚合必须用有效分钟数
+// 分钟数聚合必须用有效分钟数
 // ---------------------------------------------------------------------------
 
-describe("评审 F8 · 当前计划的聚合不得泄露历史合成时长", () => {
+describe("当前计划的聚合不得泄露历史合成时长", () => {
   /** 一条 pending 的历史合成任务（存 12 分钟，投影到真实目标）。 */
   function seedPendingLegacy(repos: Repositories, profileId: string): void {
     repos.plan.savePlan(profileId, {
@@ -1285,8 +1231,8 @@ describe("评审 F8 · 当前计划的聚合不得泄露历史合成时长", () 
         (t) => t.task.contentRef?.contentType === "reading_passage" && t.isRealPaperReading,
       )!;
 
-      // 存储值仍是历史事实
-      expect(legacy.task.estimatedMinutes).toBe(12);
+      expect(repos.plan.getTask("pending-legacy-time")?.estimatedMinutes).toBe(12);
+      expect(legacy.task.estimatedMinutes).toBe(7);
       // 展示与有效值都是真实目标的排练预算
       expect(legacy.displayMinutes).toBe(legacy.candidate!.minutes);
       expect(legacy.effectiveMinutes).toBe(legacy.candidate!.minutes);
@@ -1305,6 +1251,14 @@ describe("评审 F8 · 当前计划的聚合不得泄露历史合成时长", () 
       // 明确验证：那个 12 没有以任何方式混进当前计划的总量
       const withoutLegacy = sumEffective - legacy.effectiveMinutes!;
       expect(view.plannedMinutes - withoutLegacy).toBe(7);
+
+      expect(repos.plan.completeTask(legacy.task.id, "2026-09-28T12:00:00Z", {
+        title: legacy.displayTitle,
+        estimatedMinutes: legacy.displayMinutes!,
+        contentRef: { contentType: "reading_target", contentId: legacy.canonicalKey! },
+      })).toBe(true);
+      expect(repos.plan.getOutstandingCoreTasks(profileId, "2026-09-29")
+        .some((task) => task.id === "pending-legacy-time")).toBe(false);
     });
   });
 
@@ -1398,10 +1352,10 @@ describe("评审 F8 · 当前计划的聚合不得泄露历史合成时长", () 
 });
 
 // ---------------------------------------------------------------------------
-// 评审 F7 · Practice 计划区必须消费 TodayTaskView
+// Practice 计划区必须消费 TodayTaskView
 // ---------------------------------------------------------------------------
 
-describe("评审 F7 · Practice 计划区使用投影后的字段", () => {
+describe("Practice 计划区使用投影后的字段", () => {
   it("页面不得再读 item.task.title / item.task.estimatedMinutes", () => {
     /*
      * 白盒断言：F7 的根因正是 Practice 页直接读了原始任务字段。
@@ -1552,6 +1506,123 @@ describe("需求 6 · Expert Training 的不可变证据仍然正常记录", () 
     } finally {
       cleanup();
     }
+  });
+});
+
+describe("今日阅读训练随真实交卷完成", () => {
+  const date = "2026-09-28";
+
+  function scheduledReading(repos: Repositories, profileId: string, paperId: string) {
+    ensurePlan(repos, profileId, date, { availableMinutes: 120 });
+    const view = getTodayView(repos, profileId, date);
+    const task = view.tasks.find((item) => item.isRealPaperReading && item.candidate)!;
+    expect(task).toBeDefined();
+    expect(new URL(plannedTaskHref(task), "http://127.0.0.1:3100").searchParams.get("taskId"))
+      .toBe(task.task.id);
+
+    const sectionId = task.candidate!.sectionId;
+    const start = startReadingRun(repos, profileId, paperId, sectionId);
+    if (!start.ok) throw new Error(start.error);
+    return {
+      view,
+      task,
+      input: {
+        runId: start.run.id,
+        responses: answerEveryQuestion(repos, paperId, sectionId),
+        elapsedSeconds: 120,
+        changedQuestionIds: [],
+      },
+    };
+  }
+
+  it("从计划交卷后增加一个实际完成事项，重复提交不再计数", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { view, task, input } = scheduledReading(repos, profileId, paperId);
+      expect(repos.plan.getTask(task.task.id)?.status).toBe("pending");
+
+      expect(submitPlannedReadingRun(repos, profileId, input, task.task.id).ok).toBe(true);
+      expect(repos.plan.getTask(task.task.id)?.status).toBe("completed");
+      expect(getTodayView(repos, profileId, date).completedCount).toBe(view.completedCount + 1);
+
+      const count = repos.expert.listEventsForRun(input.runId).length;
+      expect(count).toBeGreaterThan(0);
+      expect(submitPlannedReadingRun(repos, profileId, input, task.task.id)).toMatchObject({
+        ok: false, code: "already_submitted",
+      });
+      expect(repos.expert.listEventsForRun(input.runId)).toHaveLength(count);
+      expect(getTodayView(repos, profileId, date).completedCount).toBe(view.completedCount + 1);
+    });
+  });
+
+  it("同一大题交卷后，待做别名保留可见但不会成为下一步或占用预算", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { view, task, input } = scheduledReading(repos, profileId, paperId);
+      const plan = repos.plan.getPlanById(task.task.planId)!;
+      const duplicateId = "fixture-duplicate-reading";
+      repos.plan.savePlan(profileId, {
+        ...plan,
+        tasks: [...plan.tasks, { ...task.task, id: duplicateId, title: "阅读任务别名" }],
+      });
+
+      expect(submitPlannedReadingRun(repos, profileId, input, task.task.id).ok).toBe(true);
+      const after = getTodayView(repos, profileId, date);
+      expect(after.tasks.find(({ task }) => task.id === duplicateId)).toMatchObject({
+        canonicalDuplicate: true,
+        effectiveMinutes: null,
+      });
+      expect(after.nextTask?.task.id).not.toBe(duplicateId);
+      expect(after.totalCount).toBe(view.totalCount);
+      expect(after.plannedMinutes).toBe(view.plannedMinutes);
+    });
+  });
+
+  it("从试卷直接交卷或从计划整组留空，不会替计划确认完成", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { task, input } = scheduledReading(repos, profileId, paperId);
+      expect(submitPlannedReadingRun(repos, profileId, input).ok).toBe(true);
+      expect(repos.plan.getTask(task.task.id)?.status).toBe("pending");
+
+      const start = startReadingRun(repos, profileId, paperId, task.candidate!.sectionId);
+      if (!start.ok) throw new Error(start.error);
+      expect(submitPlannedReadingRun(
+        repos, profileId, { ...input, runId: start.run.id, responses: [] }, task.task.id,
+      ).ok).toBe(true);
+      expect(repos.plan.getTask(task.task.id)?.status).toBe("pending");
+    });
+  });
+
+  it("不能把另一个阅读大题的交卷算给计划任务", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { task, input } = scheduledReading(repos, profileId, paperId);
+      const otherSection = task.candidate!.sectionId === "reading.careful_reading"
+        ? "reading.matching" : "reading.careful_reading";
+      const other = startReadingRun(repos, profileId, paperId, otherSection);
+      if (!other.ok) throw new Error(other.error);
+
+      expect(submitPlannedReadingRun(
+        repos, profileId, {
+          ...input, runId: other.run.id, responses: answerEveryQuestion(repos, paperId, otherSection),
+        }, task.task.id,
+      ).ok).toBe(true);
+      expect(repos.plan.getTask(task.task.id)?.status).toBe("pending");
+    });
+  });
+
+  it("计划完成写入失败时连同本次作答和评分一起回滚", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { task, input } = scheduledReading(repos, profileId, paperId);
+      const complete = vi.spyOn(repos.plan, "completeTask").mockReturnValue(false);
+      try {
+        expect(() => submitPlannedReadingRun(repos, profileId, input, task.task.id))
+          .toThrow("今日任务状态已变化");
+        expect(repos.expert.getRun(input.runId)?.status).toBe("in_progress");
+        expect(repos.expert.listEventsForRun(input.runId)).toHaveLength(0);
+        expect(repos.expert.listAssessmentsForRun(input.runId)).toHaveLength(0);
+        expect(repos.plan.getTask(task.task.id)?.status).toBe("pending");
+      } finally {
+        complete.mockRestore();
+      }
+    });
   });
 });
 

@@ -101,21 +101,6 @@ import {
 } from "../scripts/course-source-scenarios";
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
 
-/**
- * 课程导入与匹配流水线的对抗性测试。
- *
- * 覆盖任务要求的三张矩阵：SOURCE/PATH、LOGICAL MATERIALS、SEGMENTATION、
- * MATCHING、REVIEW、PROMOTION。
- *
- * ── 测试方法学（刻意的）──
- *
- * - **用真实磁盘**：每个用例在独立临时目录里创建真实文件。
- *   只断言内存对象无法发现"路径逃逸""符号链接""读盘失败"这类缺陷。
- * - **用真实 PDF 字节**：夹具是结构合法、可被 pdfjs 解析的 PDF，
- *   因此"抽取 → 分段"这条链路真的被走过。
- * - **不断言"看起来对"**：断言点落在**行为**上
- *   （例如"文件名相同但内容无关 ⇒ 不产生候选"），而不是源码字符串。
- */
 
 // ---------------------------------------------------------------------------
 // 工具
@@ -150,14 +135,6 @@ async function intake(
   tree: Map<string, Buffer>,
   overrides: { courseId?: string; withPapers?: boolean } = {},
 ) {
-  /*
-   * 源目录刻意放在**标准源树**（`content/course-sources/`）之内。
-   *
-   * 这样候选取到的是 `standard` 源定位符（安全的相对路径），
-   * 于是复核/晋升可以**自动**重新清点源来证明未漂移 —— 不需要任何 override。
-   * 这同时覆盖了任务要求的"standard course-sources relative locator works"。
-   * 外部源根那条路（`external`，需要 --source-root）由单独用例覆盖。
-   */
   const standardRoot = join(env.contentRoot, "course-sources");
   const sourceRoot = join(standardRoot, `src-${Math.random().toString(36).slice(2, 8)}`);
   mkdirSync(sourceRoot, { recursive: true });
@@ -337,7 +314,6 @@ describe("SOURCE / PATH —— 源清点与路径安全", () => {
       const rejection = inventory.rejected.find((entry) => entry.relativePath.includes("escape.pdf"));
       expect(rejection).toBeDefined();
       expect(rejection?.reason).toMatch(/源根之外/);
-      // 源根之外的字节绝不能出现在任何资产的校验和清单里
       expect(inventory.assets.some((asset) => asset.basename === "outside-secret.pdf")).toBe(false);
     } finally {
       env.dispose();
@@ -537,7 +513,6 @@ describe("PDF 抽取 —— 逐页来源证据与无文本层的诚实处理", (
       expect(doc.pagesWithoutTextLayer).toEqual([1, 2]);
       expect(doc.pages.every((page) => page.hasTextLayer === false)).toBe(true);
       expect(doc.pages.every((page) => page.rawText === "")).toBe(true);
-      // 抽取器绝不能"补出"任何内容
       expect(doc.pages.every((page) => page.lines.length === 0)).toBe(true);
       expect(doc.warnings.join(" ")).toMatch(/不做 OCR/);
       expect(doc.error).toBeNull();
@@ -820,7 +795,6 @@ describe("SEGMENTATION —— 保守、可核对、源件缺陷原样保留", ()
       // （参考译文正文字面里出现"官方"等词不算违规，因此只检查 notes 的措辞。）
       expect(translation!.notes ?? "").toMatch(/不是唯一正确译法/);
       expect(translation!.notes ?? "").toMatch(/不是官方答案|课程材料/);
-      // 参考译文与中文原文必须真的分开（不得混在一起）
       expect(translation!.text).not.toContain("As urban populations");
     } finally {
       env.dispose();
@@ -854,7 +828,6 @@ describe("SEGMENTATION —— 保守、可核对、源件缺陷原样保留", ()
       for (const segment of listening) {
         // 生产校验器硬性要求：听觉段必须引用整段音频
         expect(segment.audioAssetId).not.toBeNull();
-        // 本版本**绝不**推断时间区间
         expect(segment.startSeconds).toBeNull();
         expect(segment.endSeconds).toBeNull();
       }
@@ -1153,7 +1126,6 @@ describe("MATCHING —— 只产建议，永不是核验", () => {
       courseSetLabel: "第一套",
       courseAnswerKey: "46.A 47.B",
     });
-    // 这些线索**只**出现在 contextOnly 里，绝不参与打分
     for (const suggestion of result.segments[0].suggestions) {
       expect(suggestion.evidence.contextOnly.courseFileName).toBe("2024年12月第一套阅读.pdf");
       expect(suggestion.evidence.contextOnly.courseSetLabel).toBe("第一套");
@@ -2444,7 +2416,6 @@ describe("F10 —— 抽取之后源漂移必须被检测（无需重跑抽取�
       expect(check?.passed).toBe(false);
       expect(check?.detail).toMatch(/源已漂移/);
 
-      // 候选记录的摘要**没有**被自动更新（绝不静默刷新）
       const after = readStoredCandidate("f10-a", env.candidatesDir).metadata.inventory.digest;
       expect(after).toBe(before);
     } finally {
@@ -2575,7 +2546,6 @@ describe("F10 —— 抽取之后源漂移必须被检测（无需重跑抽取�
       expect(locator.kind).toBe("external");
       expect(locator.locator).toBeNull();
 
-      // 绝对路径**绝不**出现在候选里
       const serialized = JSON.stringify(result.archive.metadata);
       expect(serialized).not.toContain(env.root);
       expect(serialized).not.toContain(externalRoot);
@@ -2846,20 +2816,6 @@ describe("canonical 库不完整的语义（课程包可晋升，但接受建议
 // F12 —— 链接交接计划必须**绑定门禁**（非 PROMOTABLE 时零命令）
 // ===========================================================================
 
-/**
- * 交接计划的对抗性测试。
- *
- * ── F12 的根因 ──
- *
- * `buildLinkPlan` 早先只读 `review.matches`，因此**看不见**任何门禁状态：
- * 候选校验和是否陈旧、源是否漂移、canonical 库是否完整、是否存在被否决的
- * 分组或段。于是 CLI 可以一边打印"库不完整，不得据此交接建链"，
- * 一边照样输出 `pnpm course:link ... --status verified`。
- *
- * 省略 `--commit` 只降低**立即写入**的风险，**不满足产品契约**。
- *
- * `buildLinkPlan` 现在是**信任边界函数**：`gate` 是必需参数，非 PROMOTABLE 直接空集。
- */
 describe("F12 —— 交接计划绑定门禁（非 PROMOTABLE ⇒ 零命令）", () => {
   /**
    * 构造一份"接受最高分建议"的 matches。
@@ -3195,7 +3151,7 @@ describe("F12 —— 交接计划绑定门禁（非 PROMOTABLE ⇒ 零命令）"
 });
 
 // ===========================================================================
-// 评审项 F-A ~ F-E：路径容纳 / 展示安全 / 摘要语义 / 坏 JSON / 未使用参数
+// 路径容纳 / 展示安全 / 摘要语义 / 坏 JSON / 未使用参数
 // ===========================================================================
 
 describe("F-B —— 课程 id 路径容纳（CLI 与 service 各自独立拒绝）", () => {

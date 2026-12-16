@@ -1,36 +1,3 @@
-/**
- * 课程 id 的**路径容纳（containment）**边界。
- *
- * ── 这个模块要解决的真实缺陷（独立评审 F-B）──
- *
- * 早先 `readStoredCandidate` 用 `join(candidatesDir, courseId)` 拼路径，
- * `promoteCourseCandidate` 也用 `stored.courseId` 拼晋升目标。
- * 实测确认：`course:review ..\..\escape` **可以读到候选根之外**的目录 ——
- * 只要那个目录里恰好有 `candidate.json` 与 `course.json`。
- *
- * ── 为什么 `path.join` / `path.normalize` 不够 ──
- *
- * 它们**会解析** `..`，但**不证明容纳**：解析的结果可以落在根之外，
- * 而函数本身不会报错。判据必须是"解析后仍在根内"，而不是"路径看起来正常"。
- *
- * ── 设计（不新建第二套路径安全实现）──
- *
- * 全部复用既有机制：
- *
- * | 用途 | 复用的既有实现 |
- * | --- | --- |
- * | 词法层（`..` / 绝对路径 / 盘符 / UNC / `\0`） | `normalizeRelativePath` |
- * | 真实路径层（符号链接逃逸） | `resolveWithinRoot` 内部的 `realpathSync` + `isWithin` |
- * | 容纳判定 | `isWithin` |
- *
- * 本模块只做两件既有机制**没有**覆盖的事：
- *
- * 1. **课程 id 必须是单个 slug 段** —— `normalizeRelativePath` 允许 `a/b`
- *    （它是为包内相对路径设计的），而课程 id 是**目录名**，出现分隔符即非法。
- * 2. 把"根 + id"这一步收敛成**两个语义入口**，让调用方无法各自拼路径。
- *
- * 因此这里是"组合既有判据 + 补一条 slug 约束"，**不是**平行实现。
- */
 
 import { resolve } from "node:path";
 import {

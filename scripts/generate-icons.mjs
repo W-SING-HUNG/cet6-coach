@@ -7,7 +7,7 @@
  * - 引入 sharp / canvas 会带来原生编译依赖，与本项目"零原生依赖"的取向冲突。
  * 几何图形用纯像素计算 + 内置 zlib 生成，可复现、可 diff、可 review。
  *
- * 视觉：纸底 + 墨色横线（呼应产品里的分隔线语言），其中一条为强调绿。
+ * 视觉：蓝色书页与山峰，橙色日出。
  */
 
 import { deflateSync } from "node:zlib";
@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = join(HERE, "..", "public", "icons");
 
-const PAPER = [247, 244, 238];
-const INK = [27, 26, 23];
-const ACCENT = [31, 92, 74];
+const PAPER = [40, 91, 232];
+const INK = [255, 255, 255];
+const ACCENT = [255, 186, 86];
 
 // --- PNG 编码 ---------------------------------------------------------------
 
@@ -103,18 +103,18 @@ function render(size, maskable) {
   const rgba = Buffer.alloc(size * size * 4);
   const SS = 3; // 每像素 3x3 超采样，得到平滑边缘
   const radius = maskable ? 0 : 0.21;
-  const scale = maskable ? 0.62 : 0.78; // maskable 内容收进安全区
-  const offset = (1 - scale) / 2;
-
-  // 横线：宽度比例、纵向位置
-  const bars = [
-    { w: 0.66, y: 0.16, accent: false },
-    { w: 0.52, y: 0.34, accent: false },
-    { w: 0.62, y: 0.52, accent: false },
-    { w: 0.38, y: 0.70, accent: true },
-  ];
-  const barH = 0.105;
-  const barLeft = 0.17;
+  const scale = maskable ? 0.82 : 1;
+  function mark(x, y) {
+    const u = (x - 0.5) / scale + 0.5;
+    const v = (y - 0.5) / scale + 0.5;
+    if ((u - .73) ** 2 + (v - .26) ** 2 <= .074 ** 2) return ACCENT;
+    // 两页在中心交汇。山脊与下方书页之间保留负空间。
+    const ridge = Math.min(.18 + Math.abs(u - .44) * 1.52, .38 + Math.abs(u - .69) * 1.34);
+    const fold = .685 - Math.abs(u - .5) * .37;
+    if (v >= ridge && v <= fold && !(u > .44 && v < .5 && u < .44 + (v - .18) * .36)) return INK;
+    if (Math.abs(u - .5) < .36 && v >= fold + .054 && v < fold + .145) return INK;
+    return PAPER;
+  }
 
   for (let py = 0; py < size; py += 1) {
     for (let px = 0; px < size; px += 1) {
@@ -134,20 +134,7 @@ function render(size, maskable) {
             color = PAPER;
           }
 
-          // 前景横线
-          if (color) {
-            for (const bar of bars) {
-              const left = offset + barLeft * scale;
-              const top = offset + bar.y * scale;
-              const w = bar.w * scale;
-              const h = barH * scale;
-              const r = h / 2;
-              if (insideRoundRect(x, y, left, top, w, h, r)) {
-                color = bar.accent ? ACCENT : INK;
-                break;
-              }
-            }
-          }
+          if (color) color = mark(x, y);
 
           if (color) {
             rSum += color[0];
@@ -213,6 +200,7 @@ for (const { file, buf } of outputs) {
 const faviconPng = render(32, false);
 const faviconIco = encodeIco(faviconPng, 32);
 writeFileSync(join(HERE, "..", "public", "favicon.ico"), faviconIco);
+writeFileSync(join(HERE, "..", "src", "app", "favicon.ico"), faviconIco);
 console.log(`✓ favicon.ico              ${(faviconIco.length / 1024).toFixed(1)} KB`);
 
 console.log("\n图标已生成到 public/ 与 public/icons/");

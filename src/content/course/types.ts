@@ -155,13 +155,11 @@ export interface CourseSegment {
    * 本阶段**不做**任何音频处理，也不从音频里推断区间。
    */
   audioAssetId: string | null;
-  /** 可选时间区间（秒）。两者都给出时必须 end > start。本阶段不产生它。 */
   startSeconds: number | null;
   endSeconds: number | null;
 
   /** 主体文本：阅读篇章 / 翻译原文 / 写作模板正文 / 方法说明。 */
   text: string | null;
-  /** 听力文字稿。没有就是没有，**不由 AI 补全**。 */
   transcript: string | null;
   /** 课程参考译文（翻译类）。它是课程材料，**不是**唯一正确译法。 */
   referenceTranslation: string | null;

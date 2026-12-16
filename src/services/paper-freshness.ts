@@ -19,45 +19,6 @@ import {
   type PackageIntegrityCache,
 } from "./course-packages";
 
-/**
- * 试卷**模考新鲜度**的读取服务。
- *
- * ── 它回答的唯一问题 ──
- *
- *   "系统能否诚实地断言：这份试卷对这位学习者而言仍然完全没见过？"
- *
- * ── 它是**派生**的，不是存储的（Invariant 4）──
- *
- * 没有新表、没有缓存、没有回填。新鲜度 = f(不可变曝光事实, 不可变复核链接, 当前包完整性)，
- * 在**读取时**算出。
- *
- * 为什么不存：存下来会立刻产生第二个真相，而它会漂移 —— 漂移的具体后果是
- * "库里说未见、事实已见过"。旧曝光行**永不**被改写；一条今天新增的链接
- * 会**自动**让两周前那条曝光参与投影（Invariant 5），因为投影本来就是在读时算的。
- *
- * ── 复用既有的唯一判据，不新造第二套（任务书的硬要求）──
- *
- * "一条链接在运行时是否成立"这个判断**只**由 `course-link.ts` 的
- * `listLinksForSegmentWithUsability` 给出（它内部用 `evaluateLinkRuntimeState`
- * 做版本 + 课程包完整性 + 真题包完整性 + 目标结构四项判定）。
- * 本模块**不**自己比较版本、**不**自己读盘下结论 —— 那会产生第二个判据，
- * 而两个判据必然漂移，漂移的方向就是 fail-open。
- *
- * 本模块只做两件事：
- * 1. 把"可用链接"与"曝光事件"按**精确内容版本**对上（Invariant 5 / 版本语义）；
- * 2. 把"不可用的 verified 链接"如实登记为**未解决条件**（失败关闭）。
- *
- * 包完整性的读取（`readCoursePackageIntegrity` / `readPaperPackageIntegrity`）
- * 只用于**给未解决条件分类与措辞**。可用性判定本身仍然只来自上面那一个入口。
- *
- * ── 绝不越界（Invariant 1）──
- *
- * 本文件不 import `expert` 相关任何符号，也没有任何写入路径：它只读
- * `course_exposure_event` / `course_canonical_link` / 包索引。课程曝光
- * 永远不产生 performance_event / assessment_event / evidence_projection /
- * skill_profile / answer_attempt，也永不产生掌握度、分数、弱项或诊断结论。
- * 由 `tests/architecture.test.ts` 在源码层守护。
- */
 
 // ---------------------------------------------------------------------------
 // 读取索引（一次调用内共享包完整性缓存）
@@ -76,7 +37,6 @@ export interface PaperFreshnessIndex {
   profileId: string;
   /** 只含 exposed / uncertain 的试卷。 */
   notable: PaperFreshness[];
-  /** 是否读取了课程层（未激活时为 false —— 如实说明，而不是假装没有曝光）。 */
   courseLayerActivated: boolean;
   /** 读取到的曝光事件总数（只读计数，不含任何派生结论）。 */
   exposureEventCount: number;
@@ -164,17 +124,6 @@ export function getPaperFreshnessIndex(
      * 整库试卷会因为与本人无关的链接而变成 uncertain —— 于是"无法确认"
      * 不再是一种值得注意的状态，而是一句背景噪声，真正需要注意的那一份
      * 反而被淹没。措辞纪律在这里同样适用：噪声会让信号失效。
-     */
-    /*
-     * 两类事件分开处理（这是 P0-5 修正的核心）：
-     *
-     * - `seenEvents`：足以断言"确实看过"的事件 —— 它们产生 `exposed`；
-     * - `potentialEvents`：只足以断言"可能看过"的事件（当前只有
-     *   `reveal_requested`）—— 它们产生 `uncertain`。
-     *
-     * 为什么要分开：把"请求过揭示"算成"确实看过"会让 `exposed` 这个词
-     * 失去含义。它本来只用于**已证明**的接触。而请求只说明学习者想读，
-     * 不说明他读到了。
      */
     const seenEvents = group.events.filter((event) => establishesSeenContent(event.eventType));
     const potentialOnlyEvents = group.events.filter(
@@ -269,7 +218,6 @@ export function getPaperFreshnessIndex(
         continue;
       }
 
-      // verified 但当前**不成立**。失败关闭：登记为未解决，绝不当成 pristine。
       pushUnresolved(link.paperId, classifyUnusable(repos, link, cache));
     }
   }
@@ -313,20 +261,6 @@ export function getPaperFreshness(
   return getPaperFreshnessIndex(repos, profileId).get(paperId);
 }
 
-/**
- * 严格未见模考资格（服务层入口）。
- *
- * ── 它**必须**委托给 domain 的谓词，不得自己判断 ──
- *
- * 这里曾经写成 `.state === "pristine"` —— 与 `isPaperEligibleForStrictMock`
- * 重复了同一个决定。两处各写一份的后果不是"多写一行"，而是**漂移**：
- * 一旦严格模考语义变化（例如将来某个 `uncertain` 子类被判定为可用），
- * 只有一处会被改，另一处会继续按旧规则回答 —— 而"这份卷子能不能当严格
- * 模考"正是本能力存在的那个问题，两个答案就是没有答案。
- *
- * 因此这里的全部职责只是**取数**（求解新鲜度），判断交给唯一实现。
- * 由 `tests/paper-freshness.test.ts` 的"判定收敛到一处"用例守护。
- */
 export function isPaperEligibleForStrictMock(
   repos: Repositories,
   profileId: string,
@@ -502,16 +436,6 @@ function classifyUnusable(
     };
   }
 
-  /*
-   * 两侧包都读得到、也都没漂移，但链接仍不成立。
-   *
-   * 剩下的原因只有两类：一侧**内容版本已经升过**，或复核时声明的大题/题组/题目
-   * 在当前包里已不存在。两种都意味着"那次人工复核不再覆盖当前内容"。
-   *
-   * 措辞刻意不细分成两句：区分它们需要复刻 `evaluateLinkRuntimeState` 的内部分支，
-   * 而那正好是任务书禁止的"第二个更弱的判据"。用户需要知道的同一件事是：
-   * 这条对应关系已经不再成立，需要重新核验。
-   */
   return {
     ...base,
     code: "link_not_runtime_usable",

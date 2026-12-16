@@ -1,26 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpers";
+import { attachErrorCollectors, choosePracticeOnWeeklyRest, expectNoHorizontalOverflow, shot } from "./helpers";
 import { E2E_FIXTURE_PAPERS } from "./config";
 
-/**
- * Expert Training V1：真实真题阅读训练的浏览器级验证。
- *
- * 覆盖任务要求的完整闭环：
- *   open real paper → start reading training → answer → submit → feedback → persisted history
- *
- * 前置条件：flow.spec.ts 已完成 onboarding 与诊断（Playwright 按文件顺序串行执行），
- * 且 e2e-server 已把夹具试卷导入独立内容根的索引。
- *
- * 数据诚实性：本文件出现的试卷全部是 `test_fixture`（夹具构造器写死来源类型）。
- * 测试夹具是**合成软件夹具**，与面向学习者的内容政策不冲突 ——
- * 它只存在于 E2E 内容根（.e2e/content），从不出现在生产内容路径里
- * （见 content-policy/PRODUCT_PRINCIPLES.md 第 6.1 节）。
- *
- * ── 断言设计约束 ──
- * 只断言**结构与状态**（控件是否存在、按钮是否可用、结果区是否出现、
- * 统计分项是否齐全），不断言"某题答案是 B"之类的具体内容。
- * 这样测试不会因夹具内容变化而假红，也避免把题目答案写进可提交文件。
- */
 
 const PAPER_ID = E2E_FIXTURE_PAPERS[1].id; // 2024-12 set1
 
@@ -143,6 +124,7 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await gotoTraining(page, SECTION_INDEX.careful);
     await ensureAnswering(page);
 
+    await expect(page.getByText("回原文找依据")).toHaveCount(0);
     // 真实刺激材料已渲染（材料来自试卷包模型）
     await expect(page.getByText(/材料来自这份真题|按真题原样作答/).first()).toBeVisible();
 
@@ -157,13 +139,21 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await expect(page.getByText("确认交卷？", { exact: false }).first()).toBeVisible();
     await page.getByRole("button", { name: /确认交卷/ }).click();
 
-    // 结果区出现：逐题结果 + 三种结论分项 + 诚实性说明
     await expect(page.getByText("逐题结果", { exact: false }).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("这份结果怎么读", { exact: false }).first()).toBeVisible();
     await expect(page.getByText(/正确 \d+/).first()).toBeVisible();
     await expect(page.getByText(/错误 \d+/).first()).toBeVisible();
     await expect(page.getByText(/未作答 \d+/).first()).toBeVisible();
     await expect(page.getByText(/正确答案/).first()).toBeVisible();
+
+    // 交卷时停在第二篇末题。回看必须跟随当前题切换文章。
+    const material = page.getByRole("region", { name: "阅读材料" });
+    await expect(material).toContainText("材料 2 / 2");
+    await page.getByText("回原文找依据").click();
+    await expect(page.getByText(/先用题干|核对选项的主体|这么强的限定/)).toBeVisible();
+    await page.getByRole("button", { name: "跳到第一题" }).click();
+    await expect(material).toContainText("材料 1 / 2");
+    await expect(page.getByText(/先用题干|核对选项的主体|这么强的限定/)).not.toBeVisible();
 
     // 已提交后不能再交卷
     await expect(page.getByRole("button", { name: /确认交卷/ })).toHaveCount(0);
@@ -220,16 +210,15 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await page.getByRole("button", { name: /确认交卷/ }).click();
     await expect(page.getByText("逐题结果", { exact: false }).first()).toBeVisible({ timeout: 30_000 });
 
+    await page.getByText("回原文找依据").click();
+    await expect(page.locator("details figcaption").filter({ hasText: /^答案段落 / })).toBeVisible();
+    await expect(page.locator("blockquote").first()).toBeVisible();
     // 点"再练一次"
     await page.getByRole("button", { name: /再练一次/ }).click();
 
-    // **关键断言**：必须真的进入作答界面 ——
-    // 而不是停留在旧结果上（这正是修复前的缺陷：新会话已创建，
-    // 但页面状态查询返回旧的已完成会话，用户看到的是上一轮结果）。
     await expect(page.getByText("进行中", { exact: false }).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("逐题结果", { exact: false })).toHaveCount(0);
 
-    // 作答控件真的在，且是空白的（新会话，没有沿用上一轮答案）
     const interactive =
       (await page.locator("label:has(input[type='radio'])").count()) +
       (await page.locator("input[type='text']").count());
@@ -275,6 +264,15 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await expectNoHorizontalOverflow(page, "training history after reload");
     await shot(page, "training-03-history");
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/progress");
+    const history = page.getByRole("region", { name: "最近完成的阅读训练" });
+    const completed = history.getByRole("listitem").filter({ hasText: "长篇阅读" }).first();
+    await expect(completed).toContainText(/首次记录|重练/);
+    await expect(completed).toContainText(/答对 \d+ · 答错 \d+ · 未作答 \d+/);
+    await expect(completed.getByRole("link", { name: /查看试卷/ })).toHaveAttribute("href", `/practice/papers/${PAPER_ID}`);
+    await expectNoHorizontalOverflow(page, "reading progress on mobile");
+
     expect(pageErrors, pageErrors.join("\n")).toHaveLength(0);
     expect(consoleErrors, consoleErrors.join("\n")).toHaveLength(0);
   });
@@ -291,6 +289,11 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await page.getByRole("button", { name: "交卷", exact: true }).click();
     await page.getByRole("button", { name: /确认交卷/ }).click();
     await expect(page.getByText("逐题结果", { exact: false }).first()).toBeVisible({ timeout: 30_000 });
+
+    await expect(page.getByText("空格前后原文")).toHaveCount(0);
+    await page.getByText("回原文找依据").click();
+    await expect(page.getByText("空格前后原文")).toBeVisible();
+    await expect(page.locator("details blockquote mark")).toHaveText(/^\[\d+\]$/);
 
     const before = Number(
       /(\d+)\s*\/\s*(\d+)/.exec(await page.getByText(/\d+\/\d+/).first().innerText())?.[2] ?? "0",
@@ -317,19 +320,8 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/today");
+    await choosePracticeOnWeeklyRest(page);
 
-    /*
-     * ── 本次收敛（评审 F2）之后，这个入口的形态变了 ──
-     *
-     * 早先断言的是「真实真题 · 随时可做」这个**独立次强调块**。
-     * 但主导动作（"下一步"）本身已经是一条真实真题阅读训练时，
-     * 那个块会指向同一个目标 —— 两个入口同目的地、不同文案，
-     * 正是 F2 要消除的重复。因此它现在**不再渲染**。
-     *
-     * 契约没有变弱，只是落点变了：Today 仍然必须有真实真题训练入口
-     * （指向 canonical `/practice/papers/.../train/...`），
-     * 且点进去直达训练页。这里改为断言那个**统一的**入口本身。
-     */
     const readingEntry = page.locator('a[href^="/practice/papers/"][href*="/train/"]');
     await expect(readingEntry.first(), "Today 应有真实真题训练入口").toBeVisible();
     // 不再有重复的独立块

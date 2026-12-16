@@ -21,7 +21,7 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export function isISODate(value: string): value is ISODate {
   if (!ISO_DATE_PATTERN.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);
-  return !Number.isNaN(time);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
 /** 本地时区的"今天"。这是唯一读取系统时钟的日期函数。 */

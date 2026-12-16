@@ -18,12 +18,12 @@ test.describe("PWA foundation", () => {
 
     const manifest = (await response.json()) as Record<string, unknown>;
 
-    expect(manifest.name).toBe("CET-6 Coach");
-    expect(manifest.short_name).toBe("CET-6");
+    expect(manifest.name).toBe("Summit Six");
+    expect(manifest.short_name).toBe("Summit Six");
     expect(manifest.start_url).toBe("/");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#f7f4ee");
-    expect(manifest.background_color).toBe("#f7f4ee");
+    expect(manifest.theme_color).toBe("#f5f7fc");
+    expect(manifest.background_color).toBe("#f5f7fc");
     expect(manifest.lang).toBe("zh-CN");
     expect(Array.isArray(manifest.icons)).toBe(true);
   });
@@ -45,6 +45,11 @@ test.describe("PWA foundation", () => {
 
   test("HTML 中声明了 manifest 与 apple-touch-icon", async ({ page }) => {
     await page.goto("/today");
+    await expect(page).toHaveTitle(/Summit Six$/);
+    await expect(page.locator(".coach-brand")).toHaveText("Summit Six");
+    for (const name of ["application-name", "apple-mobile-web-app-title"]) {
+      await expect(page.locator(`meta[name="${name}"]`)).toHaveAttribute("content", "Summit Six");
+    }
     const manifestHref = await page.locator('link[rel="manifest"]').getAttribute("href");
     expect(manifestHref).toBe("/manifest.webmanifest");
     // Next 通过 metadata 注入 apple-touch-icon

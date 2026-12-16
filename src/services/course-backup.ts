@@ -1,31 +1,3 @@
-/**
- * A3 **备份原语**（Backup primitives）—— 唯一实现。
- *
- * ── 为什么单独成模块 ──
- *
- * 这些原语被两个上层消费：
- *
- * - `services/course-a3.ts`（导入前的受保护备份）；
- * - `services/course-recovery.ts`（恢复：还原前快照 + 快照校验）。
- *
- * 早先它们住在 `course-a3.ts` 里，于是恢复模块与它**互相 import**（真循环）。
- * 把原语下沉到独立模块是二者都能依赖同一份实现、又不产生环的唯一办法 ——
- * 另一条路（各写一份）会立刻产生两套"什么算一致快照"的判据。
- *
- * ── SQLite 官方依据（本轮先查后改）──
- *
- * [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html)：
- * "the original database file is unchanged and a new database is created"，
- * 且 "the generated output database is a consistent snapshot of the original database"。
- * 它是[备份 API](https://www.sqlite.org/backup.html) 的官方替代方案。
- *
- * 同一条文档还指出：`VACUUM INTO` 若被**非计划关机或断电**打断，输出库可能
- * 不完整且损坏 —— 因此**任何**一份快照在使用前都必须被真的打开读回，
- * 而不是相信"文件存在且大小合理"。
- *
- * `node:sqlite` 在 Node v24.15.0 **没有** `backup()` 方法（本机实测），
- * 所以这里没有第二条路可走。
- */
 
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -34,7 +6,6 @@ import { join } from "node:path";
 
 export interface BackupResult {
   ok: boolean;
-  /** 备份路径（**只用于服务端内部与恢复演练**，绝不下发给界面）。 */
   backupPath: string | null;
   bytes: number;
   sha256: string | null;
@@ -119,15 +90,6 @@ export interface RestoreVerification {
   error: string | null;
 }
 
-/**
- * **真实演练**：把快照实际打开，读出 schema 版本与应用记录。
- *
- * ── 为什么"备份成功"不等于"备份可用" ──
- *
- * 一条只报告 `ok: true, bytes: N` 的记录无法区分"快照完整"与"半截文件"。
- * 本机实测见过更糟的形态：复制文件得到的库 `no such table`（空库），
- * 而它的大小看起来完全正常。因此必须真的打开并查询。
- */
 export function verifyBackupRestorable(backupPath: string): RestoreVerification {
   if (!existsSync(/* turbopackIgnore: true */ backupPath)) {
     return {

@@ -10,7 +10,7 @@ export function Panel({
 }: HTMLAttributes<HTMLElement> & { as?: "section" | "div" | "article" }) {
   return (
     <Tag
-      className={cn("rounded-md border border-edge bg-surface-raised px-4 py-4 sm:px-5 sm:py-5", className)}
+      className={cn("coach-panel min-w-0 rounded-lg border border-edge bg-surface-raised px-4 py-4 sm:px-6 sm:py-5", className)}
       {...props}
     >
       {children}
@@ -30,9 +30,9 @@ export function PanelHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-3 flex items-start justify-between gap-3", className)}>
+    <div className={cn("mb-4 flex flex-wrap items-start justify-between gap-3", className)}>
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold tracking-tight text-content">{title}</h2>
+        <h2 className="text-base font-semibold tracking-tight text-content">{title}</h2>
         {hint ? <p className="mt-0.5 text-[13px] leading-relaxed text-content-faint">{hint}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -53,12 +53,12 @@ export function PageHeader({
   aside?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3 border-b border-edge pb-5 sm:flex-row sm:items-end sm:justify-between">
+    <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="mb-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-content-faint">{eyebrow}</p>
+          <p className="mb-2 text-[12px] font-semibold tracking-wide text-accent">{eyebrow}</p>
         ) : null}
-        <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[32px]">
+        <h1 className="text-[26px] leading-tight font-bold tracking-tight text-content sm:text-[32px]">
           {title}
         </h1>
         {lead ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-soft">{lead}</p> : null}

@@ -4,7 +4,7 @@
  *
  * ── 它为什么存在 ──
  *
- * Round 3 的独立审查复现了一个真实绕过：页面 GET 与揭示 POST 之间
+ * 回归场景：页面 GET 与揭示 POST 之间
  * **风险状态变了**（新建了一条指向模考保留卷的链接），而界面因为
  * 把 409 响应当成完整形状而丢掉了确认面板，于是再点一次就绕过了确认。
  *
@@ -80,7 +80,7 @@ switch (action) {
       sectionId,
       targetScope: "section",
       verificationStatus: "verified",
-      verificationRef: "E2E 合成状态变更（Round 3 绕过回归）",
+      verificationRef: "E2E 合成状态变更",
     });
     if (!result.ok) {
       console.error(`[mutate] link 失败：${JSON.stringify(result.issues)}`);

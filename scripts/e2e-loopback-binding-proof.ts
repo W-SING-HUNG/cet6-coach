@@ -1,26 +1,4 @@
 #!/usr/bin/env node
-/**
- * 本地回环绑定与**同源一致性**的运行时证明（P0-1 / P0-2）。
- *
- * ── 它证明什么 ──
- *
- * 1. **回环绑定**：源码里写 `-H 127.0.0.1` 不等于服务真的只监听回环。
- *    因此这里起**真实**的 Next 服务器，然后从操作系统问它是否真的在
- *    回环上接受连接、并拒绝非回环 Host。
- * 2. **`pnpm dev` 与 `pnpm start` 都可用**：上一轮发现 `start` 没写端口，
- *    于是它默认监听 3000，而 `CET6_LOCAL_ORIGIN` 默认 3100 ——
- *    生产实例会被自己的守卫挡掉。这里对**两条命令**各起一次真实服务，
- *    验证 GET 导航与授权揭示都能工作、跨来源请求失败。
- *
- * 判据是 `server.address()` / 真实 HTTP 响应的**实际取值**，不是回显常量 ——
- * 回显的写法在绑定被改成 `0.0.0.0` 之后仍然显示 `127.0.0.1`，
- * 因此证明不了任何事（同标注服务器 F7 的理由）。
- *
- * ── 它用的是什么数据 ──
- *
- * **只用合成夹具**：内容根与数据库都在 `.e2e/` 下。
- * 它**不碰** `private-content/`，也不碰日常开发库，更**不运行** `e2e:real`。
- */
 
 import { createConnection, createServer } from "node:net";
 import { request as httpRequest } from "node:http";
@@ -196,7 +174,7 @@ function startServer(command: "dev" | "start", port: number): ChildProcess {
    * 那样才会带上 `NEXT_TELEMETRY_DISABLED`（本轮 P1-T）。
    *
    * 这一条同时被架构门禁守着：任何启动器若绕过统一入口，
-   * 就构成一个遥测旁路 —— 而这正是独立审查要求审计的东西。
+   * 就构成一个遥测旁路 —— 而这正是需要覆盖的情况。
    */
   return spawn(
     process.execPath,
@@ -207,10 +185,6 @@ function startServer(command: "dev" | "start", port: number): ChildProcess {
         ...process.env,
         ...telemetryOffEnv(),
         CET6_DB_PATH: E2E_LOOPBACK_PROOF_DB_PATH,
-        /*
-         * 只覆盖端口：`CET6_LOCAL_ORIGIN` 的协议与主机名仍走默认值。
-         * 这同时验证了 `PORT` 环境变量这条取值路径（P0-2 第 2 条）。
-         */
         PORT: String(port),
       },
     },
@@ -320,17 +294,6 @@ async function verifyInstance(label: string, port: number, probe: RevealProbe): 
       "引导页出现了正文，说明它成了内容出口",
     );
 
-    /*
-     * ── ④c Host 头端口伪造（本轮修复的核心负向控制）──
-     *
-     * 历史缺陷：引导链接的端口取自 `Host` 头，于是
-     * `Host: localhost:9999` 打在本服务上会生成指向 `http://127.0.0.1:9999/...`
-     * 的链接 —— 那是**另一项本地服务**。这既违背"可信来源不来自请求头"
-     * 的原则，也会把使用者引导到别的进程上（且看起来像成功了）。
-     *
-     * 判据：换任意伪端口，链接的 authority 必须**始终**等于本实例的
-     * 可信来源，一个字都不变。
-     */
     const expectedOrigin = `http://${LOOPBACK_HOST}:${port}`;
     const spoofedPorts = ["3250", "9999", "1", "65535"];
     const spoofFailures: string[] = [];
@@ -402,18 +365,6 @@ async function verifyInstance(label: string, port: number, probe: RevealProbe): 
       `状态 ${aliasWrite.status}`,
     );
 
-    /*
-     * ── ④d Server Action 写通路（本轮实测发现）──
-     *
-     * Next 16.4.2 的 Server Actions CSRF 门禁把 `Origin` 与 **`Host` 头**
-     * 相比，且 `Origin` 缺失时只记警告就放行（见
-     * `action-handler.js` 的 `parseHostHeader`/`handleAction`）。
-     * 于是"别名 Host + 别名 Origin"能**通过**那道门禁 ——
-     * 实测曾真的写进数据库。因此必须由统一 Proxy 层拒绝。
-     *
-     * 这里用 POST 打一个 action 路径（不带合法 action id 也无所谓：
-     * 判据是"在到达 action 分发之前就被拒"，状态码 403 而非 500/400）。
-     */
     const aliasActionWrite = await rawPost(port, "/settings", {
       hostHeader: aliasHost,
       originHeader: `http://${aliasHost}`,
@@ -451,17 +402,6 @@ async function verifyInstance(label: string, port: number, probe: RevealProbe): 
     );
   }
 
-  /*
-   * ── ⑤ 同源一致性（P0-2 的核心）──
-   *
-   * 这几条一起证明"可信来源与实例实际监听的端口一致"：
-   * 上一轮 `start` 没写端口（默认 3000），而默认可信来源是 3100 ——
-   * 于是生产实例会把自己的合法请求全部拒掉。判据必须同时覆盖
-   * **放行**与**拒绝**两个方向，否则"全部拒绝"也会被误判为通过。
-   *
-   * 指纹从**真实渲染出来的页面**读回，而不是在证明里重算 ——
-   * 那才能证明"页面给出的指纹"与"服务端接受的指纹"是同一个。
-   */
   const html = await fetchPageHtml(
     port,
     `/practice/courses/${probe.courseId}`,
@@ -742,17 +682,6 @@ async function verifyActionWriteMatrix(label: string, port: number, mode: "start
   }
   check(`${label}：能读到真实 Server Action ID`, true);
 
-  /*
-   * 逐个 action id 试一次，找出真正接受 { weekdayMinutes, weekendMinutes }
-   * 的那一个 —— 不硬编码 id（它会随构建变化）。
-   *
-   * ── 基准必须是**复位之后**的那一行 ──
-   *
-   * 这里踩过一次：若在循环前读 `baseline`，而它恰好已经是 137/211
-   * （上一轮遗留），那么"写成功"也会被判成"没变化"，于是找不到 action、
-   * 整组矩阵被跳过 —— 一个因为测试自身缺陷而"看起来通过"的假绿。
-   * 因此每一轮都在复位后重新读基准。
-   */
   let preferenceActionId: string | null = null;
 
   for (const id of actionIds) {
@@ -906,7 +835,6 @@ async function main(): Promise<void> {
   console.log(`\n结果：${passed} 通过 / ${skipped} 跳过 / ${failed} 失败`);
   if (failed > 0) process.exitCode = 1;
 
-  // 硬超时兜底：绝不挂住（CI 上一次挂住会浪费整轮预算）。
   setTimeout(() => process.exit(process.exitCode ?? 0), 3000).unref();
 }
 
@@ -917,7 +845,7 @@ async function main(): Promise<void> {
  *
  * `trustedAuthority()` 曾直接返回 `URL#port`，而 WHATWG URL 把默认端口规范化
  * 为 `""`；请求侧 `Host: h:80` 解析成 `"80"`，两者不等 ⇒ **合法请求被拒**。
- * 独立审查在真实 80 实例上复现。
+ * 使用 HTTP 默认端口时复现。
  *
  * ── 为什么这一段**可能跳过**，而跳过要说清楚 ──
  *
@@ -946,7 +874,7 @@ async function verifyDefaultPortAuthority(): Promise<void> {
 
   /*
    * 用**不带显式端口**的可信来源配置启动：`http://127.0.0.1`。
-   * 这正是独立审查复现缺陷时的那种配置。
+   * 这正是复现该缺陷的配置。
    */
   const child = spawn(
     process.execPath,
@@ -978,7 +906,6 @@ async function verifyDefaultPortAuthority(): Promise<void> {
       `状态 ${noPort.status}`,
     );
 
-    /* ② 显式 :80 合法（本轮修复的核心 —— 旧版这里会 421/403）。 */
     const explicit80 = await rawGet(
       DEFAULT_PORT,
       "/practice/courses",

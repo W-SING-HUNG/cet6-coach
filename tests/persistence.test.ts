@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepositories } from "@/repositories/sqlite";
-import { createTestDb, resetDb } from "@/db/client";
+import { createTestDb, openDatabase, resetDb } from "@/db/client";
 import { completeOnboarding, getOnboardingState } from "@/services/onboarding";
 import { getDiagnosticOutcome, startDiagnostic, submitDiagnostic, gradeSession } from "@/services/diagnostic";
 import { getTodayView, ensurePlan, setAvailableMinutes, deferRemainingTasks } from "@/services/plan";
@@ -40,6 +43,73 @@ const ONBOARDING = {
   weekdayMinutes: 60,
   weekendMinutes: 120,
 };
+
+describe("阶段计划持久化", () => {
+  it("仅存有起止日的旧轮次能正常打开，补上阶段天数后重启仍可读取", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cet6-cycle-phases-"));
+    const path = join(dir, "study.db");
+    try {
+      let profileId: string;
+      {
+        using db = openDatabase(path);
+        const repos = createSqliteRepositories(db);
+        completeOnboarding(repos, ONBOARDING);
+        profileId = repos.learner.getProfile()!.id;
+        repos.studyCycles.create(profileId, { startOn: "2027-01-01", endOn: "2027-01-28" });
+        db.exec("DROP TABLE study_cycle_phases");
+      }
+      {
+        using db = openDatabase(path);
+        const { studyCycles } = createSqliteRepositories(db);
+        expect(studyCycles.getLatest(profileId)).toMatchObject({ endOn: "2027-01-28", phaseLengths: null });
+        studyCycles.shorten(profileId, "2027-01-15", [7, 3, 1, 4]);
+      }
+      using reopened = openDatabase(path);
+      expect(createSqliteRepositories(reopened).studyCycles.getLatest(profileId)).toMatchObject({
+        startOn: "2027-01-01", endOn: "2027-01-15", phaseLengths: [7, 3, 1, 4],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("保存四段天数，提前截止时一起更新，拒绝延后或改写已结束的轮次", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    completeOnboarding(repos, ONBOARDING);
+    const profileId = repos.learner.getProfile()!.id;
+    const first = repos.studyCycles.create(profileId, {
+      startOn: "2027-01-01", endOn: "2027-01-28", phaseLengths: [7, 7, 7, 7],
+    });
+    const reopened = createSqliteRepositories(db).studyCycles;
+    expect(reopened.getLatest(profileId)).toEqual(first);
+    reopened.shorten(profileId, "2027-01-14", [7, 3, 0, 4]);
+    reopened.shorten(profileId, "2027-01-20");
+    expect(reopened.getLatest(profileId)).toEqual({ ...first, endOn: "2027-01-14", phaseLengths: [7, 3, 0, 4] });
+    reopened.create(profileId, { startOn: "2027-01-15", endOn: "2027-01-18", phaseLengths: [0, 0, 0, 4] });
+    reopened.shorten(profileId, "2027-01-14");
+    expect(reopened.getLatest(profileId)?.phaseLengths).toBeNull();
+    expect(db.prepare("SELECT baseline_days FROM study_cycle_phases WHERE cycle_id = ?").get(first.id))
+      .toEqual({ baseline_days: 7 });
+    resetDb(db);
+    expect(db.prepare("SELECT * FROM study_cycle_phases").all()).toEqual([]);
+  });
+
+  it("天数无效时，起止日与阶段安排一并回滚", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    completeOnboarding(repos, ONBOARDING);
+    const profileId = repos.learner.getProfile()!.id;
+    const dates = { startOn: "2027-01-01", endOn: "2027-01-28" };
+    expect(() => repos.studyCycles.create(profileId, { ...dates, phaseLengths: [7, 7, 7] })).toThrow(/阶段天数/);
+    expect(repos.studyCycles.getLatest(profileId)).toBeNull();
+    const original = repos.studyCycles.create(profileId, { ...dates, phaseLengths: [7, 7, 7, 7] });
+    for (const invalid of [[7, 3, 1, 4], [7, 4, -1, 4], [7, 2.5, 0.5, 4]]) {
+      expect(() => repos.studyCycles.shorten(profileId, "2027-01-14", invalid)).toThrow(/阶段天数/);
+      expect(repos.studyCycles.getLatest(profileId)).toEqual(original);
+    }
+  });
+});
 
 describe("onboarding 持久化", () => {
   it("保存后可以读回，字段完整", () => {
@@ -260,6 +330,20 @@ describe("计划生成与重排", () => {
     const plan = repos.plan.getPlan(profileId, "2026-09-28")!;
     expect(plan.tasks.every((t) => t.status === "skipped")).toBe(true);
   });
+
+  it("补做完成后原待办不再滚到下一天", () => {
+    const repos = freshRepos();
+    completeOnboarding(repos, ONBOARDING);
+    const profileId = repos.learner.getProfile()!.id;
+    const first = ensurePlan(repos, profileId, "2026-09-28");
+    const next = ensurePlan(repos, profileId, "2026-09-29");
+    const makeup = next.tasks.find((task) => task.title.startsWith("补做："))!;
+    const original = first.tasks.find((task) => task.contentRef?.contentId === makeup.contentRef?.contentId)!;
+    expect(repos.plan.completeTask(makeup.id, "2026-09-29T12:00:00Z")).toBe(true);
+    expect(repos.plan.getOutstandingCoreTasks(profileId, "2026-09-30").some((task) => task.id === original.id)).toBe(false);
+    const third = ensurePlan(repos, profileId, "2026-09-30");
+    expect(third.tasks.some((task) => task.title.startsWith("补做：") && task.contentRef?.contentId === makeup.contentRef?.contentId)).toBe(false);
+  });
 });
 
 describe("任务执行闭环", () => {
@@ -354,19 +438,6 @@ describe("任务执行闭环", () => {
     expect(result.feedback.errorTags.length).toBe(entries.length);
     expect(result.feedback.reviewItemsCreated).toBe(entries.length);
 
-    /*
-     * 断言"错答真的进了复习队列，且排到明天"。
-     *
-     * 早先这里写的是 `getDueItems(profileId, "2026-09-29")` —— 一个硬编码日期。
-     * 那是一个**时间炸弹**：入库用的到期日是 `todayISO() + 1`（跟随真实时钟），
-     * 而查询用的是写死的日期。在机器日期早于 2026-09-29 时它恰好成立，
-     * 一旦本机时钟走到那一天，`dueOn`（9-30）就晚于查询日（9-29），
-     * 断言凭空失败 —— 与代码行为无关。
-     *
-     * 现在改为断言**规则本身**：队列里恰好有这些项，且每项的到期日
-     * 就是"明天"（相对入库时的真实今天）。这比原来的写法更强，
-     * 也不再依赖运行测试的日期。
-     */
     const queued = repos.review
       .listAll(profileId)
       .filter((item) => item.prompt.length > 0);
@@ -505,7 +576,11 @@ describe("任务执行闭环", () => {
     expect(after.lastUpdatedAt).not.toBe("");
   });
 
-  it("复习任务：勾选项目后被顺延到明天", async () => {
+  it("复习任务：勾选项目后被顺延到明天", async ({ onTestFinished }) => {
+    // 固定整个服务时钟到普通学习日，避免在周日或初一运行测试时没有计划任务。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2027, 0, 19, 12));
+    onTestFinished(() => { vi.useRealTimers(); });
     const { repos, profileId } = await setupWithPlan();
     // 复习的到期日以**实际复习日期**为基准，而不是计划日期 ——
     // 用户今天复习了，明天就该再见到它。

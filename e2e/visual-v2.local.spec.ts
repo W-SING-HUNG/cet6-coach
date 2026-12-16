@@ -2,39 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot, shotViewport } from "./helpers";
 import { E2E_REAL_BASE_URL } from "./config";
 
-/**
- * v2 视觉证据采集（真实试卷实例，端口 3210）。
- *
- * ── 为什么必须用**真实**试卷，而不是 E2E 夹具 ──
- * 夹具的篇章只有一句 "Fixture careful-reading passage."，题目只有
- * "Fixture question 46"。在那种内容下**无法评估布局**：分栏比例、
- * 长段落可读性、选项换行、词库换行、导航格子密度、滚动行为
- * 全都因为内容太短而看不出问题。
- *
- * 真实试卷的仔细阅读是两篇长文 + 各 5 题，选词填空是一篇 10 空的长文
- * + 15 项词库，长篇阅读是 15 段 + 10 条陈述 —— 只有在这些真实长度下，
- * "原文与题目并排、各自滚动"这个设计是否成立才能被真实检验。
- *
- * ── 数据与提交安全 ──
- * · 使用**独立数据库** `.e2e/cet6-real.db`（见 e2e-server-real.ts），
- *   绝不触碰日常库 data/cet6.db，也不修改 private-content 下的任何文件。
- * · **只读**：本文件不点交卷。原因不只是"安全"——真实试卷是有限资源，
- *   普通运行时不应因为跑一次视觉检查就把它变成"已完成"。因此不做提交，
- *   因此也不需要"再次训练"来恢复状态。
- * · 内容库为空 / 服务未启动时**整体跳过**（与 real-paper.local.spec.ts 同策略），
- *   因此在 fresh clone 上无害。
- *
- * ── 命名 ──
- * 截图统一以 `v2-` 前缀保存到 `.e2e/artifacts/screenshots/`，便于与
- * 夹具实例的截图区分（后者证明交互契约，前者证明真实内容下的布局）。
- *
- * ── 本文件**不**负责的页面 ──
- * `/today`、`/progress`、`/review`、`/settings` 的视觉证据来自主 E2E 实例
- * （`responsive.spec.ts` 产出的 `desktop-route-*.png` / `mobile-route-*.png`）。
- * 理由：真实试卷实例只完成 onboarding、不做诊断，因此那些页面会被重定向到
- * `/diagnostic`——用它们的名字保存诊断页截图是名不副实的证据。
- * 本文件的职责只有一件：采集**依赖真实长内容**才能评估的工作区界面。
- */
 
 const BASE = process.env.CET6_REAL_BASE_URL ?? E2E_REAL_BASE_URL;
 

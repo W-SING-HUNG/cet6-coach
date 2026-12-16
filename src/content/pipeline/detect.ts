@@ -97,17 +97,6 @@ interface LabelSegment {
   text: string;
 }
 
-/**
- * 把一行文本按选项/段落标签切成若干段。
- *
- * 例：`2. A)They are becoming impatient. C)They are used to making alterations.`
- *     → 前缀 `2. ` + 段 `A)…`、段 `C)…`
- *
- * `runStarts` 是**排版给出的可靠边界**：整行拼接会把栏位边界变成"无空格相邻"
- * （实测 `A) alpha` + `I) india` → `A) alphaI) india`）。
- * 因此标签可出现在行首、空白之后，**或某个 run 的起点** —— 三者都算合法边界。
- * 早先只认「行首或空白后」，导致 15 项词库只检出 1 项。
- */
 function splitLabelSegments(text: string, runStarts: number[] = []): { prefix: string; segments: LabelSegment[] } {
   const boundary = new Set<number>([0, ...runStarts]);
   const isBoundary = (index: number): boolean =>
@@ -381,7 +370,6 @@ function collectTranslationBody(scope: ExtractedLine[]): string[] {
     const text = norm(line.text);
     if (text === "") continue;
     // 注意：scope 的**首行就是 `Part IV Translation` 标题本身**。
-    // 早先在 started 之前就判断 PART_HEADING 并 break，导致正文恒为空。
     if (started && PART_HEADING.test(text)) break;
     if (!started) {
       if (CJK.test(text) && !DIRECTIONS_PREFIX.test(text)) {
@@ -624,7 +612,6 @@ function detectMcqQuestions(
       // 题干的续行（仔细阅读题干可能跨行）。
       //
       // **用 rawRemainder 而不是 raw**：开启新题时 raw 已被切掉行首题号，
-      // 但 rawRemainder 才是切过的版本。早先用 raw 会让 `46. ` 这个前缀
       // 随题干一起进入 `stem` 与 `sourceLines` —— 实测导致 10 道仔细阅读
       // 题干印成 `46.What is…`，并污染面向学习者的内容。
       const text = norm(beganQuestion ? rawRemainder : raw);
@@ -653,20 +640,6 @@ function detectMcqQuestions(
   return questions;
 }
 
-/**
- * 选项完整性审计。
- *
- * **判据是标签的集合，不是阅读顺序。** 源件用双栏排版，
- * 同一道题的选项按「左栏 A、右栏 C、左栏 B、右栏 D」的顺序出现
- * （实测 2024-06 Q2/Q3/Q4 等：`A)…C)…` 一行、`B)…D)…` 下一行）。
- * 那是**排版顺序**，不是缺陷。早先按阅读顺序比对 A/B/C/D，把 16 道正常题
- * 误报为异常 —— 那会淹没真正的缺陷（Q54/Q55 的 `O)`）并让门禁失去意义。
- *
- * 因此：
- * - 标签集合等于 {A,B,C,D} → 正常。选项按标签排序后写入包（有意的规范化，已登记审计）。
- * - 标签集合含非 A–D 的字母（实测 `O)`）或缺少某个 → REVIEW_REQUIRED。
- * - 标签重复 →  REVIEW_REQUIRED（一定是切分错误）。
- */
 function auditOptions(questions: DetectedQuestion[], review: ReviewItem[], sourceAnomalies: string[]): void {
   for (const question of questions) {
     if (question.number === null) continue;
@@ -697,7 +670,6 @@ function auditOptions(questions: DetectedQuestion[], review: ReviewItem[], sourc
       const evidence = question.options.map((option) => `${option.printedLabel})${option.text}`).join(" | ");
       if (unexpected.length > 0) {
         // 源件印出了非标准标签（实测 Q54/Q55 第三项印成 `O)`）。
-        // 这是**源件的真实打印差异**，原样保留并上报，绝不静默改成 C。
         sourceAnomalies.push(
           `第 ${question.number} 题源件印出的选项标签为 ${printed.join("/")}（应为 ${expected.join("/")}）—— 原样保留，未改写`,
         );

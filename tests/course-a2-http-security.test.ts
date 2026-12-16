@@ -1,17 +1,4 @@
 // @vitest-environment node
-/**
- * A2 保存端点 · HTTP 安全与能力隔离（真实进程内服务器 + 真实 HTTP）。
- *
- * 覆盖任务书「HTTP Security」一节逐条：
- * - A1 会话（无 A2 能力）不能访问 A2 保存端点；
- * - 缺 token / 错 token / 查询串 token 不能读取私人草稿；
- * - 缺 Origin / 不同端口 Origin 不能保存；
- * - 校验端点不得写文件；
- * - 陈旧或无效请求必须拒绝，且零持久副作用；
- * - 绑定查询端点同样受 token 保护。
- *
- * 全部合成夹具，隔离临时根。不碰 `private-content/`、不碰 `data/cet6.db`。
- */
 
 import { afterEach, describe, expect, it } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

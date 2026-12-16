@@ -7,6 +7,7 @@ import {
   E2E_FRESHNESS_CONTENT_ROOT,
   E2E_CONTENT_ROOT,
   E2E_REVIEW_CONTENT_ROOT,
+  E2E_PLANNED_REVIEW_CONTENT_ROOT,
   E2E_EMPTY_CONTENT_ROOT,
   E2E_LEGACY_CONTENT_ROOT,
   E2E_LEGACY_RESERVED_CONTENT_ROOT,
@@ -33,31 +34,6 @@ import defaultConfig from "../playwright.config";
 import realConfig from "../playwright.real.config";
 import { auditSharedRmSync, collectRmSyncCalls, isGuardedBy } from "./support/source-structure";
 
-/**
- * E2E **隐私配置门禁** —— 默认 Playwright 工作流不得触碰私有内容。
- *
- * ── 它守的那个实测缺陷 ──
- *
- * 默认 `playwright.config.ts` 里曾经挂着 `scripts/e2e-server-real.ts`
- * （内容根 = `private-content/`）。Playwright 的 webServer **启动与否取决于
- * 配置，不取决于选了哪个测试文件**，因此模型操作的一次定向命令
- * `npx playwright test e2e/freshness.spec.ts` 也把它一并启动 ——
- * 真实试卷包被导入了本地测试库 `.e2e/cet6-real.db`。
- *
- * 用户没有任何命令行方式表达"别启动那个"。因此修法是把它**移出默认配置**。
- *
- * ── 判据分三层，因为单靠源码文本拦不住（实测踩到过两种绕过）──
- *
- * 1. **配置对象层**（最强）：对 `defaultConfig.webServer` 的实际取值判定。
- *    - 把真实启动器混进合成清单：`webServer` 数组里就会出现它；
- *    - 把 `testIgnore` 改成 `[]`：键还在、字符串断言照样过，
- *      但"排除"这件事已经不成立 —— 只有看**取值**才发现得了。
- * 2. **共享清单层**：合成清单本身必须干净。
- * 3. **源码层**：防止有人写回真实启动器或自动探测分支。
- *
- * 三层都由 `tests/e2e-privacy-config.test.ts` 与
- * `scripts/e2e-privacy-mutation.ts` 的红/绿变异证明覆盖。
- */
 
 function read(relative: string): string {
   return readFileSync(join(process.cwd(), relative), "utf8");
@@ -124,25 +100,6 @@ function assertSyntheticOnly(servers: readonly WebServerLike[], label: string): 
   expect(hits, `${label} 不得包含读取私有内容的 webServer：\n${hits.join("\n")}`).toEqual([]);
 }
 
-/**
- * **从磁盘枚举**已登记的合成启动器（不是手写清单）。
- *
- * ── 为什么不能手写 ──
- *
- * 手写清单的缺陷是具体的：新增一个默认合成启动器时，那份清单不会自动
- * 多出一项 —— 于是新启动器**逃过**源码检查，而门禁仍然全绿。
- * 这正是任务书要求的"未登记的新默认启动器不能逃过检查"。
- *
- * 从 `scripts/` 实际枚举时，"新增一个 `e2e-server-*.ts`"这件事本身
- * 就会让它进入检查范围。因此这里返回磁盘上的**全部**形态匹配文件，
- * 而实际注册的实例必须全部落在这个集合里（下面两条用例判的正是这个）。
- *
- * ── 唯一的例外是**真实内容**启动器 ──
- *
- * `REAL_CONTENT_LAUNCHER` 刻意**不**在默认配置里（那正是隐私门禁的要点），
- * 因此它不会出现在"实际注册的实例"集合里，反向判据必须放它过去。
- * 排除它用的是同一个常量，不是再写一遍路径字符串。
- */
 function readDeclaredLaunchers(): string[] {
   return readdirSync(join(process.cwd(), "scripts"))
     .filter((name) => /^e2e-server.*\.ts$/.test(name))
@@ -179,15 +136,6 @@ describe("E2E 隐私门禁 · 默认配置对象本身（最强一层判据）",
   });
 
   it("默认配置的 testIgnore **实际生效**地排除了全部真实专用 spec", () => {
-    /*
-     * ── 这一条补上一个实测漏掉的缺口 ──
-     *
-     * 早先只断言"配置里有 testIgnore 这个键"。把它的值改成 `[]` 时，
-     * 键还在、字符串断言照样通过 —— 但"排除"已经不成立，
-     * 于是真实专用 spec 会回到默认套件里，去连一个默认配置**不会启动**的服务。
-     *
-     * 因此这里检查**取值**：每个 E2E_REAL_ONLY_SPECS 都必须被某个 pattern 命中。
-     */
     const ignore = defaultConfig.testIgnore;
     expect(ignore, "默认配置必须设置 testIgnore").toBeDefined();
 
@@ -414,6 +362,7 @@ describe("E2E 隐私门禁 · 合成实例的内容根确实隔离", () => {
       ["E2E_CONTENT_ROOT", E2E_CONTENT_ROOT],
       ["E2E_EMPTY_CONTENT_ROOT", E2E_EMPTY_CONTENT_ROOT],
       ["E2E_REVIEW_CONTENT_ROOT", E2E_REVIEW_CONTENT_ROOT],
+      ["E2E_PLANNED_REVIEW_CONTENT_ROOT", E2E_PLANNED_REVIEW_CONTENT_ROOT],
       ["E2E_FRESHNESS_CONTENT_ROOT", E2E_FRESHNESS_CONTENT_ROOT],
       ["E2E_LEGACY_CONTENT_ROOT", E2E_LEGACY_CONTENT_ROOT],
       ["E2E_LEGACY_RESERVED_CONTENT_ROOT", E2E_LEGACY_RESERVED_CONTENT_ROOT],
@@ -452,6 +401,7 @@ describe("E2E 隐私门禁 · 合成实例的内容根确实隔离", () => {
       "scripts/e2e-server.ts",
       "scripts/e2e-server-empty.ts",
       "scripts/e2e-server-review.ts",
+      "scripts/e2e-server-planned-review.ts",
       "scripts/e2e-server-legacy.ts",
       "scripts/e2e-server-freshness.ts",
       "scripts/e2e-server-duplicate.ts",
@@ -519,22 +469,6 @@ describe("E2E 隐私门禁 · 合成实例的内容根确实隔离", () => {
     }
   });
 
-  /*
-   * ── 覆盖范围从**实际注册的实例**推导（不写死清单）──
-   *
-   * 上面那条源码级判据依赖一份手写的脚本清单。它的缺陷是具体的：
-   * 有人新增一个默认合成启动器（比如一个新的 E2E 实例）时，
-   * 那份清单不会自动多出一项 —— 于是新启动器**逃过**了源码检查，
-   * 而门禁仍然全绿。这正是任务书里"未登记的新默认启动器不能逃过检查"。
-   *
-   * 实测：本轮加上这条判据后，它**立刻**抓到一个既有的真实漏网 ——
-   * `scripts/e2e-server-duplicate.ts`（重复逾期别名实例）此前从未被
-   * 上面那份清单覆盖。若不从实例推导，这个缺口会一直存在。
-   *
-   * 因此这里反过来做：从 `SYNTHETIC_WEB_SERVERS` 的**实际取值**抽出
-   * 每个实例的启动器脚本，要求它们**全部**出现在上面那份源码清单里。
-   * 新增启动器而忘了登记 ⇒ 这里立刻失败。
-   */
   it("源码级检查的清单覆盖**全部**实际注册的合成启动器（未登记的新启动器会失败）", () => {
     const registeredScripts = SYNTHETIC_WEB_SERVERS.map((server) => ({
       server,
@@ -572,54 +506,6 @@ describe("E2E 隐私门禁 · 合成实例的内容根确实隔离", () => {
   });
 
   it("**独占性**：并发启动的合成实例不得删除彼此正在读取的目录", () => {
-    /*
-     * ── 这条守的是一个真实竞态 ──
-     *
-     * Playwright 官方文档允许 `webServer` **同时启动**多个实例（它并不承诺
-     * 串行）。若两个实例共享同一个内容根，而其中一个在启动时 `rmSync` 掉它，
-     * 另一个就可能读到"目录刚被删掉"的状态 —— 表现为某一批用例时而失败
-     * 时而通过，且失败位置与真实原因无关。
-     *
-     * 本轮的实例：`e2e-server-a3.ts`（3285）与 `e2e-server-a3-companion.ts`（3286）
-     * 共享 `.e2e/a3-content` 与 `.e2e/cet6-a3.db`（这是**刻意**的：要证明
-     * "工作台写下的东西产品界面读得到"）。因此 3285 **不得**在启动时
-     * 无条件删除那个共享内容根。
-     *
-     * ── 判据为什么必须按**语法结构**看，而不是按文本行看 ──
-     *
-     * "文件里出现过 E2E_RESET_DB"是**无效判据**：那样一行在 if 内的删除
-     * 和一行在 if 外的删除会同时被判为合法。
-     *
-     * 早先的实现试图用文本扫描补救（切行 → 累加偏移 → 正则向前回溯最近条件块），
-     * 但那条实现有三个**可复现**的缺陷：
-     *
-     * 1. `length + 1` 假定换行是单字符。本仓库在 Windows 上检出为 CRLF，
-     *    每行漂移一个字符；实测第 87 行已漂移 86 个字符，于是回溯起点
-     *    落到上一条语句上 —— **受保护的真删除被判成"不在条件内"**（误报）。
-     * 2. `/if\s*\(([\s\S]*)\)\s*$/` 的贪婪匹配会跨过相邻 `if`，把无关条件
-     *    吞进来 —— **真正未受保护的删除可能被错误放行**（漏报）。
-     * 3. 只认"最近的 `{`"，无法区分 `if` / `else` / 函数体 / `try`，也无法
-     *    处理没有花括号的单语句 `if (x) rmSync(...)`。
-     *
-     * 因此现在改用 TypeScript Compiler API 的 AST（仓库已有依赖，零新增包）：
-     * 直接问语法树"这条 `rmSync` 被哪些 `if` 语句包住"。它天然免疫换行风格、
-     * 字符串里的括号、注释与贪婪匹配。
-     *
-     * 判据的红/绿证明见下方「结构判据自身的因果证明」一组用例。
-     */
-    /*
-     * 共享路径的**两种引用形态**都要覆盖：
-     * - 常量名（`E2E_A3_CONTENT_ROOT` / `E2E_A3_DB_PATH`）—— 启动器里的实际写法；
-     * - 目录名片段（`a3-content` / `cet6-a3.db`）—— 直写字面量时的写法。
-     *
-     * 早先只匹配后者，于是用常量名写的 `rmSync(E2E_A3_CONTENT_ROOT, ...)`
-     * 完全逃过判据 —— 那正是"判据的作用域小于它声称的范围"。
-     *
-     * 注意 `cet6-a3.db` 在启动器里是**经模板字符串**再传进来的：
-     *     const file = `${E2E_A3_DB_PATH}${suffix}`;
-     *     rmSync(file, { force: true });
-     * 因此辅助模块做了一层常量展开，否则这条最关键的数据库删除会漏判。
-     */
     const sharedMarkers = ["a3-content", "cet6-a3.db", "E2E_A3_CONTENT_ROOT", "E2E_A3_DB_PATH"];
     const launchers = readDeclaredLaunchers();
 
@@ -667,7 +553,6 @@ describe("E2E 隐私门禁 · 合成实例的内容根确实隔离", () => {
       const script = launcherScriptOf(server);
       expect(script, `无法解析启动器：${server.command}`).not.toBeNull();
       expect(existsSync(script!), `${script} 不存在 —— 默认配置引用了一个不存在的启动器`).toBe(true);
-      // 它绝不允许是真实内容启动器。
       expect(script).not.toBe(REAL_CONTENT_LAUNCHER);
     }
   });
@@ -832,16 +717,6 @@ describe("E2E 隐私门禁 · 结构判据自身的因果证明（内存源码�
   });
 
   it("**红**：else 分支里的删除必须被判为未受保护", () => {
-    /*
-     * ── 这是本轮修复的核心用例之一 ──
-     *
-     * `else` 的语句虽然在语法上"长在 if 语句里"，但它的执行前提恰恰是
-     * 条件**不成立**。也就是说：开关不是 "1" 时才会执行这条删除。
-     *
-     * 旧实现只问"祖先 if 的条件文本里有没有 E2E_RESET_DB"，于是这条
-     * 危险写法被错误放行。现在按 then/else 的真控制流方向判：
-     * else 侧一律 `destroys`。
-     */
     const source = [
       'if (process.env.E2E_RESET_DB === "1") {',
       "  mkdirSync('.e2e/a3-content', { recursive: true });",

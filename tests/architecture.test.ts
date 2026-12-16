@@ -40,25 +40,6 @@ const ALL_SOURCE_FILES = listSourceFiles(join(process.cwd(), "src")).map((path) 
   path.replace(/\\/g, "/").replace(`${process.cwd().replace(/\\/g, "/")}/`, ""),
 );
 
-/**
- * **不走 Next 的**合成 E2E 启动器（**单一清单**）。
- *
- * ── 为什么必须是一份共享清单 ──
- *
- * 两条门禁都要知道这件事：
- *
- * 1. **遥测门禁（P1-T）**：这些启动器不起 Next，因此"必须走统一入口"
- *    对它们不成立（没有 Next 进程，就没有遥测可关）。
- * 2. **回环绑定门禁（P0-1）**：它们用的是 `startAnnotationServer()`，
- *    绑定地址在那个模块里（且由真实 `server.address()` 判定）。
- *
- * 两处各写一份清单必然漂移 —— 新增一个非 Next 实例时只会加到其中一处，
- * 于是另一处会把它当成"绕过统一入口的 Next 启动器"或者反过来漏掉检查。
- *
- * 登记进这份清单的**额外代价**是：回环门禁会额外要求它源码里出现
- * `startAnnotationServer` —— 因此这份清单不是"放行口袋"，
- * 而是一个"它必须真的走那个自带绑定的入口"的更强判据。
- */
 const NON_NEXT_E2E_LAUNCHERS = [
   // 本地标注界面（3240）：渲染已抽取的行，让人标出结构并保存计划
   "scripts/e2e-server-annotation.ts",
@@ -76,17 +57,6 @@ const NON_NEXT_E2E_LAUNCHERS = [
   "scripts/e2e-server-a3.ts",
 ];
 
-/**
- * 路由渲染模式守卫。
- *
- * 背景（实测发现的真实缺陷）：
- * Next.js 会尝试静态预渲染不显式声明动态的页面。`/`、`/onboarding`、`/diagnostic`
- * 都读取数据库并据此重定向，一旦被预渲染，**构建时的重定向目标就被永久固化**。
- * 实际表现：数据库里已经有 profile，访问 / 仍然被送回 /onboarding，用户永远进不去。
- *
- * 这类问题不会在构建时报错，也不会在类型检查中暴露 —— 只有实际请求才会显现。
- * 因此用测试把"这些路由必须动态渲染"这一约束固化下来。
- */
 
   const ROUTES_REQUIRING_DYNAMIC = [
     "src/app/page.tsx",
@@ -94,6 +64,7 @@ const NON_NEXT_E2E_LAUNCHERS = [
     "src/app/diagnostic/page.tsx",
     "src/app/diagnostic/result/page.tsx",
     "src/app/today/page.tsx",
+    "src/app/plan/page.tsx",
     "src/app/practice/page.tsx",
     "src/app/practice/courses/page.tsx",
     "src/app/practice/courses/[courseId]/page.tsx",
@@ -104,6 +75,7 @@ const NON_NEXT_E2E_LAUNCHERS = [
     "src/app/practice/papers/[paperId]/train/[sectionId]/page.tsx",
     "src/app/practice/papers/[paperId]/asset/[assetId]/route.ts",
     "src/app/review/page.tsx",
+    "src/app/review/reading/[itemId]/page.tsx",
     "src/app/progress/page.tsx",
     "src/app/settings/page.tsx",
   ];
@@ -163,7 +135,7 @@ describe("架构门禁自身的可移植性（Windows CRLF 检出）", () => {
      */
     const lineEndSensitive = anchor("\\n");
     expect(lineEndSensitive.exec(lf)?.[0], "旧写法在 LF 上通过（所以缺陷被掩盖）").toBe(lf);
-    expect(lineEndSensitive.exec(crlf), "旧写法在 CRLF 上取不到 —— 这正是本次修复的缺陷").toBeNull();
+    expect(lineEndSensitive.exec(crlf), "行尾匹配需兼容 CRLF").toBeNull();
   });
 
   it("源码块锚点不得写回行尾敏感的字面量", () => {
@@ -267,9 +239,10 @@ describe("领域层边界", () => {
       "src/domain/types.ts",
       "src/domain/models.ts",
     ];
-    const forbidden = ["next/", "react", "openai", "anthropic", "node:sqlite", "@/repositories", "@/app/"];
+    const forbidden = ["next/", "react", "node:sqlite", "@/repositories", "@/app/"];
     for (const file of domainFiles) {
       const source = read(file);
+      expect(source, file).not.toMatch(/(?:from\s+|import\s*(?:\(\s*)?|require\(\s*)["'](?![.]|@\/)/);
       for (const token of forbidden) {
         expect(source.includes(`from "${token}`) || source.includes(`from '${token}`), `${file} 不应依赖 ${token}`).toBe(
           false,
@@ -311,13 +284,14 @@ describe("领域层边界", () => {
     }
   });
 
-  it("AI 边界：领域层不依赖具体 LLM SDK", () => {
-    const provider = read("src/ai/provider.ts");
-    expect(provider).not.toMatch(/from\s+["'](openai|@anthropic-ai|@google)/);
-    const stub = read("src/ai/providers/local-stub.ts");
-    // stub 必须如实标注来源，不得冒充 AI
+  it("评分模块只依赖本地代码，并标明反馈来源", () => {
+    for (const file of ["provider.ts", "index.ts", "providers/local-stub.ts"]) {
+      const source = read("src/grading/" + file);
+      expect(source, file).not.toMatch(/(?:from\s+|import\s*(?:\(\s*)?|require\(\s*)["'](?![.]|@\/)/);
+    }
+    const stub = read("src/grading/providers/local-stub.ts");
     expect(stub).toContain("local-stub");
-    expect(stub).toContain("AI_STUB_DISCLAIMER");
+    expect(stub).toContain("LOCAL_SOURCE_LABEL");
   });
 });
 
@@ -379,7 +353,6 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
   it("试卷编号语义与官方一致：只有听力与阅读参与编号", () => {
     // 这条守卫固定住从真实试卷学到的结构事实（见 content-policy/PRODUCT_PRINCIPLES.md 第 6 节）：
     // 源卷存档 PDF 中的 KEYS 表编号 1–55（听力 25 + 阅读 30），写作与翻译是主观项、无题号。
-    // 早先错误地假定 1–57 连续，会让每一份真实试卷都校验失败。
     const domain = read("src/domain/paper.ts");
     expect(domain).toContain("SECTION_IS_NUMBERED");
     expect(domain).toContain("OFFICIAL_NUMBERED_ITEM_TOTAL = 55");
@@ -418,7 +391,8 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     expect(source).toContain('"real_past_paper"');
     expect(source).toContain('"sample"');
     expect(source).toContain('"test_fixture"');
-    for (const forbidden of ['"mock"', '"generated"', '"ai_generated"', '"simulated"']) {
+    expect(source).not.toMatch(/"[a-z]+_generated"/);
+    for (const forbidden of ['"mock"', '"generated"', '"simulated"']) {
       expect(source.includes(forbidden), `不应存在生产来源类型 ${forbidden}`).toBe(false);
     }
   });
@@ -435,29 +409,6 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
   });
 
   it("仓库中不存在真实试卷正文（不得把真题写进可提交文件）", () => {
-    /*
-     * ── 这一条替换了什么，以及为什么必须替换 ──
-     *
-     * 早先的实现把九条取自真实试卷的辨识性短语**明文写在这个文件里**，
-     * 再用一份手写的 30 余项路径清单去搜它们。两个缺陷叠在一起：
-     *
-     * 1. **守卫本身就是泄露源** —— 它以"阻止真题进仓库"为名，把真题片段
-     *    写进了仓库；
-     * 2. **守卫看不见自己** —— 清单里既没有本文件，也没有
-     *    `tests/paper-fixture-longform.test.ts`，两个都逃逸。
-     *    一个把自身排除在扫描范围外的扫描器，证明的只是作者的清单。
-     *
-     * 现在的做法：
-     *
-     * - 规则数据是 **SHA-256 前缀（16 字节 hex）**，不可逆，因此可以安全公开；
-     * - 扫描范围是**整棵仓库树递归**（排除清单只列必须含真题形态文本的合成夹具），
-     *   新文件默认被覆盖，而不是默认逃逸；
-     * - 扫描器**扫自己**：`tests/` 在扫描根内，规则数据文件与这条测试本身
-     *   都像普通文件一样被检查。
-     *
-     * 对照证明（正例 + 负例 + 变异）见 `scripts/content-fingerprint-proof.ts`，
-     * 它用外部提供的短语文件生成指纹，因此证明过程也不需要把短语写进仓库。
-     */
     const hits = scanTreeForFingerprints(process.cwd());
     expect(
       hits.map((hit) => hit.file),
@@ -508,17 +459,6 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     expect(scanned.some((file) => file.startsWith(".next/"))).toBe(false);
     expect(scanned.some((file) => file.startsWith("node_modules/"))).toBe(false);
 
-    /*
-     * ── 并发删除导致的跳过，不得成为覆盖缺口 ──
-     *
-     * `listScannableFiles` 在实时工作树上遍历，而 vitest 并行跑测试文件。
-     * 有的测试会自建并删除 `data/…` 临时目录，于是遍历可能撞上"刚被删掉"的
-     * 条目（实测在**未修改的 V10** 上 6 次出现 1 次）。
-     *
-     * 扫描器因此容忍单条目消失，但**必须**把跳过报告出来，否则这就成了另一个
-     * "静默漏扫"的入口。判据：被跳过的路径只可能落在测试自建的 `data/` 下，
-     * 绝不可能落在源码目录 —— 否则源码里真有问题也会被当成竞争掩盖。
-     */
     for (const skipped of lastWalkSkips) {
       expect(
         skipped.startsWith("data/"),
@@ -550,23 +490,7 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     expect(listScannableFiles(process.cwd()).length).toBeGreaterThan(50);
   });
 
-  it("F-4：未知扩展名不再构成扫描盲区（判据只有一处实现）", () => {
-    /*
-     * ── 曾经的缺陷（独立评审 F-4）──
-     *
-     * 每道扫描各自带一份**闭集**扩展名白名单。于是 `.bak`、`.markdown`、
-     * `.orig` 这些"没人列进去的扩展名"对所有扫描器都不可见 —— 而选扩展名的
-     * 是引入材料的人，不是扫描器。评审用 `leak.md.bak` 实测复现了这个洞。
-     *
-     * 修法把判据收敛成一处（`isScannableText`，在规则集模块里），并改成
-     * deny-by-default + 内容探测。这里守两条：
-     *
-     *   ① 判据**只有一处实现**：三道扫描（规则集自己的 listScannableFiles、
-     *      `tools/public-release-check.mjs`、`tools/check-exam-fingerprints.mjs`）
-     *      都不允许各自再声明一份扩展名白名单 —— 各自声明就必然漂移，
-     *      而漂移正是这个缺陷的成因。
-     *   ② 判据确实覆盖未知扩展名的文本（负向强度：不是空断言）。
-     */
+  it("未知扩展名不再构成扫描盲区（判据只有一处实现）", () => {
     const scanners = [
       "tools/public-release-check.mjs",
       "tools/check-exam-fingerprints.mjs",
@@ -607,9 +531,9 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     expect(isScannableText("blob.png", () => Buffer.from("synthetic text\n", "utf8"))).toBe(false);
   });
 
-  it("F-1：指纹门禁的局限必须写在公开契约里，而不是只存在于测试注释", () => {
+  it("指纹门禁的局限必须写在公开契约里，而不是只存在于测试注释", () => {
     /*
-     * ── 独立评审 F-1 ──
+     * ── 路径检查 ──
      *
      * hash-only 指纹只能识别**逐词相同**的片段：换一个词、重排词序、
      * 翻译，都躲得过它。这是一个已记录的**设计取舍**（hash 让规则数据
@@ -636,9 +560,9 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     }
   });
 
-  it("F-8：sharp 的供应链事实必须与清单一致（防漂移）", () => {
+  it("sharp 的供应链事实必须与清单一致（防漂移）", () => {
     /*
-     * ── 独立评审 F-8 ──
+     * ── 输入检查 ──
      *
      * `@img/sharp-*` 带 `Apache-2.0 AND LGPL-3.0-or-later` 双重声明，是
      * Next.js 的**可选传递依赖**，其安装脚本被 `pnpm-workspace.yaml` 关闭。
@@ -673,29 +597,7 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
     expect(workspace, "必须继续关闭 sharp 的构建脚本").toMatch(/sharp:\s*false/);
   });
 
-  it("F-5：公开源码不得点名第三方商业来源（判据不依赖具体名单）", () => {
-    /*
-     * ── 独立评审 F-5 ──
-     *
-     * 早先的源码注释与 E2E 断言语点出了若干第三方站点与课程品牌，并附有对
-     * 它们内容覆盖率的实测统计（"45.3%"、"59.4%"）。这些比例是**工程结论**
-     * （它们解释了绑定阈值为什么取 30%），必须保留；站名对读者没有增量信息，
-     * 却把一份对第三方内容的公开评价留在了仓库里。
-     *
-     * 修法分三类，区别很重要：
-     *
-     *   | 形态 | 处置 | 理由 |
-     *   | --- | --- | --- |
-     *   | 注释里的站名（适配器说明、校准表） | 换成"某第三方站点" | 工程内容在结构与比例上，不在域名 |
-     *   | 噪声词表里的品牌名 | 换成通用 UI 短语 | 起作用的特征是页面 UI 形状，不是品牌 |
-     *   | E2E 断言的站名 | 改成匹配"任何 URL 形态" | 要验证的是"provenance 渲染出了定位符" |
-     *
-     * ── 为什么门禁不列举品牌名单 ──
-     *
-     * 在公开仓库里放一份"这些品牌名不许出现"的清单，本身就是把那份内部事实
-     * （本项目用过哪些来源）公开发表。因此这里的判据是**结构性的**：抓
-     * "点名来源 + 描述其内容"的**形态**，而不是名字。
-     */
+  it("公开源码不得点名第三方商业来源（判据不依赖具体名单）", () => {
     /*
      * 两个形态，都要求"来源是一个**具体名字**"：
      *
@@ -737,11 +639,9 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
   });
 
   it("真实试卷冒烟 spec 只断言结构，不引用试题正文", () => {
-    // 这条守卫针对一个**实测发生过的泄漏**：早先的 real-paper.local.spec.ts
     // 断言了选词填空的文章开头与词库词 —— 即真实内容进入了 Git，
     // 与它自己声称的"不含任何真实试题正文"矛盾。
     //
-    // **早先的判据把被禁的正文片段写在了这里**，于是守卫本身成了同类泄露。
     // 现在改为对文件内容跑同一套指纹扫描：允许出现的真实内容只有"结构标识"
     // （试卷 ID、年月标签、官方大题名、题号），任何正文片段都会命中指纹。
     const source = read("e2e/real-paper.local.spec.ts");
@@ -816,24 +716,11 @@ describe("私有内容与代码的分离（Phase 2 硬约束）", () => {  it(".
   });
 
   it("内容来源合规规则已写入公开的产品设计文档", () => {
-    /*
-     * ── 为什么不再读内部工程记录 ──
-     *
-     * 上一版从内部质量门禁与决策记录读断言。
-     * 那两份是**内部工程记录**（工作日志、评审记录、决策编号），
-     * 不属于公开分发包；把它们当作测试依赖会让"公开"与"测试通过"互相排斥 ——
-     * 要么公开内部记录，要么删测试。两者都不可接受。
-     *
-     * 现在断言的对象是**公开的产品设计文档** `content-policy/PRODUCT_PRINCIPLES.md`，
-     * 它本来就是内容政策的公开陈述。断言内容也从"某个决策编号存在"改为
-     * "这些规则本身以可读句子写在那里"，即判据不再依赖内部编号体系。
-     */
     const principles = read("content-policy/PRODUCT_PRINCIPLES.md");
     expect(principles).toContain("源保真核对");
     expect(principles).toContain("规范化审计");
     expect(principles).toContain("禁止静默的语义修正");
     expect(principles).toContain("不得称为");
-    // 规则必须锚定在真实内容上，而不是只写"要诚实"。
     expect(principles).toContain("真实历年真题");
   });
 });
@@ -933,8 +820,8 @@ describe("Expert Training 事实台账门禁", () => {
   });
 
   it("可作答视图不含答案字段（未提交时答案不下发到客户端）", () => {
-    const service = read("src/services/expert-training.ts");
-    const view = /export interface TrainingQuestionView \{([\s\S]*?)\n\}/.exec(service);
+    const projection = read("src/services/reading-training-view.ts");
+    const view = /export interface TrainingQuestionView \{([\s\S]*?)\r?\n\}/.exec(projection);
     expect(view, "未找到 TrainingQuestionView").not.toBeNull();
     const body = view![1];
     // 这三个字段一旦出现，答案就会随 RSC 载荷到达浏览器
@@ -1080,18 +967,6 @@ describe("课程层（Course Layer）门禁", () => {
     }
   });
 
-  /**
-   * 统一的曝光写入边界。
-   *
-   * 任务书明确禁止"让 UI Action 直接调用一个绕过既有领域验证的裸仓储
-   * `appendExposure`"。因此这里把那条边界固定成源码契约：
-   *
-   * 1. `appendExposure` 的调用点**只允许**出现在服务层；
-   * 2. 服务层之外（UI / 脚本 / 路由）不得出现它。
-   *
-   * 第 2 条是结构性的：裸仓储方法上没有事件种类登记、版本比对、
-   * manifest 校验和、段存在性这些判定，绕过它就把全部不变量关掉了。
-   */
   it("曝光写入边界统一：appendExposure 只允许被课程曝光服务调用", () => {
     const callers = ALL_SOURCE_FILES.filter((file) => {
       const source = read(file);
@@ -1159,7 +1034,7 @@ describe("课程层（Course Layer）门禁", () => {
     );
   });
 
-  it("P0-3：揭示只读**一次**盘（校验与下发共用同一份快照）", () => {
+  it("揭示只读**一次**盘（校验与下发共用同一份快照）", () => {
     /*
      * 缺陷形态：先读一次包做校验，落库曝光，然后再解析一次 `course.json`
      * 取正文。那两次读取之间盘上文件可以被换掉，"校验过的内容"与
@@ -1193,7 +1068,7 @@ describe("课程层（Course Layer）门禁", () => {
     expect(integrity, "完整性结果必须保留已校验的解析内容").toContain("content: CoursePackageContent");
   });
 
-  it("P0-4：揭示幂等由数据库保证（不是 check-then-insert）", () => {
+  it("揭示幂等由数据库保证（不是 check-then-insert）", () => {
     const repo = read("src/repositories/sqlite/courses.ts");
 
     expect(repo, "缺少原子幂等的揭示写入").toContain("appendRevealExposureOnce");
@@ -1217,7 +1092,7 @@ describe("课程层（Course Layer）门禁", () => {
     expect(identityBody, "身份不得包含 occurredAt（否则重试会被当成新揭示）").not.toContain("occurredAt");
   });
 
-  it("P0-5：`reveal_requested` 是潜在接触，不是已确认看过", () => {
+  it("`reveal_requested` 是潜在接触，不是已确认看过", () => {
     const domain = read("src/domain/paper-freshness.ts");
 
     /*
@@ -1385,25 +1260,6 @@ describe("课程层（Course Layer）门禁", () => {
   });
 
   it("provider 没有被硬编码成任何具体名字（首个 provider 不是特例）", () => {
-    /*
-     * 首个真实 provider 是一个商业课程品牌，但架构上它与其它 provider 完全等价。
-     * 一旦某个通用领域/存储模块里出现具体 provider 名，加第二个 provider
-     * 就会变成一次跨层改动而不是"再放一个包目录"。
-     *
-     * ── 判据必须排除注释（同 paper-pool-policy 的先例）──
-     * 朴素检查会把**讲解这条规则本身**的注释也算成违规
-     * （实测踩到：domain/course.ts 里说明"首个 provider 是某个品牌"那句
-     * 被命中）。因此先剥掉注释，只检查**代码**。
-     *
-     * 夹具脚本刻意排除在外 —— 它必须写死一个 `test_fixture_provider`
-     * 才能保证夹具不冒充真实课程。
-     *
-     * ── 禁词表刻意不含真实品牌名 ──
-     * 这条守卫要证明的是"没有硬编码任何 provider 专有名词"。用真实品牌名
-     * 当禁词会把一份内部事实（首个 provider 是哪个品牌）留在公开仓库里，
-     * 而守卫的强度不依赖于此：一个占位形态（`some-provider`）加正则
-     * 形态（连续小写字母的专有 slug）就足以抓住硬编码。
-     */
     const stripComments = (source: string): string =>
       source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
@@ -1614,7 +1470,7 @@ describe("正文揭示端点 · 安全边界", () => {
     );
   });
 
-  it("P0-1：揭示前必须在服务端重新评估风险并比对指纹", () => {
+  it("揭示前必须在服务端重新评估风险并比对指纹", () => {
     const service = read("src/services/course-exposure.ts");
 
     // 必须消费风险模块（不自己内联一份判据）。
@@ -1638,7 +1494,7 @@ describe("正文揭示端点 · 安全边界", () => {
     ).toBeLessThan(writeIndex);
   });
 
-  it("P0-1：风险指纹必须**不含**时间戳与随机数（否则每次请求都是新靶子）", () => {
+  it("风险指纹必须**不含**时间戳与随机数（否则每次请求都是新靶子）", () => {
     const risk = read("src/services/reveal-risk.ts");
     // 指纹只能由"当前适用的事实"推导。
     for (const forbidden of ["Date.now()", "new Date()", "randomUUID", "randomBytes", "occurredAt"]) {
@@ -1653,7 +1509,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(risk, "指纹必须包含课程包校验和").toContain("content-checksum");
 
     /*
-     * Round 3 P3：指纹必须绑定 segmentId 与**完整**目标身份。
+     * 指纹必须绑定 segmentId 与**完整**目标身份。
      *
      * 只带 `targetScope` 不够：同一份卷子换一个大题或题组，风险事实变了，
      * 而指纹不变 ⇒ 旧确认可被复用。
@@ -1666,7 +1522,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(risk, "指纹必须包含 questionId").toContain("question\\u0000${link.questionId");
   });
 
-  it("P0-1：端点必须要求确认指纹（缺失 ⇒ 拒绝）", () => {
+  it("端点必须要求确认指纹（缺失 ⇒ 拒绝）", () => {
     const route = read(ROUTE);
     expect(route, "端点必须回传 confirmedRiskFingerprint").toContain("confirmedRiskFingerprint");
     // 风险已变用 409（不是 404/500）。
@@ -1676,7 +1532,7 @@ describe("正文揭示端点 · 安全边界", () => {
   });
 
   /**
-   * Round 3 P0：揭示控件**不得**有任何"绕过确认直接 POST"的分支。
+   * 揭示控件**不得**有任何"绕过确认直接 POST"的分支。
    *
    * ── 它守的那个真实绕过 ──
    *
@@ -1698,7 +1554,7 @@ describe("正文揭示端点 · 安全边界", () => {
    * 2. 客户端**不得**用未校验的断言消费 409 响应 —— 必须走
    *    `parseRevealResponse`，且必须检查 `riskViewAllowsReveal`。
    */
-  it("P0-R3：揭示控件不得有绕过确认的提交路径", () => {
+  it("揭示控件不得有绕过确认的提交路径", () => {
     const buttonSource = read("src/app/practice/courses/[courseId]/reveal-button.tsx");
     /*
      * 剥掉注释再判：解释这条规则的注释本身会写出 `submitReveal` 等字样，
@@ -1711,7 +1567,7 @@ describe("正文揭示端点 · 安全边界", () => {
     /*
      * ① `submitReveal` 的调用点必须**全部**由显式动作触发。
      *
-     * ── 为什么不用"数量恰好为 3"这种判据（Round 3 P2-C）──
+     * ── 为什么不用"数量恰好为 3"这种判据──
      *
      * 上一版写的是 `expect(submitCalls.length).toBe(3)`。它的问题是
      * **脆弱且无关**：加一个"在列表页快速揭示"的合法入口、或者把
@@ -1797,7 +1653,7 @@ describe("正文揭示端点 · 安全边界", () => {
     // ③ 不得用未校验断言消费响应。
     expect(
       /as\s*\{[\s\S]{0,200}ok:\s*true/.test(button),
-      "不得把端点响应用 `as {...}` 未校验地断言成某个形状 —— 那是 Round 3 P0 的根因",
+      "不得把端点响应用 `as {...}` 未校验地断言成某个形状",
     ).toBe(false);
     expect(button, "必须走契约校验").toContain("parseRevealResponse");
     expect(button, "必须检查风险视图是否完整").toContain("riskViewAllowsReveal");
@@ -1805,7 +1661,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(button, "409 必须清空已确认指纹").toContain("setConfirmedFingerprint(null)");
   });
 
-  it("P0-R3：风险视图的展示字段由**服务端**投影，不是客户端猜的", () => {
+  it("风险视图的展示字段由**服务端**投影，不是客户端猜的", () => {
     /*
      * 服务端必须回**展示就绪**的完整形状。
      *
@@ -1816,7 +1672,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(
       risk.includes("RiskPaperTarget"),
       "`RiskPaperTarget`（只有 paperId/reservedForMock/trainable 的旧形状）必须已被完整投影取代 —— " +
-        "它是 Round 3 P0 的另一半根因",
+        "响应需要经过运行时校验",
     ).toBe(false);
     expect(risk, "风险模块必须用共享投影").toContain("projectLinkedPapers");
 
@@ -1889,7 +1745,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(button, "切出的目标为空时必须原样显示").toContain("if (targets.length === 0)");
   });
 
-  it("P1-R3：确认契约由服务端下发，界面不得自己推断", () => {
+  it("确认契约由服务端下发，界面不得自己推断", () => {
     const companion = read("src/services/course-companion.ts");
     // 契约字段存在且被填充。
     expect(companion, "段摘要必须带 requiresConfirmation").toContain("requiresConfirmation");
@@ -1899,13 +1755,13 @@ describe("正文揭示端点 · 安全边界", () => {
      * 界面必须**消费**这个契约。
      *
      * 上一版界面自己看 `linkedPapers.length` 决定要不要确认 ——
-     * 于是未匹配段直接揭示（Round 3 P1）。
+     * 于是未匹配段直接揭示。
      */
     const button = read("src/app/practice/courses/[courseId]/reveal-button.tsx");
     expect(button, "界面必须接收 requiresConfirmation").toContain("requiresConfirmation");
   });
 
-  it("P2-B：用户可见消息不得包含内部路径", () => {
+  it("用户可见消息不得包含内部路径", () => {
     /*
      * 用户可见的失败原因会经 404 响应与 `packageIssue` 出现在界面上。
      * 它们不得包含私有目录结构或磁盘路径。
@@ -1930,26 +1786,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(route, "端点必须消毒失败原因").toContain("sanitizeDisplayText");
   });
 
-  it("P2-F2：服务端绝对路径不得进入可渲染的数据结构", () => {
-    /*
-     * ── 独立评审 F-2 的根因与修法 ──
-     *
-     * 曾经的缺陷：`PaperLibrary` 带 `contentRoot` / `papersDir` 两个字段，
-     * 值是 `getContentRoot()` / `getPapersDir()` 的**本机绝对路径**；真题库
-     * 空状态把 `library.papersDir` 直接渲染进 HTML。于是盘符、用户名、
-     * 安装位置进入浏览器 —— 而 `display-safety.ts` 的消毒覆盖不到它，
-     * 因为那条路径是**配置值直传**，不是"错误消息带路径"。
-     *
-     * 修法不是"记得要消毒"（那依赖每个新出口都记得），而是**结构性**的：
-     * 页面根本拿不到绝对路径。服务层只暴露展示标签
-     * （`contentRootDisplayLabel()` / `papersDirDisplayLabel()`），
-     * 需要真实路径的调用方（导入器、校验器）直接调 getter，不走这个结构体。
-     *
-     * 因此这里判三件事：
-     *   ① `PaperLibrary` 不得再有 `contentRoot` / `papersDir` 字段（防回归）；
-     *   ② 真题库页面必须渲染展示标签，且不得引用裸 `papersDir`；
-     *   ③ 空状态文案不得含任何绝对路径形态。
-     */
+  it("服务端绝对路径不得进入可渲染的数据结构", () => {
     const service = read("src/services/papers.ts");
     const interfaceBody = service.slice(
       service.indexOf("export interface PaperLibrary"),
@@ -1982,7 +1819,7 @@ describe("正文揭示端点 · 安全边界", () => {
     ).toBe(false);
   });
 
-  it("P2-F2b：底层异常消息不得回显被拒绝的路径输入", () => {
+  it("底层异常消息不得回显被拒绝的路径输入", () => {
     /*
      * F-2 的**同类根因**：`UnsafePathError` 的消息形态是
      * `路径不安全：<input>（<reason>）` —— 它回显输入。当输入来自 manifest
@@ -2022,7 +1859,7 @@ describe("正文揭示端点 · 安全边界", () => {
     );
   });
 
-  it("P2-C：界面不得直接显示浏览器原文错误", () => {
+  it("界面不得直接显示浏览器原文错误", () => {
     const button = read("src/app/practice/courses/[courseId]/reveal-button.tsx");
     expect(
       /set\w*Error\(`[^`]*\$\{\(?\s*(fetchError|error)\s+as Error\)?\.message\}/.test(button),
@@ -2033,7 +1870,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(button, "必须给可操作的中文网络错误说明").toMatch(/连接|网络|服务/);
   });
 
-  it("P1-2：`created` 来自原子 INSERT 的 `changes`", () => {
+  it("`created` 来自原子 INSERT 的 `changes`", () => {
     const repo = read("src/repositories/sqlite/courses.ts");
     expect(repo).toContain("ON CONFLICT(id) DO NOTHING");
     // 不得再用"插入前 SELECT"推断 created。
@@ -2045,36 +1882,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(repo, "必须用 changes 判 created").toContain("Number(written.changes) === 1");
   });
 
-  /**
-   * P1-T：Next.js telemetry 保护必须**可从仓库复现**，不依赖机器全局配置。
-   *
-   * ── 上一版为什么不合格（独立审查 P1）──
-   *
-   * 它读的是**机器全局**配置（`%APPDATA%/nextjs-nodejs/Config/config.json`）。
-   * 于是：干净 checkout + 没有全局 opt-out ⇒ 门禁失败，而仓库什么都没做错。
-   * 换句话说，那份保护**无法从仓库本身复现**，而且"修好"它需要 使用者
-   * 手动跑一条机器全局命令 —— 任务书明确禁止这一点。
-   *
-   * ── 现在的判据 ──
-   *
-   * 判据从"机器此刻的状态"改成"**仓库是否每次调用都带上设置**"。
-   * 三件事各自可证：
-   *
-   * 1. **存在唯一注入点**：`scripts/next.mjs` 是 Next 的唯一入口，
-   *    且它设置 `NEXT_TELEMETRY_DISABLED=1`（官方支持的机制）；
-   * 2. **每条启动路径都走那个入口**：npm script、E2E 启动器、
-   *    回环绑定证明、真实内容启动器 —— 逐项查，漏一条即失败；
-   * 3. **注入真的有效**：由 `scripts/telemetry-clean-env-proof.ts`
-   *    在**模拟干净用户**下证明（见下）。
-   *
-   * 这样"干净 checkout 上保护成立"成为仓库的性质，而不是机器的运气。
-   *
-   * 官方文档：https://nextjs.org/telemetry
-   * 已验证的短路逻辑（`next/dist/telemetry/storage.js` 第 291 行）：
-   * `if (!!this.NEXT_TELEMETRY_DISABLED || !this.conf) return true;`
-   * —— env 为真时根本不读全局配置，因此与机器状态完全无关。
-   */
-  it("P1-T：telemetry 保护可从仓库复现（不依赖机器全局配置）", () => {
+  it("telemetry 保护可从仓库复现（不依赖机器全局配置）", () => {
     const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
 
     // ① 每个会起 Next 的 npm script 都必须走统一入口。
@@ -2101,7 +1909,6 @@ describe("正文揭示端点 · 安全边界", () => {
       "应至少有几条 script 经统一入口起 Next（dev/build/start/telemetry:status）",
     ).toBeGreaterThanOrEqual(4);
 
-    // ② 统一入口本身必须真的设置那个 env。
     const wrapper = read("scripts/next.mjs");
     expect(wrapper, "统一入口必须设置 NEXT_TELEMETRY_DISABLED").toContain(
       "NEXT_TELEMETRY_DISABLED",
@@ -2161,11 +1968,11 @@ describe("正文揭示端点 · 安全边界", () => {
    * ── 为什么不常驻在 vitest 里 ──
    *
    * 实测：spawn 一次 `next telemetry status` 约 1–2 秒。放在并行套件里
-   * 足以触发既有的 5 秒超时脆弱性（Round 3 踩过同样的坑）。
+   * 足以触发既有的 5 秒超时脆弱性。
    * 因此它是一条**独立 script**（`pnpm telemetry:proof`），
    * 由质量门禁显式调用；这里只断言那条 script 存在且被门禁引用。
    */
-  it("P1-T：存在干净环境下的遥测行为证明脚本", () => {
+  it("存在干净环境下的遥测行为证明脚本", () => {
     const proofPath = "scripts/telemetry-clean-env-proof.ts";
     expect(existsSync(join(process.cwd(), proofPath)), "缺少干净环境遥测证明脚本").toBe(true);
 
@@ -2181,7 +1988,7 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(proof, "证明必须断言仓库入口让它变 Disabled").toContain("Disabled");
   });
 
-  it("P0-1：存在集中式 Host 边界（proxy.ts），且判据是回环", () => {
+  it("存在集中式 Host 边界（proxy.ts），且判据是回环", () => {
     /*
      * 敏感 POST 端点有自己的守卫，但那**只覆盖那一个路径**。
      * 初始的课程页 GET、RSC 预取、HTML 导航此前没有任何请求边界 ——
@@ -2201,28 +2008,15 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(proxy, "不得排除 /api（敏感端点也要过这道边界）").not.toMatch(/api\s*\|/);
   });
 
-  it("P0-1：本地服务器只绑定回环（开发与生产的启动命令）", () => {
+  it("本地服务器只绑定回环（开发与生产的启动命令）", () => {
     const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     expect(pkg.scripts.dev, "dev 必须显式绑定 127.0.0.1").toContain("-H 127.0.0.1");
     expect(pkg.scripts.start, "start 必须显式绑定 127.0.0.1").toContain("-H 127.0.0.1");
-    // 绝不绑定 0.0.0.0。
     expect(pkg.scripts.dev).not.toContain("0.0.0.0");
     expect(pkg.scripts.start).not.toContain("0.0.0.0");
   });
 
-  it("P0-2：`dev` 与 `start` 的端口必须与默认可信来源**逐字一致**", () => {
-    /*
-     * ── 它守的那个实测缺陷 ──
-     *
-     * 上一轮 `dev` 写 `-p 3100`，而 `start` **没写端口** —— Next 默认 3000。
-     * 同时 `CET6_LOCAL_ORIGIN` 默认 `http://127.0.0.1:3100`。
-     *
-     * 后果：`pnpm start` 起在 3000，而守卫认为可信来源是 3100，
-     * 于是**生产实例会把自己的合法 POST 全部拒掉**（403）。
-     * 这类缺陷在"只跑 dev"的开发流程里永远看不到。
-     *
-     * 判据逐项比：两条命令的端口相同，且等于守卫里的默认来源端口。
-     */
+  it("`dev` 与 `start` 的端口必须与默认可信来源**逐字一致**", () => {
     const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     const portOf = (script: string): string | null => /-p\s+(\d+)/.exec(script)?.[1] ?? null;
 
@@ -2242,7 +2036,7 @@ describe("正文揭示端点 · 安全边界", () => {
     ).toBe(devPort);
   });
 
-  it("P0-2：可信来源只来自部署配置，绝不从请求头推", () => {
+  it("可信来源只来自部署配置，绝不从请求头推", () => {
     const guard = read("src/lib/loopback-guard.ts");
     /*
      * 用 `Host` 头定义"可信来源"再拿 `Origin` 去比它，是一个循环：
@@ -2257,23 +2051,6 @@ describe("正文揭示端点 · 安全边界", () => {
     expect(guard, "必须比对端口").toContain("url.port");
   });
 
-  /**
-   * 隐私过程门禁：标准脚本不得检查 使用者的真实库/真实内容。
-   *
-   * ── 它守的那个实测违规 ──
-   *
-   * `scripts/course-intake-e2e.ts` 曾有一行
-   * `statSync(join(repo, "data", "cet6.db")).mtimeMs`，用来"证明 使用者
-   * 的库没被碰到"。那是对真实数据库的一次元数据读取 —— 任务书明确
-   * 禁止（"不得 stat / hash / 枚举 / 检查任何真实内容或真实 DB"）。
-   *
-   * 因此这里把"标准脚本不碰真实文件"固定成源码契约：扫描 `scripts/` 下
-   * 全部源码，断言没有对 `data/cet6.db` 或 `.e2e/cet6-real.db` 的
-   * `statSync` / `readFileSync` / `Get-FileHash` 形态。
-   *
-   * 判据**剥掉注释**：解释这条规则的注释本身会写出那些形态
-   * （同 paper-pool-policy 与 e2e 隐私门禁的先例）。
-   */
   it("隐私过程：标准脚本不得 stat / 读取使用者真实库或真实 E2E 库", () => {
     const scriptFiles = listSourceFiles(join(process.cwd(), "scripts"))
       .map((path) => path.replace(/\\/g, "/").replace(`${process.cwd().replace(/\\/g, "/")}/`, ""))
@@ -2303,13 +2080,13 @@ describe("正文揭示端点 · 安全边界", () => {
         expect(
           pattern.test(code),
           `${file} 出现了对真实库的禁止操作（${pattern}）—— ` +
-            `隐私过程门禁要求标准脚本只使用 .e2e/ 隔离数据，绝不检查使用者的真实库`,
+            `隐私过程门禁要求标准脚本只使用 .e2e/ 隔离数据，绝不检查已有学习库`,
         ).toBe(false);
       }
     }
   });
 
-  it("P0-1：每个合成 E2E 启动器都绑定回环（从配置对象推导启动器脚本）", async () => {
+  it("每个合成 E2E 启动器都绑定回环（从配置对象推导启动器脚本）", async () => {
     /*
      * 与隐私门禁同一条纪律：从 `SYNTHETIC_WEB_SERVERS` 的**实际取值**
      * 推导启动器脚本，而不是手写脚本清单 —— 新增启动器时清单不会自动多出一项。
@@ -2612,11 +2389,6 @@ describe("模考新鲜度门禁（Course Exposure → Mock Freshness）", () => 
   });
 
   it("严格模考资格只有一个实现：服务层不得自己比较状态", () => {
-    /*
-     * 服务层曾经自己写 `.state === "pristine"`，与 domain 的谓词重复了同一个
-     * 决定。两处的后果是漂移 —— 语义一变只有一处被改，而"这份卷子能不能当
-     * 严格模考"正是本能力存在的那个问题，两个答案就是没有答案。
-     */
     const service = read("src/services/paper-freshness.ts");
     const code = service
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -2632,11 +2404,6 @@ describe("模考新鲜度门禁（Course Exposure → Mock Freshness）", () => 
   });
 
   it("池归属判定必须经权威谓词（服务层不得写裸比较）", () => {
-    /*
-     * 池归属已收敛到 `domain/paper.ts` 的具名谓词。服务层曾经写
-     * `paper.pool !== "mock_reserve"` —— 多写一处就多一处漂移点。
-     * 页面侧的同类守卫在 tests/paper-pool-policy.test.ts。
-     */
     const service = read("src/services/paper-freshness.ts");
     const code = service
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -2762,9 +2529,9 @@ describe("E2E 隐私门禁：默认配置不得触碰私有内容", () => {
 });
 
 /**
- * Review Fix 门禁（F1 / F2 / F3 / F4 / F6）。
+ * 课程数据一致性。
  *
- * 这些守卫针对的是**独立 GLM 评审实测确认**的三处真实缺陷：
+ * 以下检查覆盖三个回归场景：
  *
  * - F1/F4：canonical 链接的写入与运行时判据只比**内容版本**，
  *   因此"直接在盘上改包、不升版本"这条路径可以创造链接真相，
@@ -2777,7 +2544,7 @@ describe("E2E 隐私门禁：默认配置不得触碰私有内容", () => {
  * 它们全部通过 900+ 既有测试而不被发现，所以这里补的是**判据级**守卫：
  * 把"必须检查包完整性"这件事固定成源码契约，而不只依赖行为测试。
  */
-describe("Review Fix 门禁：Course Layer 完整性 / 契约版本 / 复核不可变", () => {
+describe("课程数据 完整性 / 契约版本 / 复核不可变", () => {
   it("F1: 链接判据必须消费唯一的包完整性实现（不得各自读盘比版本）", () => {
     const service = read("src/services/course-link.ts");
 
@@ -2804,14 +2571,6 @@ describe("Review Fix 门禁：Course Layer 完整性 / 契约版本 / 复核不�
   it("F1/F4: manifest 校验和漂移必须是**阻断项**，不得只 warning 后照样写入", () => {
     const service = read("src/services/course-link.ts");
 
-    /*
-     * 判据是"漂移检查必须出现在**返回失败**的分支里"。
-     * 朴素地找 "checksumMatches" 不够 —— 修复前的代码也提到过校验和，
-     * 只是把它写进了 warnings。因此这里同时确认：
-     * 1. 有 checksumMatches 判定；
-     * 2. 它出现在 `ok: false` 返回的同一段逻辑里；
-     * 3. 不存在"包已改动…链接已写入"这种 fail-open 措辞。
-     */
     expect(service).toContain("checksumMatches");
 
     // fail-open 的原始措辞必须消失
@@ -2964,7 +2723,7 @@ describe("Review Fix 门禁：Course Layer 完整性 / 契约版本 / 复核不�
  * `pnpm course:import` 自称"预演（dry-run，不写数据库）"，
  * 却无条件调用 `getRepositories()` → `getDb()` → `openDatabase()`，
  * 而 `openDatabase` 会跑 PRAGMA + 建表 + 迁移 + 写 `schema_meta.schema_version`。
- * **打开本身就是写**，于是预演把 使用者的真实库从 v8 迁移到了 v9。
+ * **打开本身就是写**，于是预演把 已有学习库从 v8 迁移到了 v9。
  * `course:link` 的默认 dry-run / `--list` / `--segments` 同类。
  *
  * 下面这些断言把"只读路径不具备迁移能力"固定成**源码契约**：
@@ -2983,7 +2742,6 @@ describe("只读门禁：dry-run / 只读命令不得具备迁移能力", () => 
     expect(body, "未找到 openDatabaseReadOnly 实现").not.toBeNull();
     const code = stripComments(body![0]);
 
-    // 必须真的用 SQLite 的只读连接
     expect(code, "只读打开必须使用 readOnly 选项").toMatch(/readOnly:\s*true/);
 
     // 不得执行迁移/建表/PRAGMA/版本写入
@@ -3300,16 +3058,12 @@ describe("课程导入与匹配流水线门禁", () => {
     expect(types).toContain('"deferred"');
   });
 
-  it("V1 **不做 OCR**、**不调用远程 AI**、**不用嵌入/向量库**", () => {
+  it("课程抽取仅使用本机文件、内置模块和 PDF 解析器", () => {
     for (const path of [...PIPELINE_FILES, ...CLI_FILES]) {
       const code = stripComments(read(path));
-      // 不得引入 OCR / 远程客户端 / 向量库
+      expect(code, path).not.toMatch(/(?:from\s+|import\s*(?:\(\s*)?|require\(\s*)["'](?![.]|@\/|node:|pdfjs-dist(?:\/|["']))/);
       for (const forbidden of [
         "tesseract",
-        "openai",
-        "anthropic",
-        "@google/generative-ai",
-        "cohere",
         "pinecone",
         "qdrant",
         "chromadb",
@@ -3423,7 +3177,7 @@ describe("课程导入与匹配流水线门禁", () => {
     expect(test, "必须覆盖符号链接逃逸").toContain("symlinkSync");
     expect(test, "必须覆盖陈旧复核").toContain("candidateChecksum");
     expect(test, "必须覆盖 canonical 库变化").toContain("buildIndexFromDisk");
-    // Review Fix（F8~F11）的守护测试也必须走真实磁盘
+    // 回归测试也必须走真实磁盘
     expect(test, "F8：必须有裁决类型分派的真实门禁用例").toContain("isBlockingItemResolved");
     expect(test, "F9：必须覆盖 rejected 分组").toContain("rejected_groupings_block_promotion");
     expect(test, "F9：必须覆盖 excluded 段").toContain("excluded_segments_block_promotion");
@@ -3433,14 +3187,6 @@ describe("课程导入与匹配流水线门禁", () => {
 
   it("F8：阻断事项的化解必须**按 code 分派**，不得退回扁平 where 集合", () => {
     const review = stripComments(read("src/content/course-pipeline/review.ts"));
-    /*
-     * 判据是"不存在一张把所有裁决混在一起的扁平 where 集合"。
-     *
-     * 早先的实现建 `resolvedWhere: Set<string>`，把 materialGroupings /
-     * segments / matches 的 id 全部塞进同一个集合再按 `where` 查 ——
-     * 于是一条 `segment_requires_review` 会因为"存在任意一条针对该段的
-     * 匹配裁决"而被判已解决（实测确认过）。
-     */
     expect(review, "不得再出现扁平的 resolvedWhere 集合").not.toContain("resolvedWhere");
     // 三类裁决必须分开保存
     expect(review).toContain("decidedGroupings");
@@ -3674,16 +3420,6 @@ describe("课程导入与匹配流水线门禁", () => {
      *
      * 判据本身（不得写死会漂移的精确条数）保持不变 —— 这是这类文档最容易
      * 过期的方式，而不是"删掉一段难做的断言"。
-     */
-    /*
-     * 只覆盖公开分发包里**确实存在**的文档。
-     *
-     * 曾经把一份**不属于公开分发包**的工程文档列在这里。配上
-     * `existsSync(...) continue`，这条判据就变成了一个不会失败的
-     * 循环：路径不存在 → 静默跳过 → 永远绿。
-     *
-     * `tools/check-doc-references.mjs` 现在扫描源码里的文档引用，这条悬空引用
-     * 正是它抓到的。此处刻意不写出那个文件名 —— 它属于未公开材料。
      */
     for (const doc of ["docs/course-package.md", "docs/past-paper-package.md", "README.md"]) {
       // 断了就是缺陷，不再静默跳过：这三份都属于公开分发包。

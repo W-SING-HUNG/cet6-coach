@@ -16,23 +16,25 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <div className="mx-auto flex max-w-md flex-col items-start gap-3 py-16">
+    <div className="coach-panel mx-auto mt-6 flex max-w-lg flex-col items-start gap-4 rounded-lg border border-edge bg-surface-raised p-6 sm:mt-16 sm:p-9">
       <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-danger">Error</p>
       <h1 className="text-2xl font-semibold tracking-tight text-content">这一页出错了</h1>
       <p className="text-[13px] leading-relaxed text-content-soft">
-        数据没有被破坏 —— 已经保存的记录仍然完整。可以先重试，若持续失败请检查数据文件是否可写。
+        请先重试。返回后请核对最后一次保存的记录，未提交的作答可能需要重新填写。
       </p>
+      <details className="w-full"><summary className="min-h-10 text-sm font-medium text-content-soft">查看错误详情</summary>
       <pre className="w-full overflow-x-auto rounded-sm border border-edge bg-surface-sunken px-3 py-2 font-mono text-[11px] text-content-soft">
         {error.message}
         {error.digest ? `\n(digest: ${error.digest})` : ""}
       </pre>
+      </details>
       <div className="flex gap-2">
         <Button onClick={reset}>重试</Button>
         <a
           href="/today"
           className="inline-flex h-10 items-center rounded-sm border border-edge-strong px-4 text-sm font-medium text-content transition-colors hover:bg-surface-sunken"
         >
-          返回 Today
+          回到今日计划
         </a>
       </div>
     </div>

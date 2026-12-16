@@ -1,52 +1,41 @@
+import { PaperTip, RecallProgress } from "@/components/learning-brief";
+import { getRecallSummary } from "@/services/drill-reminders";
+import { getPaperGuidance } from "@/services/paper-practice";
+import { coachHome } from "@/services/coach";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Info } from "lucide-react";
+import {
+  Activity, BookOpen, CalendarCheck, CheckCheck, Clock3, Headphones, Info, Languages, PenLine,
+  type LucideIcon,
+} from "lucide-react";
+import { PageHeader, Panel } from "@/components/ui/panel";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { getDiagnosticOutcome } from "@/services/diagnostic";
-import { todayISO } from "@/lib/date";
+import { MOCK_STANDARD, mockLimitations, pendingReviews } from "@/domain/full-mock";
+import { getStudyCycleView } from "@/services/study-cycle";
+import { StudyCycleSummary } from "@/components/study-cycle-summary";
+import { addDays, formatDisplayDate, formatISODate, todayISO } from "@/lib/date";
 import { EmptyState } from "@/components/ui/states";
-import { Button } from "@/components/ui/button";
 import { ActivityHeat } from "./activity-heat";
+import { ReadingHistory } from "./reading-history";
 import {
   DIMENSION_LABELS,
   MASTERY_LABELS,
+  SKILLS,
   SKILL_LABELS,
   type DiagnosticDimension,
-  type Skill,
 } from "@/domain/types";
 import { cn } from "@/lib/utils";
+import { needsHumanReview, objectiveTags, practiceTagLabel } from "@/domain/profile-evidence";
+import { objectiveSummary } from "@/domain/scoring";
 
 export const metadata = { title: "进度" };
 export const dynamic = "force-dynamic";
 
-/**
- * Progress —— 支持决策的数据展示。
- *
- * ── 明确不做的事 ──
- * 不显示"CET 预测分"。没有验证依据的分数预测会误导决策
- * （PRODUCT_PRINCIPLES 第 7 节、第 15 条）。
- *
- * ── 反"虚荣仪表盘" ──
- * v2 删掉了 v1 里纯粹装饰性的元素：
- * · 每个模块分数下面的横向进度条（把 0–100 的估计画成进度条，
- *   暗示"完成度"—— 它不是完成度，是一个估计值）；
- * · 错因分布里的条形图（4–8 个标签的计数用小条表示，读者仍需看数字，
- *   条形只贡献噪声）。
- * 保留图形化的只有"训练量热力"—— 它确实回答一个决策问题：
- * "我最近有没有持续在练"。
- *
- * ── 保留的语义契约（不得改动）──
- * · 章节文本「四个计分模块的能力估计」（E2E 用它定位这一区块）。
- * · `data-testid="progress-{status}-{skill}"`（E2E 断言听力必须带无结论徽标）。
- * · 两种"无结论"状态（`unassessed` / `insufficient_evidence`）与"已评估"
- *   互斥，且**不显示分数** —— "没测过"与"水平差"是两件事。
- * · 不得出现"已评估"与"信息不足"同时成立的表述。
- *
- * ── 宽度 ──
- * 属于 `wide` 外壳。宽画布下能力模块用 4 列（一屏看完四个模块），
- * 而不是 v1 的 2 列窄卡。
- */
+// 训练量和能力证据分别呈现，无法判断的模块不显示估算分数。
+const skillIcons = { listening: Headphones, reading: BookOpen, writing: PenLine, translation: Languages };
+
 export default async function ProgressPage() {
   const repos = getRepositories();
   const state = getOnboardingState(repos);
@@ -54,207 +43,302 @@ export default async function ProgressPage() {
 
   const profileId = state.profile.id;
   const today = todayISO();
-  const skillProfile = repos.skillProfile.get(profileId);
+  const skillProfile = state.skillProfile;
+  const recall = getRecallSummary(repos, profileId, today);
+  const tip = getPaperGuidance(repos, profileId, today);
+  const term = repos.studyCycles.listMaintenanceLogs(profileId).filter(log => log.kind !== "rest" && log.date <= today);
+  const papers = [...repos.studyCycles.listMocks(profileId), ...term.flatMap(row => row.mock ? [row.mock] : [])]
+    .filter(row => row.date <= today).sort((a, b) => a.date.localeCompare(b.date));
+  const recentFrom = addDays(today, 1 - MOCK_STANDARD.windowDays);
+  const coach = coachHome(repos, profileId, today, skillProfile);
   const outcome = getDiagnosticOutcome(repos, profileId);
-  const activity = repos.records.getActivity(profileId, 28, today);
-  const sessions = repos.records.listRecentSessions(profileId, 20);
+  const readingDays = new Map(repos.expert.readingActivity(profileId, addDays(today, -27), today)
+    .map((day) => [day.date, day]));
+  const activity = repos.records.getActivity(profileId, 28, today).map((day) => {
+    const reading = readingDays.get(day.date);
+    return {
+      ...day,
+      minutes: day.minutes + Math.round((reading?.durationSeconds ?? 0) / 60),
+      sessions: day.sessions + (reading?.sessions ?? 0),
+    };
+  });
+  const readingHistory = repos.expert.listCompletedReadingRuns(profileId, 10);
   const attempts = repos.records.listRecentAttempts(profileId, 60);
+  const sessions = repos.records.listRecentSessions(profileId, 60);
+  const activityOnly = ([
+    ["writing_drill", "写作练习"], ["translation_drill", "翻译练习"], ["review", "复习记录"],
+  ] as const).flatMap(([kind, label]) => {
+    const records = sessions.filter((session) => session.kind === kind);
+    return records.length
+      ? [{ label, count: records.length, minutes: records.reduce((sum, item) => sum + item.durationMinutes, 0) }]
+      : [];
+  });
+  const notes = sessions
+    .filter((session) => session.kind === "guided_drill" && session.taskId)
+    .slice(0, 8);
 
   const totalMinutes = activity.reduce((sum, a) => sum + a.minutes, 0);
-  const activeDays = activity.filter((a) => a.minutes > 0).length;
+  const activeDays = activity.filter((a) => a.sessions > 0).length;
   const totalTasks = activity.reduce((sum, a) => sum + a.tasksCompleted, 0);
+  const totalSessions = activity.reduce((sum, a) => sum + a.sessions, 0);
 
   const errorCounts = new Map<string, number>();
   for (const attempt of attempts) {
-    if (attempt.correct) continue;
-    for (const tag of attempt.errorTags) {
+    for (const tag of objectiveTags(attempt)) {
       errorCounts.set(tag, (errorCounts.get(tag) ?? 0) + 1);
     }
   }
   const topErrors = [...errorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
 
-  if (!skillProfile?.basedOnDiagnosticId) {
-    return (
-      <div className="flex flex-col gap-6">
-        <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[30px]">
-          进度
-        </h1>
-        <EmptyState
-          title="还没有能力画像"
-          description="完成诊断后才能看到能力估计随训练的变化。没有基线的话，任何曲线都没有解释意义。"
-          action={
-            <Link href="/diagnostic">
-              <Button>去做诊断</Button>
-            </Link>
-          }
-        />
-      </div>
-    );
-  }
-
-  const skills = Object.keys(skillProfile.skills) as Skill[];
+  // 初诊线索按当前规则重算。长期保存的旧自动标签不能当作现在的弱点。
+  const checks = [
+    ...(skillProfile?.weaknesses.filter((item) => item.source === "manual") ?? []),
+    ...(outcome?.weaknesses ?? []),
+  ];
+  const skills = skillProfile?.basedOnDiagnosticId
+    ? SKILLS.flatMap((skill) => {
+        const state = skillProfile.skills[skill];
+        return state ? [{ skill, state }] : [];
+      })
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="border-b border-edge pb-5">
-        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-          <div className="min-w-0">
-            <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[30px]">
-              进度
-            </h1>
-            <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-content-soft">
-              下面每类数据都有明确的证据来源：训练量来自学习记录，能力估计来自诊断加训练证据，
-              错因来自逐题结果。
-            </p>
+      <PageHeader title="进度" lead="回看近 28 天的投入，再对照各项训练和初诊结果。" />
+      <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+        <Panel aria-label="近 28 天训练统计" className="grid min-w-0 gap-4 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold">训练概览</h2>
+            <span className="tabular text-xs text-content-soft">{addDays(today, -27)} 至 {today}</span>
           </div>
-
-          <dl className="flex shrink-0 flex-wrap gap-x-7 gap-y-3">
-            <HeaderStat label="近 28 天时长" value={`${totalMinutes}`} unit="分钟" sub={`${activeDays} 天有记录`} />
-            <HeaderStat label="完成任务数" value={`${totalTasks}`} unit="个" sub="近 28 天" />
-            <HeaderStat
-              label="训练记录"
-              value={`${sessions.length}`}
-              unit="次"
-              sub={sessions.length > 0 ? `最近 ${sessions[0].finishedAt.slice(0, 10)}` : "还没有记录"}
-            />
+          <dl className="grid grid-cols-2 gap-2.5 sm:gap-3">
+            <HeaderStat icon={Clock3} label="记录时长" value={totalMinutes} unit="分钟" />
+            <HeaderStat icon={CalendarCheck} label="有训练的天数" value={activeDays} unit="天" />
+            <HeaderStat icon={CheckCheck} label="完成计划任务" value={totalTasks} unit="个" />
+            <HeaderStat icon={Activity} label="训练记录" value={totalSessions} unit="次" />
           </dl>
-        </div>
-      </header>
+          <p className="text-[13px] leading-relaxed text-content-soft">训练时长反映投入。想核对学习效果，请查看独立完成的新卷记录。</p>
+        </Panel>
+        <Panel aria-labelledby="activity-heading" className="min-w-0 sm:p-6">
+          <ActivityHeat activity={activity} />
+          <p className="mt-1 text-xs leading-relaxed text-content-soft">点选日期查看明细。记录时间越长，蓝色越深。</p>
+        </Panel>
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <StudyCycleSummary cycle={getStudyCycleView(repos, profileId, today)} />
+      <RecallProgress summary={recall} />
+      {tip ? <PaperTip tip={tip} /> : null}
+      {term.length ? (
+        <Panel aria-label="开学训练记录">
+          <h2 className="text-base font-semibold text-content">开学训练记录</h2>
+          <p className="mt-1 text-[13px] text-content-soft">累计 {term.length} 次，共 {term.reduce((sum, row) => sum + row.minutes, 0)} 分钟。近 28 天的记录已计入训练概览。</p>
+          <ul className="mt-2 divide-y divide-edge">
+            {term.slice(-5).reverse().map(row => (
+              <li key={row.date} className="py-2 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                <p className="font-medium text-content">{formatDisplayDate(row.date)} · {row.title} · {row.minutes} 分钟</p>
+                <p className="text-content-soft">{row.note}</p>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+      {papers.length > 0 && (
+        <Panel aria-label="最近的整卷记录">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-content">最近整卷 · 自报</h2>
+            <Link href="/plan" className="text-sm font-medium text-accent hover:underline">查看验收依据</Link>
+          </div>
+          <ol className="mt-2 divide-y divide-edge">
+            {papers.slice(-2).reverse().map(row => {
+              const limits = mockLimitations(row, papers);
+              const pending = pendingReviews(row);
+              const output = row.reviewFailed ? "写译有未通过项" : pending.length ? pending.join("、") + "待复核" : "写译复核通过";
+              return (
+                <li key={row.cycleId + row.date} className="py-2 text-sm leading-relaxed">
+                  <p className="tabular font-medium text-content [overflow-wrap:anywhere]">{row.date} · {row.paper}</p>
+                  <p className="tabular text-content-soft">听力 {row.listening}/25 · 阅读 {row.reading}/30 · {output}</p>
+                  {limits.length > 0 ? <p className="text-warn">仅供复盘。{limits.join("，")}。</p> :
+                    row.date < recentFrom ? <p className="text-content-soft">超过 14 天，留作历史对照。</p> : null}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-1 text-[13px] leading-relaxed text-content-soft">按登记日期展示，可能来自不同阶段。能否减量还要核对日期间隔、验收阶段和复习情况。</p>
+        </Panel>
+      )}
+      <section aria-labelledby="skills-heading">
+        <h2 id="skills-heading" className="text-base font-semibold tracking-tight text-content">
+          四个计分模块的能力估计 · 站内练习
+        </h2>
+        {skills.length === 0 ? (
+          <div className="mt-3">
+            <EmptyState
+              title="还没有能力画像"
+              description="完成诊断后可在这里查看起点。已经完成的阅读在下方单独记录。"
+              action={
+                <Link href="/diagnostic" className="rounded-sm bg-accent px-3 py-2 text-[13px] font-medium text-surface-raised hover:bg-accent-hover">
+                  去做诊断
+                </Link>
+              }
+            />
+          </div>
+        ) : (
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-content-soft">
+            参考值来自站内诊断和日常练习，不含自报整卷。阅读估计包含词汇练习。真题表现请查看整卷记录。
+          </p>
+        )}
+        {skills.length > 0 && <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {skills.map(({ skill, state: s }) => {
+            // 两种"无结论"状态都不显示分数：
+            // unassessed = 没有测量工具；insufficient_evidence = 证据不够。
+            const Icon = skillIcons[skill];
+            const noConclusion = s.status !== "assessed";
+            const date = formatISODate(new Date(s.lastUpdatedAt));
+            const historical = date < recentFrom;
+            const badge =
+              s.status === "unassessed"
+                ? "尚未有效评估"
+                : s.status === "insufficient_evidence"
+                  ? "证据不足"
+                  : null;
+            return (
+              <li
+                key={skill}
+                className={cn(
+                  "rounded-md border bg-surface-raised p-4",
+                  noConclusion ? "border-edge" : "border-accent/25",
+                )}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-[15px] font-semibold text-content">
+                    <Icon aria-hidden className="size-4 text-accent" /> {SKILL_LABELS[skill]}
+                  </p>
+                  {badge ? (
+                    <span
+                      data-testid={`progress-${s.status}-${skill}`}
+                      className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-xs text-content-soft"
+                    >
+                      {badge}
+                    </span>
+                  ) : (
+                    <p className="tabular text-[22px] leading-none font-semibold text-accent">
+                      <span className="text-xs font-normal text-content-soft">参考值 </span>{s.score}
+                    </p>
+                  )}
+                </div>
+                {noConclusion ? (
+                  <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+                    {needsHumanReview(skill)
+                      ? skill === "writing" ? "请复核作文的切题程度、论证和表达。" : "请对照原文复核遗漏、误译和语法。"
+                      : s.status === "unassessed"
+                        ? skill === "listening"
+                          ? "听力需要配套录音。请用未听过的真题独立作答，核对听力表现。"
+                          : (s.unassessedReason ?? "该模块当前缺少有效测量手段。")
+                        : "可用作答还太少，请先做一组新题。"}
+                  </p>
+                ) : (
+                  <p className="mt-2 text-[13px] text-content-soft">
+                    {historical ? "历史样本" : s.confidence === "low" || s.evidenceCount < 5 ? "方向性估计" : MASTERY_LABELS[s.mastery]}
+                    {" · "}{s.evidenceCount} 条记录 · {date}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>}
+      </section>
+      {coach.answered ? (
+        <section aria-label="短课进度" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-edge bg-surface-raised p-5">
+          <div>
+            <h2 className="text-base font-semibold text-content">短课进度</h2>
+            <p className="tabular mt-2 text-sm text-content">累计答对 {coach.correct} / {coach.answered} 题 · 通过两轮复练 {coach.passed} / {coach.items.length} 课</p>
+            <p className="mt-1 text-[13px] text-content-soft">复练两题交完再计分。含重复练习，跳过或直接看讲解不计答对。短课单独统计，不计入真题成绩或计划时长。</p>
+          </div>
+          <Link href="/practice/coach" className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
+            {coach.dueCount ? `复练 ${coach.dueCount} 课` : "查看短课"}
+          </Link>
+        </section>
+      ) : null}
+      {notes.length ? (
+        <section aria-label="强化复盘笔记" className="rounded-md border border-edge bg-surface-raised px-5 py-4">
+          <h2 className="text-base font-semibold text-content">强化复盘笔记</h2>
+          <p className="mt-1 text-[13px] text-content-soft">先回忆上次的错因，再打开记录核对。用时与笔记由你自己填写。</p>
+          <ul className="mt-2 divide-y divide-edge">
+            {notes.map((item) => (
+              <li key={item.id}>
+                <Link className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 text-sm hover:underline"
+                  href={`/practice/${item.taskId}`}>
+                  <span className="text-content">{repos.plan.getTask(item.taskId!)?.title ?? "自备练习"}</span>
+                  <span className="text-[13px] text-accent">{formatDisplayDate(formatISODate(new Date(item.finishedAt)))} · {item.durationMinutes} 分钟</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <ReadingHistory repos={repos} history={readingHistory} />
+      {activityOnly.length ? (
+        <section aria-label="写译与复习记录" className="rounded-md border border-edge bg-surface-raised px-5 py-4">
+          <h2 className="text-base font-semibold text-content">写译与复习记录</h2>
+          <p className="mt-1 text-[13px] leading-relaxed text-content-soft">
+            从最近 60 条日常记录中统计次数和用时。写译质量需另行复核，旧版关键词匹配分不参与能力估计。复习勾选只表示核对过。
+          </p>
+          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            {activityOnly.map((entry) => (
+              <div key={entry.label}>
+                <dt className="text-content-soft">{entry.label}</dt>
+                <dd className="tabular mt-1 text-content">{entry.count} 次 · {entry.minutes} 分钟</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-6">
-          {/*
-            章节标题保持原文 —— 它是 E2E 的定位锚点。
-          */}
-          <section aria-labelledby="skills-heading">
-            <h2 id="skills-heading" className="text-[15px] font-semibold tracking-tight text-content">
-              四个计分模块的能力估计
-            </h2>
-            <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-content-soft">
-              初始值来自诊断，之后随着训练证据按权重混合。训练证据不会完全推翻一次完整诊断。
-            </p>
-
-            <ul className="mt-4 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-              {skills.map((skill) => {
-                const s = skillProfile.skills[skill];
-                // 两种"无结论"状态都不显示分数：
-                // unassessed = 没有测量工具；insufficient_evidence = 证据不够。
-                const noConclusion = s.status !== "assessed";
-                const badge =
-                  s.status === "unassessed"
-                    ? "尚未有效评估"
-                    : s.status === "insufficient_evidence"
-                      ? "证据不足"
-                      : null;
-                return (
-                  <li
-                    key={skill}
-                    className={cn(
-                      "rounded-md border px-3.5 py-3",
-                      noConclusion
-                        ? "border-dashed border-edge-strong bg-surface/60"
-                        : "border-edge bg-surface-raised",
-                    )}
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-[13.5px] font-medium text-content">{SKILL_LABELS[skill]}</p>
-                      {badge ? (
-                        <span
-                          data-testid={`progress-${s.status}-${skill}`}
-                          className="shrink-0 rounded-sm border border-edge-strong bg-surface px-1.5 py-0.5 text-[11px] text-content-soft"
-                        >
-                          {badge}
-                        </span>
-                      ) : (
-                        <p className="tabular text-[22px] leading-none font-semibold text-content">
-                          {s.score}
-                        </p>
-                      )}
-                    </div>
-
-                    {noConclusion ? (
-                      <p className="mt-2 text-[12px] leading-relaxed text-content-soft">
-                        {s.status === "unassessed"
-                          ? (s.unassessedReason ?? "该模块当前缺少有效测量手段。")
-                          : "该模块可以测，但目前的证据还不足以给出分数与结论。"}
-                      </p>
-                    ) : (
-                      <p className="mt-2 text-[11.5px] text-content-faint">
-                        {MASTERY_LABELS[s.mastery]} · 证据 {s.evidenceCount} 条
-                        {s.confidence === "low" ? " · 方向性估计" : ""}
-                      </p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
           {outcome ? (
             <section aria-labelledby="dimensions-heading">
               <h2
                 id="dimensions-heading"
-                className="text-[15px] font-semibold tracking-tight text-content"
+                className="text-base font-semibold tracking-tight text-content"
               >
                 五个维度的诊断明细
               </h2>
               <div className="mt-3 overflow-hidden rounded-md border border-edge bg-surface-raised">
-                {outcome.dimensionResults.map((result, i) => (
-                  <div
-                    key={result.dimension}
-                    className={cn(
-                      "flex items-center gap-3 px-4 py-2.5",
-                      i !== outcome.dimensionResults.length - 1 && "border-b border-edge",
-                    )}
-                  >
-                    <span className="w-14 shrink-0 text-[13px] text-content">
-                      {DIMENSION_LABELS[result.dimension]}
-                    </span>
-                    {/*
-                      保留一条细的分数示意 —— 但**只在有真实分数时**渲染。
-                      无结论维度显示空的轨道 + "—"，视觉上明确"这里没有数字"。
-                    */}
-                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-sunken">
-                      <div
-                        className={cn(
-                          "h-full",
-                          result.status !== "assessed"
-                            ? "bg-transparent"
-                            : result.confidence === "low"
-                              ? "bg-content-faint/40"
-                              : "bg-accent/80",
-                        )}
-                        style={{ width: `${result.status === "assessed" ? result.adjustedScore : 0}%` }}
-                      />
+                {outcome.dimensionResults.map((result) => {
+                  const observed = objectiveSummary(result);
+                  const label = DIMENSION_LABELS[result.dimension];
+                  const detail = needsHumanReview(result.dimension)
+                    ? result.gradedItems ? `${label}已交 ${result.gradedItems} 份样本，需另行复核` : `${label}没有可复核的作答`
+                    : observed?.text ?? `${label}尚未有效评估`;
+                  return (
+                    <div key={result.dimension}
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-2.5 text-[13px] last:border-0">
+                      <span className="tabular text-content">{detail}</span>
+                      {observed && (result.status !== "assessed" || result.confidence === "low") ? (
+                        <span className="text-[12px] text-content-soft">样本较少</span>
+                      ) : null}
                     </div>
-                    <span className="tabular w-9 shrink-0 text-right font-mono text-[12.5px] text-content-soft">
-                      {result.status === "assessed" ? result.adjustedScore : "—"}
-                    </span>
-                    <span className="w-16 shrink-0 text-right font-mono text-[11px] text-content-faint">
-                      {result.status === "assessed"
-                        ? `${result.gradedItems} 题`
-                        : result.status === "unassessed"
-                          ? "未评估"
-                          : "证据不足"}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-content-faint">
-                维度明细来自诊断作答，按当前规则重算。诊断维度（含词汇）与计分模块不是同一个集合：
-                词汇没有独立分值，通过权重影响阅读、写作、翻译。
+                按原诊断作答重新核对，未答题不计入答对比例。
+                <Link href="/diagnostic/result" className="inline-flex py-2 text-accent hover:underline">查看诊断依据和建议</Link>
               </p>
             </section>
           ) : null}
 
           <section aria-labelledby="errors-heading">
-            <h2 id="errors-heading" className="text-[15px] font-semibold tracking-tight text-content">
-              错因分布
+            <h2 id="errors-heading" className="text-base font-semibold tracking-tight text-content">
+              日常练习中的错题标签
             </h2>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
+              统计最近 60 条作答中的客观错题。同一组题可能出现多次，标签只提示题型，具体错因请回看原题核实。
+            </p>
             {topErrors.length === 0 ? (
               <p className="mt-3 rounded-md border border-edge bg-surface-raised px-4 py-3.5 text-[13px] leading-relaxed text-content-soft">
-                还没有足够的错题记录。做过训练任务后，这里会按错因标签聚合，
-                重复出现的错因会推动计划调整训练权重。
+                做过日常练习后，可以在这里查看题目附带的错题标签。
               </p>
             ) : (
               /*
@@ -268,8 +352,8 @@ export default async function ProgressPage() {
                     <span className="tabular w-6 shrink-0 font-mono text-[12px] text-content-faint">
                       {i + 1}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-content-soft">
-                      {tag}
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-content-soft">
+                      {practiceTagLabel(tag)}
                     </span>
                     <span className="tabular shrink-0 text-[13px] font-medium text-content">{count}</span>
                     <span className="shrink-0 text-[11.5px] text-content-faint">次</span>
@@ -281,46 +365,27 @@ export default async function ProgressPage() {
         </div>
 
         <aside className="flex min-w-0 flex-col gap-6">
-          <section aria-labelledby="activity-heading">
-            <h2
-              id="activity-heading"
-              className="text-[15px] font-semibold tracking-tight text-content"
-            >
-              训练量分布
-            </h2>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-content-soft">
-              深色表示当天有训练记录。空白的天不影响任何进度 —— 计划会重排，不需要补打卡。
-            </p>
-            <div className="mt-3">
-              <ActivityHeat activity={activity} />
-            </div>
-          </section>
-
-          {skillProfile.weaknesses.length > 0 ? (
+          {checks.length > 0 ? (
             <section aria-labelledby="weaknesses-heading">
               <h2
                 id="weaknesses-heading"
-                className="text-[15px] font-semibold tracking-tight text-content"
+                className="text-base font-semibold tracking-tight text-content"
               >
-                记录在案的弱点
+                复查线索与个人备注
               </h2>
               <ul className="mt-3 flex flex-col gap-2.5">
-                {skillProfile.weaknesses.map((weakness) => (
+                {checks.map((weakness) => (
                   <li
-                    key={weakness.id}
+                    key={weakness.source + weakness.id}
                     className="rounded-md border border-edge bg-surface-raised px-3.5 py-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-[13.5px] font-medium text-content">{weakness.label}</p>
                       <span className="rounded-sm border border-edge-strong px-1.5 py-px font-mono text-[10px] text-content-faint">
-                        {weakness.source === "diagnostic"
-                          ? "诊断"
-                          : weakness.source === "practice"
-                            ? "训练"
-                            : "手动"}
+                        {weakness.source === "diagnostic" ? "初始诊断" : "手动"}
                       </span>
                     </div>
-                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-content-soft">
+                    <p className="mt-1.5 text-[13px] leading-relaxed text-content-soft">
                       {weakness.detail}
                     </p>
                   </li>
@@ -329,13 +394,11 @@ export default async function ProgressPage() {
             </section>
           ) : null}
 
-          <section className="rounded-md border border-edge-strong bg-surface-raised px-3.5 py-3.5">
-            <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-content-soft">
-              <Info className="mt-px size-3.5 shrink-0 text-content-faint" />
+          <section className="rounded-md bg-accent-soft px-4 py-4">
+            <p className="flex items-start gap-2 text-[13px] leading-relaxed text-content-soft">
+              <Info className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
               <span>
-                <span className="font-medium text-content">这里没有 CET-6 预测分。</span>
-                16 道诊断题加若干次训练不足以支撑可靠的分数预测，显示一个看似精确的数字只会误导复习决策。
-                要看的是：弱项是否在被训练、错因是否在减少、训练量是否可持续。
+                这里展示的是诊断与练习结果。正式成绩以考试结果为准。
               </span>
             </p>
           </section>
@@ -345,25 +408,21 @@ export default async function ProgressPage() {
   );
 }
 
-function HeaderStat({
-  label,
-  value,
-  unit,
-  sub,
-}: {
+function HeaderStat({ icon: Icon, label, value, unit }: {
+  icon: LucideIcon;
   label: string;
-  value: string;
+  value: number;
   unit: string;
-  sub: string;
 }) {
   return (
-    <div>
-      <dt className="text-[11.5px] text-content-faint">{label}</dt>
-      <dd className="mt-0.5 flex items-baseline gap-1.5">
-        <span className="tabular text-[24px] leading-none font-semibold text-content">{value}</span>
-        <span className="text-[12px] text-content-faint">{unit}</span>
+    <div className="flex min-w-0 flex-col justify-center rounded-md bg-accent-soft/60 p-3 sm:px-5">
+      <dt className="flex items-center gap-1.5 text-[13px] font-medium text-content-soft">
+        <Icon className="size-4 shrink-0 text-accent" aria-hidden />{label}
+      </dt>
+      <dd className="mt-2 flex flex-wrap items-baseline gap-1.5">
+        <span className="tabular text-2xl leading-none font-semibold text-content sm:text-[30px]">{value}</span>
+        <span className="text-[13px] text-content-soft">{unit}</span>
       </dd>
-      <dd className="mt-1 text-[11.5px] text-content-faint">{sub}</dd>
     </div>
   );
 }

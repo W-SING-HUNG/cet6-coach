@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 /**
- * Review Fix 的九项**显式复现**（开发者验证证据）。
+ * 课程包完整性与数据一致性测试。
  *
- * 目的不是替代测试，而是把评审要求的九个具体场景在有真实磁盘、真实数据库的
- * 环境里**逐条跑一遍并打印结论** —— 这样"修好了"这句话有可核对的输出，
- * 而不是只有一句断言。
+ * 使用临时目录和 SQLite 数据库，逐项输出九个场景的测试结果。
  *
  * 覆盖：
  *   1. 课程包盘上漂移 → 拒绝建立 verified 链接
@@ -23,7 +21,7 @@
  * 场景 2 再"导入"就会被判 unchanged，于是复现的前提根本不成立）。
  * 每个场景自带环境，才能保证"这条复现确实在说它声称的那件事"。
  *
- * 全部使用**合成夹具**；不触碰 使用者的真实库与真实 private-content。
+ * 全部使用**合成夹具**；不触碰 已有学习库与真实 private-content。
  *
  * 用法：
  *   node --experimental-transform-types --import ./scripts/alias-loader.mjs \
@@ -69,14 +67,6 @@ async function makeEnv(): Promise<Env> {
 
   const root = mkdtempSync(join(tmpdir(), "cet6-repro-"));
 
-  /*
-   * 结构性安全断言：本脚本**只能**打开临时目录里的库。
-   *
-   * 它走的是写入路径（要复现 --commit 场景），因此必须显式证明
-   * 它指向的不是 使用者的真实库。早先的缺陷正是"一个自称只读的命令
-   * 经由 getRepositories() 打开了默认库并把它迁移了" ——
-   * 这里用断言把"绝不碰真实库"变成代码事实，而不是注释里的承诺。
-   */
   const dbPath = join(root, "repro.db");
   if (!dbPath.startsWith(tmpdir()) || dbPath.includes("data")) {
     throw new Error(`复现脚本只允许在临时目录建库，拒绝路径：${dbPath}`);
@@ -174,7 +164,7 @@ async function main(): Promise<void> {
   const { verifyCanonicalLink, listRuntimeLinksForSegment, listLinksForSegmentWithUsability } =
     await import("@/services/course-link");
 
-  console.log("Course Layer Review Fix · 九项显式复现");
+  console.log("Course Layer · 九项显式复现");
   console.log("（每个场景使用独立的临时内容根与独立数据库）");
 
   // ---- 1. 课程包漂移 → 写入被拒 ----

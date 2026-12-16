@@ -1,29 +1,3 @@
-/**
- * A3 受控课程接入工作台 · HTML 静态外壳。
- *
- * ── 架构原则（与 A1 / A2 完全相同）──
- * 静态外壳可匿名取得，零内联私有内容，token 经 fragment 传递并立刻清除。
- * 因此 `renderA3Shell()` 必须是**零参数**函数 —— 签名本身就是
- * "它不含任何随会话变化的东西"的结构守卫。
- *
- * ── 这个界面要回答的问题（任务书 Product UX 一节逐条）──
- *
- * 1. 当前步骤与完成进度；
- * 2. 明确的待确认状态；
- * 3. Loading / Success / Error / Empty / Stale；
- * 4. 不可执行操作的原因；
- * 5. 执行前的变化清单与单独确认；
- * 6. 中断后重新打开的状态恢复；
- * 7. 重复点击和并发写入保护；
- * 8. 键盘可操作、响应式布局；
- * 9. 明确显示某一步已成功、下一步尚未执行。
- *
- * ── 三个独立执行边界的界面形态 ──
- *
- * 每张卡都是「将发生的变化清单 + 一个确认按钮」，且**只有**当预演结论为
- * `PROMOTABLE`（A3-a）/ 备份就绪（A3-b）/ 核验通过（A3-c）时可点。
- * 刻意**不**提供"全部完成"按钮。
- */
 
 import { A3_CLIENT_SCRIPT } from "./a3-client-script";
 
@@ -132,7 +106,7 @@ export function renderA3Shell(): string {
 
 <header>
   <h1>课程正式接入 (A3)</h1>
-  <span class="badge">A3 · 不可逆操作 · 三项各自单独确认</span>
+  <span class="badge">导入课程 · 三项操作分别确认</span>
   <span class="grow"></span>
   <button id="help" class="small">这是什么？</button>
 </header>
@@ -170,8 +144,7 @@ export function renderA3Shell(): string {
   <section aria-labelledby="execTitle">
     <h2 id="execTitle">三个各自独立的执行动作</h2>
     <p class="lead" style="color:#991b1b;">
-      完成其中一项<b>绝不</b>代表批准另外两项。没有「全部完成」按钮 ——
-      那是刻意的：三项的风险性质不同，必须分开确认、分开验证、分开放弃。
+      请先核对每项操作的影响范围，再分别确认。每次授权仅对所选操作生效。
     </p>
 
     <!-- A3-a 晋升 -->
@@ -198,7 +171,7 @@ export function renderA3Shell(): string {
         <span class="tag bad" id="importTag">不可逆</span>
       </div>
       <p class="why">写入位置：本机 SQLite 数据库（<code>course_package</code> 表）。
-         <b>首次写入会执行 v8 → v9 增量迁移</b>（新增三张课程层表，不改动任何既有表）。
+         <b>必要时会升级数据库结构到当前版本。</b>
          执行前会先取得一份一致性快照并<b>验证它可以被恢复</b>；整批在一个事务内，
          任一条目失败即整批回滚。</p>
       <div id="importBackupNotice" class="notice info"></div>

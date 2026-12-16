@@ -111,38 +111,6 @@ function mapExposure(row: Row): CourseExposureEvent {
 // 链接身份的确定性推导
 // ---------------------------------------------------------------------------
 
-/**
- * 由**复核主张**推导链接 id。
- *
- * ── 为什么不是随机 UUID ──
- *
- * 同一份核验声明会被写入多次：CLI 重跑、包重新导入、人工把同一条复核再确认一遍。
- * 随机 id 会让每次重跑都追加一条一模一样的链接，于是"这段材料对应哪道题"
- * 会有 N 个答案（全都相同），而 N 会随时间无上限增长。用确定性 id +
- * `ON CONFLICT(id) DO NOTHING`，幂等性就落在**数据库层**，
- * 而不是靠调用方"记得先查一下"（那是 check-then-act 竞态）。
- *
- * ── 身份里**必须包含**审计元数据（本次 Review Fix 的关键修正）──
- *
- * 一行 = 一条**不可变的复核主张**。因此身份必须能区分"两条不同的主张"：
- *
- * | 字段 | 参与身份 | 理由 |
- * | --- | --- | --- |
- * | 映射身份（course/version/segment/paper/version/section/group/question/scope） | 是 | 主张的**对象** |
- * | `verificationStatus` | 是 | verified 与 candidate 是两条不同主张 |
- * | `verificationRef` | **是** | 出处是主张的一部分 |
- * | `note` | **是** | 审计注解是主张的一部分 |
- * | `createdAt` | **否** | 时间不是主张的内容；纳入会让每次重跑都产生新行 |
- *
- * 早先 `verificationRef` **不在**身份里，产生了一个真实的审计缺陷：
- * 用**修正后的出处**重新核验同一组映射时，推导出的 id 与旧行相同、
- * `ON CONFLICT DO NOTHING` 静默命中，于是**修正被吞掉**，库里仍是最初那条
- * 出处 —— 而操作者看到的是"PASS（无变化）"。现在它会追加一条新行，
- * 旧行原样保留。
- *
- * 用 NUL 作为分隔符：它是唯一不可能出现在任何 slug / paper id 里的字符，
- * 因此不可能构造出"两个不同身份拼出同一个串"的情形。
- */
 export function courseLinkIdentity(input: {
   courseId: string;
   courseContentVersion: number;
@@ -230,26 +198,6 @@ export function semanticTargetOf(input: Parameters<typeof courseLinkSemanticTarg
 export class SqliteCourseRepository implements CourseRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  /**
-   * 课程层是否**已激活**（即 `course_package` 表是否存在于这个库）。
-   *
-   * ── 为什么需要它 ──
-   *
-   * 课程层表是 v9 才有的。一个 v8 库（例如尚未 `course:import --commit` 的
-   * 使用者 库）里**根本没有这些表**。此时若直接查询，SQLite 会抛
-   * `no such table: course_package` —— 那是一个"崩溃"，不是一条"如实说明"。
-   *
-   * 只读命令（dry-run / list / segments）在 v8 上的正确行为是：
-   * **如实报告课程层尚未激活**，而不是报错，更不是偷偷迁移。
-   * 因此所有读方法都先问这个探针，未激活时返回空/空集。
-   *
-   * 这**不是**"假装 v9"：未激活 ⇔ 不存在任何合法的课程层行
-   * （那些行只可能由 `course:import --commit` 在 v9 上写入）。
-   * 因此"索引为空"在 v8 上是**事实**，不是猜测。
-   *
-   * 刻意**不做实例级缓存**：它是一次极廉价的 `sqlite_master` 查询，
-   * 而缓存会让"同一实例先看到未激活、迁移后又读到空"这种状态难以推理。
-   */
   isActivated(): boolean {
     const row = firstRow(
       this.db,

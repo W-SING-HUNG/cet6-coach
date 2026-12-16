@@ -1,44 +1,8 @@
 #!/usr/bin/env node
 /**
- * 模考新鲜度（Course Exposure → Mock Freshness）的**变异测试**。
+ * 变异测试覆盖范围
  *
- * ── 它证明什么 ──
- *
- * "测试通过"本身不能证明守卫是真的。一条被写弱的断言、一个恒真的条件，
- * 都会让测试全绿而缺陷照样存在。因此这里**故意把守卫改回缺陷形态**，
- * 逐条证明对应的测试**确实会变红**，然后恢复。
- *
- * ── 每个变异必须证明五件事（沿用 `course-segmentation-plan-mutation.ts` 的纪律）──
- *
- * 1. **锚点恰好命中一次** —— 否则脚本"报无法施加并跳过"，
- *    于是变异测试**看起来跑了但其实什么都没验证**。0 次或多次一律判**失败**。
- * 2. **变异真的改变了字节** —— 否则那条"变异"是空操作，测试当然是绿的。
- * 3. **目标测试确实变红**，且**失败原因**是那条守卫（不是别的偶然失败）。
- * 4. **恢复逐字节一致** —— 用 sha256 比对。
- * 5. **恢复后目标测试重新全绿**。
- *
- * ── 本模块特有的两类缺陷（这正是变异必须覆盖它们的理由）──
- *
- * **A 类：fail-open（把"不知道"变成"没见过"）。**
- *
- * 这是本能力最危险的失效形态，而且它**不会**被"正常路径"的测试发现：
- * 正常路径下本来就什么都读得到，因此那条 fail-open 分支永远不会被执行到。
- * 只有真的把包删掉、把链接改失效、把版本升上去，它才暴露 ——
- * 而那正是 M1 ~ M4 在做的事。
- *
- * **B 类：伪造精确性（把"不确定"说成"确定见过"）。**
- *
- * 跨版本套用曝光、忽略链接可用性直接采信 —— 两者都会让系统对一件
- * 它其实不知道的事给出肯定答案。M5、M6、M7 覆盖这一类。
- *
- * ── 覆盖的守卫（与下方 `MUTATIONS` 数组**逐一对应**）──
- *
- * 这张表必须与数组保持同步：它是本文件的"覆盖声明"，而变异测试的价值
- * 完全取决于"声称覆盖了什么"与"实际施加了什么"一致。表漂移会让人
- * 以为某条守卫被覆盖了而实际上没有。由 `tests/paper-freshness.test.ts`
- * 的变异表一致性用例守护（比对 id 与 guard 文本）。
- *
- * | 编号 | 守卫 | 对应缺陷 | 类别 |
+ * | ID | 约束 | 失效场景 | 分类 |
  * | --- | --- | --- | --- |
  * | M1 | 资格判据只有 pristine 通过 | 把 uncertain 当成合格模考 | A |
  * | M2 | 包/链接不可求证 ⇒ uncertain | 读不到就当成"没见过"（fail-open） | A |
@@ -58,10 +22,7 @@
  * | M16 | 服务层必须委托资格谓词 | 与 domain 重复同一决定（N2） | C |
  * | M17 | 池归属必须经权威谓词 | 裸比较 ⇒ 多一处漂移点（N3） | C |
  * | M18 | 详情页必须渲染权威措辞 | 页面平行维护 pristine 文案 ⇒ 限定丢失（A） | A |
- *
- * 由 `tests/freshness-wording.test.ts` 的同源用例守护这张表与实际数组一致。
  */
-
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,25 +37,6 @@ interface Mutation {
   testFile: string;
   testName: string;
   expectReason: RegExp;
-  /**
-   * 需要**同时施加**的伴随变异（同一次写入前先施加、恢复时一并回滚）。
-   *
-   * ── 为什么需要它 ──
-   *
-   * M11 守的是"若某个段一条「足以断言见过」的曝光都没有，它就不进入考察"。
-   * 而在 V1 里，登记表把**四种事件全部**登记为足以断言见过 ——
-   * 于是 `seenEvents.length === 0` 在当前登记表下**永远不成立**，
-   * 单独去掉那条守卫，任何测试都不会变红。
-   *
-   * 那种情形下"单独变异它并要求测试变红"是**不可能满足**的要求，
-   * 而硬凑一个恒真断言来"捕获"它只会得到一条空测试。
-   * 诚实的做法是把它与让守卫**变得可达**的那处改动一起施加：
-   * 先让登记表把某一种事件判为不足，再去掉守卫 —— 此时缺陷才是真的。
-   *
-   * 该字段同时改变了判据的方向：测试必须在"只有伴随变异"时**通过**
-   * （登记表说了它不算，就不能算），在"伴随变异 + 去掉守卫"时**失败**。
-   * 因此这里的 `expectReason` 检查的是去掉守卫之后的失败。
-   */
   companion?: { from: string; to: string; file?: string };
 }
 
@@ -118,7 +60,6 @@ const MUTATIONS: Mutation[] = [
     id: "M2",
     guard: "包/链接不可求证必须失败关闭（不得回退成 pristine）",
     file: "src/domain/paper-freshness.ts",
-    // 缺陷形态：把"无法证明"折叠进 pristine —— 也就是任务书禁止的那件事。
     from: `  const state: PaperFreshnessState =
     matches.length > 0 ? "exposed" : unresolved.length > 0 ? "uncertain" : "pristine";`,
     to: `  const state: PaperFreshnessState = matches.length > 0 ? "exposed" : "pristine";`,
@@ -298,7 +239,7 @@ const MUTATIONS: Mutation[] = [
     expectReason: /pristine|expected/,
   },
 
-  // ── C 类：措辞与单一事实来源（Review Fix B1 / N2 / N3）──
+  // ── C 类：措辞与单一事实来源──
   {
     id: "M13",
     guard: "面向学习者的文案不得含 Markdown 标记（B1）",
@@ -307,8 +248,8 @@ const MUTATIONS: Mutation[] = [
      * 缺陷形态：把强调标记写回文案 —— 这正是实测缺陷本身。
      * React 把字符串当纯文本渲染，因此用户会看到字面星号。
      */
-    from: `        "这不代表你会做或不会做这道题 —— 它只说明刺激材料已经不再是新的，" +`,
-    to: `        "这不代表你会做或不会做这道题 —— 它只说明**刺激材料已经不再是新的**，" +`,
+    from: `        "接触记录与答题表现分开统计。这部分材料已读，" +`,
+    to: `        "接触记录与答题表现分开统计。**这部分材料已读**，" +`,
     testFile: "tests/freshness-wording.test.ts",
     testName: "所有解释文案都不含",
     expectReason: /泄漏了 Markdown 标记/,
@@ -346,7 +287,7 @@ const MUTATIONS: Mutation[] = [
     /*
      * 缺陷形态：把页面自带的硬编码 pristine 文案写回去。
      *
-     * 这正是评审 A 项的结构性缺陷：页面平行维护一份文案，
+     * 重复文案会导致同一状态的解释不一致：页面平行维护一份文案，
      * 而 domain 的证据范围限定永远不会被渲染。
      * 这里插在权威组件之前，因此**渲染顺序上会先出现硬编码文案** ——
      * 浏览器级断言（"不得残留旧文案"）会变红。
@@ -386,12 +327,6 @@ const MUTATIONS: Mutation[] = [
     // 缺陷形态：退回裸的池比较 —— 多一处漂移点。
     from: `    if (!isPaperReservedForMock(paper)) continue;`,
     to: `    if (paper.pool !== "mock_reserve") continue;`,
-    /*
-     * 这条守卫在 **architecture.test.ts**（源码级"服务层不得自带池比较"），
-     * 不在 wording 文件里 —— 措辞文件测的是文案，不是这次比较。
-     * 早先指向错误的文件会让它报"门禁仍然全绿"，那是**文件名写错**，
-     * 而不是守卫失效。
-     */
     testFile: "tests/architecture.test.ts",
     testName: "池归属判定必须经权威谓词",
     expectReason: /不得自带池比较|isPaperReservedForMock/,

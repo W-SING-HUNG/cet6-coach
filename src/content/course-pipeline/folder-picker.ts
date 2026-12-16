@@ -1,76 +1,3 @@
-/**
- * 本机目录选取器（owner-facing folder chooser）—— **Windows 原生对话框**。
- *
- * ── 它解决的产品问题 ──
- *
- * A1 的第一步是"选一个本机课程目录"。此前这件事只能靠 CLI 参数
- * （`--source <dir>`）完成 —— 也就是要求 使用者 复制粘贴一条绝对路径。
- * 但那正是这条流水线一直缺的那个入口：**非工程人员走不完第一步**。
- *
- * ── 为什么是原生对话框，而不是浏览器端的目录选择 ──
- *
- * 浏览器侧的 `showDirectoryPicker()`（File System Access API）在这一档
- * 需求上不成立，理由是实测的规范事实而不是偏好：
- *
- * | 判据 | 事实 | 对本产品的后果 |
- * | --- | --- | --- |
- * | 安全上下文 | MDN：**只在 secure context（HTTPS）可用** | 本工作台是 `http://127.0.0.1:<port>`，**不是** secure context |
- * | 基线可用性 | MDN：**not Baseline**，"does not work in some of the most widely-used browsers" | 不能作为唯一入口 |
- * | 返回什么 | 它返回 `FileSystemDirectoryHandle`——**句柄**，不是路径 | 而流水线要的是**本机路径**（Node 侧读盘）；句柄无法交给 Node |
- * | 文字层 | 需要**逐字节**读 PDF 字节做文本抽取 | 只能经 File 对象走浏览器，等于把私有材料搬进浏览器进程 |
- *
- * 最后两条是关键：本产品需要的是"**Node 进程**能按路径读源件"，
- * 而浏览器 API 的设计目标是"**页面**能在用户授权下访问文件"。
- * 两者不是同一个能力，硬凑会得到一个把私有材料绕经浏览器的架构 ——
- * 那比现在这条路更差。
- *
- * 因此选择操作系统原生对话框：它**只把路径交回本地 Node 进程**，
- * 材料字节从头到尾不经过浏览器，也不经过任何网络。
- *
- * ── 平台事实（本项目实测，不是推测）──
- *
- * | 事实 | 实测值 |
- * | --- | --- |
- * | 可用宿主 | `C:\\windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`（5.1.26100） |
- * | `pwsh`（PowerShell 7） | **未安装** ⇒ 不能依赖它 |
- * | .NET 运行时 | **.NET Framework 4.8.9345.0**（不是 .NET Core） |
- * | `-STA` 是否已被应用 | 是（`Thread.ApartmentState == STA`） |
- *
- * 这条组合恰好是**必要**的：Microsoft 的 `FolderBrowserDialog.ShowNewFolderButton`
- * 文档明确写着 ".NET Core 3.1 and later … the button is shown **regardless of
- * this property**"。也就是说在 PowerShell 7 / .NET Core 上**关不掉**"新建文件夹"。
- * 而 Windows PowerShell 5.1 跑在 .NET Framework 上，那个属性**被尊重**
- * （实测 `ShowNewFolderButton = $false` 后读回 `False`）。
- *
- * 因此本模块刻意绑定 `powershell.exe`（Windows PowerShell），
- * 并把"新建文件夹按钮必须关掉"当作一条**可核对的运行时事实**上报
- * （见 `FolderPickerOutcome.newFolderButtonHidden`）。
- *
- * ── 安全模型（每一条都有具体威胁）──
- *
- * | 措施 | 防的是什么 |
- * | --- | --- |
- * | 脚本是**固定常量**，不接受任何参数 | **绝不把用户数据插进 shell** —— 没有插值就没有注入面 |
- * | 用 `-EncodedCommand`（UTF-16LE base64）传递脚本 | 绕开 cmd/PowerShell 的引号与转义规则（Windows 上它们极易出错） |
- * | 起始目录经**子进程环境变量**传入（不是命令行） | 环境变量不经过任何 shell 解析；且它只是"从哪开始看" |
- * | `spawn` 用参数数组，**绝不** `shell: true` | 参数不会被交给 `cmd.exe` 解析 |
- * | 路径经 base64(UTF-8) 回传 | 中文/空格/引号目录名不会在路上被截断或解释 |
- * | 输出里**只有**那一行协议行被读取 | 子进程的其它输出（含 PowerShell 的 progress CLIXML）一律丢弃 |
- * | 结果**绝不**进日志、**绝不**进 HTTP 响应 | 绝对路径是本机布局信息（由调用方负责，见 §"调用方的义务"） |
- * | 单飞（同时只有一个对话框） | 并发请求不会弹出多个模态窗口把桌面锁住 |
- * | 硬超时（默认 5 分钟）+ 到点杀子进程 | 一个卡住的对话框不会永久占住一个隐藏子进程 |
- *
- * ── 调用方的义务（这个模块**不能**替调用方做的事）──
- *
- * 它返回一个**绝对路径**。调用方必须：
- *
- * 1. **绝不**把它写进任何响应体、HTML、日志或错误消息；
- * 2. 只把它当作 Node 侧读盘的输入，用完即弃（内存里）；
- * 3. 在比对时用**规范化后**的路径（Windows 大小写与分隔符不敏感）。
- *
- * 由 `tests/course-a1-workbench.test.ts` 与 `scripts/course-a1-workbench-proof.ts`
- * 分别从源码层与真实进程层守护。
- */
 
 import { spawn } from "node:child_process";
 
@@ -91,16 +18,7 @@ export type FolderPickerOutcome = (typeof FOLDER_PICKER_OUTCOMES)[number];
 
 export interface FolderPickerResult {
   outcome: FolderPickerOutcome;
-  /**
-   * 选中的**绝对路径**。**只有 `outcome === "selected"` 时非 null。**
-   *
-   * ── 这是敏感值 ──
-   *
-   * 它泄漏本机目录布局（盘符、用户名、私有材料位置）。调用方**必须**
-   * 遵守上面 §"调用方的义务"：绝不落盘、绝不进日志、绝不下发。
-   */
   path: string | null;
-  /** 人话原因（中文，面向 使用者）。`selected` / `cancelled` 时为简短说明。 */
   detail: string;
   /**
    * **运行时事实**：这个宿主是否真的关掉了"新建文件夹"。
@@ -140,32 +58,6 @@ const PROTOCOL_MARKER = "CET6PICKER";
  */
 const START_DIR_ENV = "CET6_PICKER_START_DIR";
 
-/**
- * **预检模式**开关（环境变量，值必须是 `"1"`）。
- *
- * ── 它是什么 ──
- *
- * 让**同一个** `PICKER_SCRIPT` 在**真实初始化与全部必需赋值之后**、
- * `ShowDialog()` **之前**退出，并回传一份结构化的预检结果。
- * 它**绝不创建也绝不显示任何窗口**。
- *
- * ── 它为什么必须内建在同一个脚本里，而不是另写一份 ──
- *
- * 早先的自动化门禁**从未执行过真实的 `PICKER_SCRIPT`**：那条"真实子进程"
- * 用例用的是**自带的 inline 替身脚本**，于是脚本里一个在目标宿主上
- * 不存在的属性赋值（`.NET Framework 4.8` 没有 `UseDescriptionForTitle`）
- * 穿过了全部绿灯，只在 使用者 真实点击时才暴露。
- *
- * 若预检是**另一份**脚本，它同样会漂移 —— 它验证的将是它自己，而不是
- * 生产路径。因此开关做进同一个常量：**预检执行的就是生产代码本身**。
- *
- * ── 它为什么不是一个可远程触发的 HTTP 能力 ──
- *
- * 它只经**子进程环境变量**开启，而进入子进程的唯一入口是 Node 侧的
- * `runPickerPreflight()`（测试与本地诊断调用）。HTTP 端点不暴露任何
- * 传递该环境变量的能力，也没有对应的路由 —— 因此"远程开启预检"
- * 在结构上不存在。
- */
 const PREFLIGHT_ENV = "CET6_PICKER_PREFLIGHT";
 
 /**
@@ -402,21 +294,6 @@ export interface PickFolderOptions {
   executable?: string;
 }
 
-/**
- * 打开**操作系统原生**目录选择对话框，返回选中的路径。
- *
- * ── 它绝不抛异常 ──
- *
- * 每一个失败形态都变成一个有名字的 `outcome`。理由：调用方要对
- * "取消"、"平台不支持"、"对话框起不来"、"超时"给出**不同的**中文处置，
- * 而抛异常会把它们压成同一个 `catch`。取消尤其重要 —— 它不是错误，
- * 是用户正常操作，必须与失败分开。
- *
- * ── 绝不把路径插进 shell ──
- *
- * 脚本是常量；起始目录经**环境变量**；参数走数组且 `shell: false`。
- * 因此"用户数据出现在命令行上"这件事在本实现里不存在。
- */
 export async function pickFolder(options: PickFolderOptions = {}): Promise<FolderPickerResult> {
   const platform = options.platform ?? process.platform;
   if (!isFolderPickerSupported(platform)) {
@@ -459,12 +336,6 @@ export async function pickFolder(options: PickFolderOptions = {}): Promise<Folde
       try {
         child = runner(
           executable,
-          /*
-           * ── 参数数组，`shell: false`（默认）──
-           *
-           * 参数**绝不**交给 cmd.exe 解析。`-EncodedCommand` 的值是我们自己
-           * 产出的 base64（字符集 `[A-Za-z0-9+/=]`），不含任何 shell 元字符。
-           */
           ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodePowerShellCommand(PICKER_SCRIPT)],
           {
             // stdio 全走管道：stdin 关掉（脚本不读输入），stdout/stderr 只用于协议
@@ -580,7 +451,6 @@ export interface PickerPreflightResult {
    * | `unsupported_platform` | 非 Windows ⇒ 无此宿主 |
    */
   status: "ok" | "failed" | "no_protocol_line" | "spawn_error" | "timeout" | "unsupported_platform";
-  /** 人话说明。**失败时不含绝对路径**（子进程异常原文可能带路径，因此不透传全文）。 */
   detail: string;
   /** 结构化预检报告（脚本回传的 JSON）；无法解析时为 null。 */
   report: Record<string, unknown> | null;

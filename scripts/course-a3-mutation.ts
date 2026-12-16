@@ -1,42 +1,4 @@
 #!/usr/bin/env node
-/**
- * A3 受控课程接入 · **受控红/绿变异证明**（`pnpm course:a3-mutation`）。
- *
- * ── 它证明什么 ──
- *
- * 一条门禁只有在"把它所防的缺陷真的放回去时确实变红"才算门禁。
- * 本脚本对**真实源码**做逐字节可控变异，每轮：
- *
- *   1. 记录原字节与 sha256；
- *   2. 写入变异；
- *   3. 跑指定的 vitest / 证明用例；
- *   4. 还原并逐字节核对（sha256 必须一致）；
- *   5. 复跑确认恢复。
- *
- * ── 变异清单（每个都是一种真实缺陷形态）──
- *
- * | # | 缺陷形态 | 变异 | 期望 |
- * | --- | --- | --- | --- |
- * | M1 | 备份用"复制文件"而不是一致性快照 | `VACUUM INTO` 换成 `copyFileSync` | A3 备份用例变红 |
- * | M2 | 备份失败仍然继续写入 | 备份失败时不再 return，继续迁移 | A3 迁移用例变红 |
- * | M3 | 跳过"验证备份可恢复" | 不调 `verifyBackupRestorable` 就继续 | A3 备份门禁用例变红 |
- * | M4 | 晋升目标已存在时覆盖 | 删掉"目标已存在即拒绝"的分支 | A3 晋升用例变红 |
- * | M5 | 建链默认写入（不再预演） | `dryRun` 恒定 false | A3 建链用例变红 |
- * | M6 | 裁决归属核对被关闭（A2 R1） | `checkAdjudicationOwnership` 恒返回空数组 | A3 R1 用例变红 |
- * | M7 | 数据库路径退回模块级常量 | `getDbFile()` 改回 import 时定值 | A3 隔离门禁变红 |
- * | M8 | 客户端脚本里混入反引号（F1 形态） | 在 String.raw 原文里插一个反引号 | A3 外壳门禁变红 |
- *
- * ── 两条**刻意不做**变异的地方（如实登记，不伪装覆盖）──
- *
- * - 「备份目标已存在即拒绝覆盖」：与 M1 的"必须是 VACUUM INTO"部分冗余 ——
- *   复制文件同样会覆盖，两条判据在同一次变异下一齐失效，无法区分。
- * - 「`confirmed` 必须为 true」：单元测试直接调服务层（不经过能力对象）
- *   时它不在路径上，它的判据落在 `course:a3-proof` 与 Playwright 里。
- *   本脚本只驱动 vitest，因此对它做变异不会变红 —— 那不是门禁失效，
- *   而是**判据所在的层不同**。如实说明，不用一个假绿来充数。
- *
- * 全程只跑 vitest 入口，不起 HTTP 服务器，不读任何真实材料。
- */
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -327,26 +289,6 @@ export function getDbFile(): string {
     id: "M11",
     guard: "替换数据库前必须让 SQLite 收拢 WAL，**不得**自己删 -wal/-shm",
     file: WAL_RECOVERY,
-    /*
-     * ── 缺陷形态：直接删掉 WAL 边车 ──
-     *
-     * 这正是本任务要修的原始缺陷：`replaceFileAtomic` 在 rename 之前
-     * `rmSync` 掉 `-wal`/`-shm`。
-     *
-     * SQLite 官方 WAL 文档明确写："If a database file is separated from its
-     * WAL file, then transactions that were previously committed to the
-     * database might be lost, or the database file might become corrupted."
-     *
-     * 本变异把 `settleWalBeforeReplace` 的"打开-关闭让 SQLite 收拢"换成
-     * "直接把边车删掉"。此时 `course-a3-wal-recovery.test.ts` 里那几条
-     * 依赖"WAL 中已提交事务不丢"的用例必须变红。
-     *
-     * ── 为什么这条变异特别重要 ──
-     *
-     * 删 WAL **不会报错**，而且大多数时候数据看起来还在（因为多数情况下
-     * WAL 是空的）。只有当存在"异常退出后残留 WAL"时它才丢数据 ——
-     * 那正是最难被人工发现、也最需要门禁的时刻。
-     */
     from: `  let db: DatabaseSync | null = null;
   let checkpointLog = 0;
   let checkpointed = 0;`,

@@ -22,15 +22,6 @@ import type { PaperQuestion, PaperOption } from "@/content/paper";
 // 可训练的大题类型（V1 只做阅读）
 // ---------------------------------------------------------------------------
 
-/**
- * V1 支持的真实真题阅读大题。
- *
- * 写作 / 听力 / 翻译**刻意不在**这里：
- * - 听力需要音频交互（后续阶段）；
- * - 写作为主观题，缺 AI 批改时只能做结构匹配，把它当成"已训练"会高估证据；
- * - 翻译同理。
- * 三者都不是 V1 的阻塞项，但把它们标成"可训练"会让证据台账出现低质观测。
- */
 export const TRAINABLE_READING_SECTIONS = [
   "reading.banked_cloze",
   "reading.matching",
@@ -122,7 +113,7 @@ export function responseKindOf(question: PaperQuestion): ReadingResponseKind {
     case "matching_statement":
       return "paragraph";
     default:
-      throw new Error(`题型 ${question.kind} 不属于 V1 阅读训练的可判分范围`);
+      throw new Error(`题型 ${question.kind} 不支持阅读自动判分`);
   }
 }
 
@@ -136,7 +127,7 @@ function correctValueOf(question: PaperQuestion): string {
     case "matching_statement":
       return question.answerParagraph;
     default:
-      throw new Error(`题型 ${question.kind} 不属于 V1 阅读训练的可判分范围`);
+      throw new Error(`题型 ${question.kind} 不支持阅读自动判分`);
   }
 }
 
@@ -238,7 +229,6 @@ export function feedbackFor(
   if (graded.outcome === "skipped") {
     // 未作答的语义必须精确：它不计为错误，但**它确实被记录** ——
     // 系统写下的是一条 `answer.skipped` 观测。
-    // 早先的措辞说"没有产生证据"，而事件表里确实有一条，那是自相矛盾的。
     return `未作答。这一题的正确答案是 ${graded.correctAnswerLabel}。未作答不计为错误，也不产生正确或错误的能力证据；系统只记录这题未作答。`;
   }
   if (graded.outcome === "correct") {

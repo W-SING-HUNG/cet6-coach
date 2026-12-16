@@ -1,37 +1,4 @@
 #!/usr/bin/env node
-/**
- * **A1 只读检查工作台**的 E2E 服务启动器（端口 3270）。
- *
- * ── 它存在的理由 ──
- *
- * 被验收的对象是**真实浏览器**里的完整 A1 流程。要拍出真实证据，
- * 就必须有一个真实的回环服务在监听、走一次**真实的 token 握手**，
- * 并有一份**真实的合成源目录**可以勾选。
- *
- * ── 它绝不碰真实材料 ──
- *
- * - 源目录建在 `.e2e/a1-source/`（合成夹具，含显眼的合成标识）；
- * - canonical 真题库建在 `.e2e/a1-papers/`（`sourceKind` 恒为 `test_fixture`）；
- * - 不打开数据库（A1 在结构上就没有这个能力）；
- * - 不写任何文件到 `private-content/`。
- *
- * ── 为什么源根是**预置**的 ──
- *
- * 弹出一个真实的系统模态文件夹窗口在自动化环境里无人可关 ——
- * 那会让整个 E2E 套件挂死。因此这里把合成源根**预置**进 A1 能力对象：
- * spec 一打开就能看到目录树、勾选、检查。
- *
- * 选取窗口本身的三条路径（取消 / 打不开 / 超时）由
- * `tests/course-a1-workbench.test.ts`（协议层）与 `pnpm course:a1-proof`
- * （真实进程层）覆盖 —— 而**真实弹窗成功**那条路径需要人操作，
- * 它在空间上不可自动化，如实登记为未验证。
- *
- * ── token 怎么交给 spec ──
- *
- * `startAnnotationServer` 生成随机 token 并放在 URL 的 **fragment** 里。
- * 这里把那条 URL 写进 `.e2e/a1-handoff.json`（**只有 URL 与源根标签**），
- * spec 读它并导航 —— 因此测到的是真实凭据流程，而不是旁路。
- */
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

@@ -1,33 +1,16 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:cli-readonly-proof` —— **在真实 CLI 边界上**证明只读命令不迁移。
- *
- * 与单元测试互补（`tests/course-readonly-dry-run.test.ts` 走 service 边界）：
- * 这里真的 spawn `pnpm course:import` / `course:link`，用真实临时内容根与
- * 真实临时库，前后对比 schema 快照。
- *
- * 覆盖：
- *   1. course:import（无 --commit）在 v8 上不迁移
- *   2. course:link --list / --segments 在 v8 上不迁移
- *   3. course:import --commit 在 v8 上**确实**迁移到 v9（写入能力未被削弱）
- *   4. 空课程目录：诚实输出 0 份
- *   5. course:validate 根本不打开数据库
- *
- * 全程使用临时目录；**绝不触碰 使用者的真实库**。
- *
- * 用法：node scripts/course-cli-readonly-proof.mjs [repoRoot]
- */
 
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // 默认取脚本所在目录的上一级（即仓库根），这样 `pnpm course:cli-readonly-proof`
 // 直接可用，不必手工传参。
 const repoRoot = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), "..");
+const { SCHEMA_SQL, SCHEMA_VERSION } = await import(pathToFileURL(resolve(repoRoot, "src/db/schema.ts")).href);
 let passed = 0;
 let failed = 0;
 
@@ -51,6 +34,7 @@ function snapshot(file) {
   const out = {
     version: version ? version.value : null,
     courseTables: tables.filter((t) => t.startsWith("course_")).sort(),
+    readingRetestTable: tables.includes("reading_retest"),
     triggers: Number(db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type='trigger'").get().c),
     papers: Number(db.prepare("SELECT COUNT(*) AS c FROM exam_paper").get().c),
     pool: db.prepare("SELECT pool FROM paper_study_state WHERE paper_id='p-real'").get()?.pool ?? null,
@@ -62,15 +46,10 @@ function snapshot(file) {
 
 /** 从当前 SCHEMA_SQL 切出 v8 DDL（与测试同一推导方式）。 */
 function deriveV8Ddl() {
-  const schema = readFileSync(join(repoRoot, "src/db/schema.ts"), "utf8");
   const marker = "-- 课程层（Course Layer，V1 基础）";
-  const i = schema.indexOf(marker);
+  const i = SCHEMA_SQL.indexOf(marker);
   if (i < 0) throw new Error("找不到课程层分节标记");
-  const raw = schema.slice(0, i);
-  // 取出 SCHEMA_SQL 模板字面量的内容
-  const start = raw.indexOf("export const SCHEMA_SQL = `");
-  const body = raw.slice(start + "export const SCHEMA_SQL = `".length);
-  return body.trimEnd();
+  return SCHEMA_SQL.slice(0, i).trimEnd();
 }
 
 function seedV8(file) {
@@ -126,6 +105,7 @@ try {
     check("命令成功退出", r.code === 0, `exit=${r.code}`);
     check("schema_version 仍为 8", after.version === "8", `实际 ${after.version}`);
     check("未创建任何 course_* 表", after.courseTables.length === 0, JSON.stringify(after.courseTables));
+    check("未创建阅读错题复做表", !after.readingRetestTable);
     check("触发器数未变", after.triggers === before.triggers, `${before.triggers} -> ${after.triggers}`);
     check("输出声称不写数据库（含 schema）", /不写数据库/.test(r.out), "");
   }
@@ -156,7 +136,7 @@ try {
   }
 
   // ---------- 3. explicit --commit on v8 DOES migrate ----------
-  console.log("\n3. course:import --commit 在 v8 上必须迁移到 v9");
+  console.log(`\n3. course:import --commit 在 v8 上必须迁移到 v${SCHEMA_VERSION}`);
   {
     const root = join(work, "s3");
     const dbPath = join(root, "cet6.db");
@@ -170,7 +150,7 @@ try {
     const after = snapshot(dbPath);
 
     check("命令成功退出", r.code === 0, `exit=${r.code}`);
-    check("schema_version 前进到 9", after.version === "9", `实际 ${after.version}`);
+    check(`schema_version 前进到 ${SCHEMA_VERSION}`, after.version === String(SCHEMA_VERSION), `实际 ${after.version}`);
     check(
       "课程层三张表已建立",
       JSON.stringify(after.courseTables) ===
@@ -181,7 +161,6 @@ try {
     check("既有试卷数据保留", after.papers === before.papers && after.pool === "mock_reserve");
   }
 
-  // ---------- 4. no content root: honest empty ----------
   console.log("\n4. 空课程目录：诚实输出 0 份且成功退出");
   {
     const root = join(work, "s4");

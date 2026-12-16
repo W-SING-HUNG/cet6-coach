@@ -123,33 +123,6 @@ function applyInvariants(db: DatabaseSync): void {
   }
 }
 
-/**
- * 打开（或创建）指定文件的库并应用 schema + 迁移。
- *
- * 导出它是为了让**迁移测试用与生产完全相同的路径**。
- * 早先测试手工复刻了这里的语句序列，结果复刻漏掉了幂等守卫，
- * 于是迁移演进后给出假红 —— 测试必须调用生产代码，
- * 否则它验证的是"复刻是否正确"而不是"迁移是否正确"。
- *
- * ── 版本语义（P0 修复）──
- *
- * 旧实现在这里**无条件**把 `schema_meta.schema_version` 写成当前版本号，
- * 于是出现了一个真实的破坏性路径：一份由新版本应用写入的库，
- * 被旧版本应用打开时会先被写成旧版本号。此后新版本应用再打开它，
- * 读到的"当前版本"偏低，就会**跳过迁移**并当作旧库使用 ——
- * 新表被当成不存在，而写入过的数据仍在库里。
- *
- * 现在按三态处理，且**只允许其中一个方向前进**：
- *
- * | 库版本 vs 代码版本 | 行为 |
- * | --- | --- |
- * | 库更新 | **抛 `SchemaTooNewError`**（失败关闭，绝不写入） |
- * | 库更旧 | 正常迁移，成功后原子地写入新版本 |
- * | 全新库 | 按最新 schema 建库 |
- *
- * 另外，schema 建表 + 迁移 + 版本写入现在**整体包在一个事务里**：
- * 中途失败不会留下"表加了一半、版本号却已前进"的半迁移状态。
- */
 export function openDatabase(file: string): DatabaseSync {
   if (file !== ":memory:") {
     mkdirSync(dirname(file), { recursive: true });
@@ -201,36 +174,6 @@ export function getDb(): DatabaseSync {
   return globalThis.__cet6Db;
 }
 
-/**
- * 只读打开一个**已存在**的库。
- *
- * ── 为什么需要它（实测确认的真实缺陷）──
- *
- * `openDatabase` 的职责是"打开**并确保** schema 就绪"：它执行 `SCHEMA_PRAGMAS`
- * （含 `PRAGMA journal_mode = WAL`）、跑 `SCHEMA_SQL`、应用迁移、写
- * `schema_meta.schema_version`。**这些全是写操作。**
- *
- * 于是产生了一条真实的破坏性路径：任何经过 `getRepositories()` → `getDb()` →
- * `openDatabase()` 的命令，**即使它自称"预演（dry-run，不写数据库）"或"只读"**，
- * 只要库还是旧版本就会把它迁移掉。这不是假设 —— 使用者的真实库就是这样
- * 从 v8 变成 v9 的，而当时运行的只是一条 dry-run。
- *
- * 因此"只读"不能靠"打开之后保证不写"来实现：**打开本身就是写**。
- * 结构性的做法是：只读路径**在原理上**不具备执行迁移的能力 ——
- * 用 SQLite 的只读连接，任何 DDL/DML/PRAGMA 写都会以
- * `attempt to write a readonly database` 失败（已在本机 Node v24.15.0 实测）。
- *
- * ── 三条硬语义（都由实测确定，不靠推断）──
- *
- * 1. **绝不创建**：文件不存在时只读打开会抛 `unable to open database file`，
- *    且**不会**留下新文件。因此"打开只读库"不可能意外造出一个空库。
- * 2. **绝不迁移**：不执行 `SCHEMA_PRAGMAS`、`SCHEMA_SQL`、迁移或版本写入。
- * 3. **绝不建目录**：不 `mkdirSync` —— 只读路径不该有任何文件系统副作用。
- *
- * 版本判定仍然执行，且**只读**：库比代码新时抛 `SchemaTooNewError`
- * （与写路径同一个失败关闭语义）。库比代码旧（如 v8）时不报错、
- * 不迁移，由调用方按"该版本缺少什么"如实处理。
- */
 export function openDatabaseReadOnly(file: string): DatabaseSync {
   if (file === ":memory:") {
     // 内存库没有"已存在"的概念，只读打开它没有意义，且无法反映真实文件状态。
@@ -321,6 +264,7 @@ export function resetDb(db: DatabaseSync): void {
     "study_session",
     "study_task",
     "daily_plan",
+    "study_cycle",
     "skill_profile",
     "diagnostic_answer",
     "diagnostic_session",

@@ -118,37 +118,6 @@ export const SAMPLE_ESSAY =
   "long commutes, which not only drains their energy but also changes the way family life is organised. " +
   "In conclusion, however, both tendencies deserve attention, and therefore a balanced approach is preferable.";
 
-/**
- * 确保目标应用实例处于「已完成 onboarding + 诊断」的状态。
- *
- * ── 它解决的那个真实缺陷 ──
- *
- * `/today` 等常规页面在未 onboarding 时会 `redirect("/onboarding")`。
- * 早先 `layout-gutter.spec.ts` 假定自己排在 `flow.spec.ts` 之后运行
- * （Playwright 默认按文件名顺序串行），于是复用了 flow 建立的状态。
- * 结果是：**单独运行**布局测试时 3 条失败、与 flow 一起跑时 8 条通过 ——
- * 一个纯粹由执行顺序决定的假失败。
- *
- * 修法不是强制排序、重试或跳过，而是让需要该状态的测试**自己声明前置条件**。
- *
- * ── 为什么必须走真实 UI ──
- *
- * onboarding 与诊断都经 Next.js Server Action 提交，服务端会做
- * schema 校验与真实的计划重算。绕过它（直接写库）会测试一条
- * **用户永远不会走的路径**，而且进程内直接写库会与共用同一份
- * `CET6_DB_PATH` 的其他 spec 相互覆盖。
- *
- * 因此这里刻意复用与 `flow.spec.ts` 完全相同的那组界面操作：
- * 它们是产品的真实入口，而不是测试专用后门。
- *
- * ── 幂等 ──
- *
- * 若实例已经 onboarded（例如 flow.spec.ts 先跑过），本函数直接返回，
- * 不重复提交 —— 既省时间，也避免把已有的诊断结果覆盖成新的。
- *
- * 返回 `true` 表示"现在可以访问常规页面了"；`false` 表示无法在
- * 当前实例完成（此时调用方应给出清晰的失败信息，而不是继续跑几何断言）。
- */
 export async function ensureOnboardedForLayout(page: Page): Promise<boolean> {
   /*
    * 先探一次 /today：若已经 onboarded 且完成诊断，它会停在 /today；
@@ -167,8 +136,8 @@ export async function ensureOnboardedForLayout(page: Page): Promise<boolean> {
     const heading = page.getByRole("heading", { name: "先确认三件事" });
     if (!(await heading.isVisible().catch(() => false))) return false;
 
-    // 默认值已由产品填好（考试日期、目标分、时间档位），直接提交即可。
-    await page.getByRole("button", { name: /开始诊断|保存并进入诊断/ }).click();
+    // 长期备考、目标分和时间档位都有默认值，可以直接开始摸底。
+    await page.getByRole("button", { name: "开始诊断" }).click();
     await page.waitForURL(/\/diagnostic$/, { timeout: 30_000 });
   }
 
@@ -212,4 +181,14 @@ export async function ensureOnboardedForLayout(page: Page): Promise<boolean> {
   await page.goto("/today");
   await page.waitForLoadState("networkidle");
   return /\/today$/.test(new URL(page.url()).pathname);
+}
+
+/** 在真实的每周休息日，先验证没有自动派课，再由测试学习者主动临时加练。 */
+export async function choosePracticeOnWeeklyRest(page: Page) {
+  await expect(page.getByRole("heading", { name: "六级长期备考" })).toBeVisible();
+  if (!await page.getByRole("heading", { name: "今天休息" }).isVisible()) return;
+  await expect(page.getByText("下一步", { exact: true })).toHaveCount(0);
+  await page.getByText("今天想学一会儿", { exact: true }).click();
+  await page.getByRole("button", { name: "90 分钟", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "今天休息" })).toHaveCount(0);
 }

@@ -309,7 +309,6 @@ describe("对抗：结构完整性必须阻断损坏", () => {
     const paper = syntheticPaper();
     const lc = paper.sections.find((section) => section.id === "listening-lc")!;
     // 把第 5 题改成第 7 题 → 同组内 7 重复、且 5 缺失。
-    // 两点都应被检出；这里断言"重复"这一条（早先的实现只查缺失、不查重复）。
     lc.groups[1].questions[0] = { ...lc.groups[1].questions[0], number: 7 } as never;
     const result = evaluateStructuralIntegrity(paper);
     expect(result.verdict).toBe("FAIL");

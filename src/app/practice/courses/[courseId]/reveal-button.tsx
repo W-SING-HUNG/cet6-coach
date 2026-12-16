@@ -14,77 +14,6 @@ import { sanitizeDisplayText } from "@/lib/display-safety";
 import type { LinkedPaperSummary } from "@/services/course-link-projection";
 import type { SegmentContactState } from "@/services/course-companion";
 
-/**
- * 课程伴随界面（Course Companion）的揭示控件。
- *
- * ── 它刻意**不**做的事 ──
- *
- * 不在页面加载时取正文、不预取、不做 hover 预载、不用 Server Action。
- * 正文只有一个入口：学习者点「看这段」、看清风险、**显式**确认，
- * 然后走一次 POST。
- *
- * 理由不是风格，而是隐私边界：这段材料是付费课程内容，它只有在
- * 学习者**明确要求看它**的那一刻才应该离开服务层。
- *
- * ── 两件事必须由两个不同的机制保证（Round 3 的核心认识）──
- *
- * | 机制 | 保证什么 |
- * | --- | --- |
- * | 服务端指纹比对 | 确认时的风险状态 == 当前风险状态 |
- * | **本组件的状态机** | 学习者**显式**点过「确认阅读」 |
- *
- * 指纹**不能**承担第二件事：它只证明"两个状态相等"。一个自动重试的
- * 客户端完全可以回传一个正确的指纹而不经过任何人工确认。
- * 因此本组件必须自己维护"这一步是显式确认"。
- *
- * ── Round 3 P0：上一版的绕过（必须记住，否则会改回去）──
- *
- * 上一版的点击处理器里有一条捷径：
- *
- * ```ts
- * if (usableLinks.length === 0) { void reveal(); return; }  // ← 绕过
- * ```
- *
- * 而 409 之后 `usableLinks` **必然**为空：服务端回传的 `risk.papers`
- * 只有三个字段，客户端用一句未校验的类型断言把它当成完整形状，
- * 于是 `runtimeUsable` 是 `undefined`，过滤后数组为空。结果是：
- *
- * 1. 确认面板消失（显示条件也是"有可用链接"）；
- * 2. 客户端已采纳服务端回传的**新**指纹；
- * 3. 再点一次「看这段」⇒ 走上面那条捷径 ⇒ 直接 POST 新指纹；
- * 4. 模考保留卷在**没有任何知情确认**的情况下被写成 `reveal_requested`。
- *
- * 修法有三条腿，缺一不可：
- *
- * 1. 服务端回**展示就绪**的完整风险视图（`papers` 是完整的
- *    `LinkedPaperSummary`，与页面渲染同一个投影）；
- * 2. 客户端在边界**校验**响应形状（`parseRevealResponse`），
- *    畸形 ⇒ 失败关闭，绝不解释成"没有风险"；
- * 3. **点击处理器里没有任何直接 POST 的分支** —— 只有「确认阅读」
- *    能发起请求。这一条由架构门禁固定。
- *
- * ── 状态机 ──
- *
- * | 状态 | 含义 |
- * | --- | --- |
- * | `step = "idle"` | 只显示按钮 |
- * | `step = "confirm"` | 确认面板已打开，等待显式确认 |
- *
- * 另有两个"记忆"：
- *
- * - `riskContext`：面板展示与 POST 使用的**当前**风险（初始来自页面渲染，
- *   409 后换成服务端回传的更新版）；
- * - `confirmedFingerprint`：本次会话里学习者**显式确认过**的指纹。
- *   它与 `riskContext.fingerprint` 相等时才允许跳过面板再次揭示 ——
- *   那是"同一次确认覆盖同一个未变风险"，不是"少确认一次"。
- *   409 会把它清空（**作废旧确认**）。
- *
- * ── 措辞纪律（P0-5）──
- *
- * 「已看过」只用于**已确认**的看过事件（`confirmed_seen`）。
- * 只请求过揭示时显示「请求过阅读」—— 请求不证明读过，
- * 系统不能对一件它不知道的事用确定的语气说话。
- */
 
 /** 服务端返回的一段正文投影（字段与 `CourseSegmentContent` 一致）。 */
 interface RevealedContent {
@@ -208,13 +137,6 @@ export function RevealSegmentButton({
         }),
       });
 
-      /*
-       * ── 边界校验（Round 3 P0 第 2 条腿）──
-       *
-       * 绝不把响应直接断言成某个形状：未校验的类型断言在运行时是空的，
-       * 而那正是绕过产生的地方。畸形响应 ⇒ 失败关闭，**不**采纳其中的
-       * 任何字段（尤其不采纳指纹）。
-       */
       let raw: unknown;
       try {
         raw = await response.json();
@@ -298,7 +220,7 @@ export function RevealSegmentButton({
       setChangeNotice(null);
     } catch {
       /*
-       * 网络层失败（P2-C）。
+       * 网络层失败。
        *
        * 刻意**不**把 `Failed to fetch` 这类浏览器原文抛给学习者：
        * 它既不是中文，也没有告诉他该做什么。这里给一条可操作的中文说明
@@ -346,7 +268,7 @@ export function RevealSegmentButton({
           {CONTACT_LABEL[contact] ? <ContactBadge state={contact} /> : null}
           <Button
             variant="secondary"
-            size="sm"
+            size="md"
             onClick={() => setContent(null)}
             icon={<Eye className="size-3.5" />}
           >
@@ -363,7 +285,7 @@ export function RevealSegmentButton({
         {CONTACT_LABEL[contact] ? <ContactBadge state={contact} /> : null}
         <Button
           variant="secondary"
-          size="sm"
+          size="md"
           onClick={onOpenClick}
           disabled={pending}
           loading={pending}
@@ -381,7 +303,7 @@ export function RevealSegmentButton({
         {step === "idle" && confirmedFingerprint === null && riskContext.requiresConfirmation ? (
           <Button
             variant="ghost"
-            size="sm"
+            size="md"
             onClick={() => {
               setChangeNotice(null);
               setStep("confirm");
@@ -421,7 +343,7 @@ export function RevealSegmentButton({
           <div className="mt-2">
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               onClick={() => void submitReveal(riskContext.fingerprint)}
               disabled={pending}
               loading={pending}
@@ -482,10 +404,10 @@ function ConfirmationPanel({
 
   return (
     <div
-      className="rounded-sm border border-warn/30 bg-warn-soft px-3 py-2.5"
+      className="rounded-md border border-warn/30 bg-warn-soft p-4"
       data-testid="reveal-confirmation"
     >
-      <p className="flex items-start gap-2 text-[12.5px] font-medium text-warn">
+      <p className="flex items-start gap-2 text-sm font-semibold text-warn">
         <ShieldAlert className="mt-px size-3.5 shrink-0" />
         {risk.unprovableReason !== null
           ? "这段材料的风险当前无法求证"
@@ -495,7 +417,7 @@ function ConfirmationPanel({
       </p>
 
       {risk.unprovableReason !== null ? (
-        <p className="mt-2 text-[12px] leading-relaxed text-content-soft">
+        <p className="mt-2 text-sm leading-relaxed text-content-soft">
           {/*
             客户端再消毒一次（P2-A 的纵深防御）。
             服务端在进契约前已经消过毒，但"不可求证原因"是**低层错误消息**
@@ -507,7 +429,7 @@ function ConfirmationPanel({
       ) : null}
 
       {risk.papers.length > 0 ? (
-        <ul className="mt-2 flex flex-col gap-1.5 text-[12px] leading-relaxed text-content-soft">
+        <ul className="mt-2 flex flex-col gap-1.5 text-sm leading-relaxed text-content-soft">
           {risk.papers.map((paper) => (
             <li key={paper.paperId}>
               · <PaperTargetLine paper={paper} />
@@ -522,13 +444,7 @@ function ConfirmationPanel({
           ))}
         </ul>
       ) : risk.unprovableReason === null ? (
-        /*
-         * 未匹配的诚实说明（P1）。
-         *
-         * 关键是第二句：界面上不能有任何暗示"因此它是安全的"。
-         * 未匹配只说明**系统还不知道**，不说明这段材料与严格模考无关。
-         */
-        <p className="mt-2 text-[12px] leading-relaxed text-content-soft">
+        <p className="mt-2 text-sm leading-relaxed text-content-soft">
           系统目前没有找到这段材料与任何真题之间经人工核验的对应关系。
           未匹配是合法状态 —— 但它只是「还不知道」，并不证明这段材料
           与严格未见模考无关。确认后才会读取正文，这次请求也会被记录下来。
@@ -543,16 +459,16 @@ function ConfirmationPanel({
       ) : null}
 
       {risk.papers.length > 0 && risk.unprovableReason === null ? (
-        <p className="mt-2 text-[12px] leading-relaxed text-content-soft">
+        <p className="mt-2 text-sm leading-relaxed text-content-soft">
           确认后才会读取正文，并且这次请求会被记录下来。
         </p>
       ) : null}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={onConfirm} disabled={pending} loading={pending} loadingText="读取中…">
+        <Button size="md" onClick={onConfirm} disabled={pending} loading={pending} loadingText="读取中…">
           确认阅读
         </Button>
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
+        <Button variant="ghost" size="md" onClick={onCancel} disabled={pending}>
           取消
         </Button>
       </div>
@@ -560,44 +476,6 @@ function ConfirmationPanel({
   );
 }
 
-/**
- * 一份真题的**目标说明行**。
- *
- * 导出是为了让 `tests/reveal-target-line.test.tsx` 能直接测它的切分逻辑 ——
- * 刻意从产品文件 import 而不是在测试里复制一份：复制的那份会与产品漂移，
- * 而缺陷恰恰在切分逻辑里（Final P2）。
- *
- * ── 为什么不再直接把 `targetLabel` 当一个字符串渲染 ──
- *
- * `targetLabel` 现在可能包含同一份卷子的**多个**语义目标
- * （Round 3 P1-M：一段材料可以同时对应第 1 组、第 2 组、整个大题）。
- * 服务端用 `；` 把它们拼成一个串，因为线上契约要求它是**一个字段**
- * （客户端要校验它）。
- *
- * 但界面上把三个目标挤在一行里很难读，而在 390px 宽的手机上更糟。
- * 因此这里把它拆开渲染：卷名一行，每个目标一行缩进的子项，
- * 并保留诚实的条数。
- *
- * 拆解只影响**呈现**，不影响契约 —— 校验仍在 `targetLabel` 上做。
- *
- * ── 为什么用 `paperTitle` 当边界，而不是重新切分字符串（Final P2）──
- *
- * 上一版用 `head.indexOf(" · ")` 找"卷名与目标的分界"。但**卷名本身
- * 就可能含 `" · "`**：`2024 年 12 月 · set1` 是标准形态
- * （年份 · 场次 · 套别）。于是：
- *
- * - 卷名被截成 `2024 年 12 月`，**丢掉套别**；
- * - `set1` 被当成第一个目标的一部分；
- * - 极端情况下还会多出一个孤立的 bullet。
- *
- * 学习者看到"我确认的是 2024 年 12 月"—— 而库里有**好几套** 12 月卷子。
- * 这不是排版瑕疵，是**确认范围再次被写错**。
- *
- * 修法不是"换个更聪明的分隔符"（那只是把歧义推到下一个形态），
- * 而是用**已知字段**当边界：`paperTitle` 是契约里独立校验过的字段，
- * 服务端保证 `targetLabel` 以它开头。因此用**长度**切，
- * 完全不依赖分隔符的形状。
- */
 export function PaperTargetLine({ paper }: { paper: LinkedPaperSummary }) {
   const label = paper.targetLabel;
 
@@ -669,46 +547,42 @@ export function PaperTargetLine({ paper }: { paper: LinkedPaperSummary }) {
  */
 function SegmentBody({ content }: { content: RevealedContent }) {
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-[12px] font-medium text-content-faint">{content.title}</p>
+    <div className="mx-auto flex max-w-3xl flex-col gap-4">
+      <p className="text-sm font-medium text-accent">{content.title}</p>
 
       {content.text ? (
-        <p className="whitespace-pre-line text-[13.5px] leading-[1.75] text-content">{content.text}</p>
+        <p className="whitespace-pre-line text-base leading-[1.85] text-content">{content.text}</p>
       ) : null}
 
       {content.transcript ? (
-        <div className="border-l-2 border-edge-strong pl-3">
-          <p className="mb-1 text-[12px] font-medium text-content-faint">文字稿</p>
-          <p className="whitespace-pre-line text-[13.5px] leading-[1.75] text-content-soft">
+        <div className="rounded-md bg-surface p-4">
+          <p className="mb-1.5 text-sm font-semibold text-content">文字稿</p>
+          <p className="whitespace-pre-line text-base leading-[1.85] text-content-soft">
             {content.transcript}
           </p>
         </div>
       ) : null}
 
       {content.referenceTranslation ? (
-        <div className="border-l-2 border-edge-strong pl-3">
-          <p className="mb-1 text-[12px] font-medium text-content-faint">参考译文</p>
-          <p className="whitespace-pre-line text-[13.5px] leading-[1.75] text-content-soft">
+        <div className="rounded-md bg-surface p-4">
+          <p className="mb-1.5 text-sm font-semibold text-content">参考译文</p>
+          <p className="whitespace-pre-line text-base leading-[1.85] text-content-soft">
             {content.referenceTranslation}
           </p>
         </div>
       ) : null}
 
       {content.notes ? (
-        <div className="border-l-2 border-edge-strong pl-3">
-          <p className="mb-1 text-[12px] font-medium text-content-faint">讲解 / 语言点</p>
-          <p className="whitespace-pre-line text-[13.5px] leading-[1.75] text-content-soft">
+        <div className="rounded-md bg-surface p-4">
+          <p className="mb-1.5 text-sm font-semibold text-content">讲解 / 语言点</p>
+          <p className="whitespace-pre-line text-base leading-[1.85] text-content-soft">
             {content.notes}
           </p>
         </div>
       ) : null}
 
-      {/*
-        诚实边界：看过材料 ≠ 会做题。这句限定必须在这里出现，
-        否则"看了解析"会被读成"已经掌握了"。
-      */}
       <p className="border-t border-edge pt-2 text-[12px] leading-relaxed text-content-faint">
-        看过材料不代表会做或不会做对应的题 —— 它只说明刺激材料对你已经不是新的。
+        本次阅读记入课程记录，答题表现按实际作答统计。
       </p>
     </div>
   );

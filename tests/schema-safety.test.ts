@@ -3,20 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MIGRATIONS, SCHEMA_VERSION } from "@/db/schema";
-import { SchemaTooNewError, openDatabase } from "@/db/client";
+import { MIGRATIONS, SCHEMA_SQL, SCHEMA_VERSION } from "@/db/schema";
+import { SchemaTooNewError, openDatabase, openDatabaseReadOnly } from "@/db/client";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 
-/**
- * schema 安全门禁（P0）。
- *
- * 这里验证的不是"迁移能跑"，而是三条**破坏性路径被关掉**：
- *
- * 1. 旧代码打开新库 —— 必须失败关闭，绝不把它降级；
- * 2. 正常 旧→新 迁移仍然可用；
- * 3. 迁移是原子的 —— 失败不留半迁移状态；
- * 4. v6 数据在升级到 v7 后一条不少。
- */
 
 function newTempDir(): string {
   return mkdtempSync(join(tmpdir(), "cet6-schema-safety-"));
@@ -162,6 +152,126 @@ describe("P0：正常的 旧→新 迁移仍然可用", () => {
       cleanupDir(dir);
     }
   });
+
+  it("v11 的时间预算原样保留，新周期可在重启后接续，提前结束只影响最近一轮", () => {
+    const cycleTable = SCHEMA_SQL.indexOf("CREATE TABLE IF NOT EXISTS study_cycle");
+    expect(cycleTable).toBeGreaterThan(0);
+    const dir = newTempDir();
+    const file = join(dir, "v11-study.db");
+    try {
+      {
+        using seed = new DatabaseSync(file);
+        seed.exec(SCHEMA_SQL.slice(0, cycleTable));
+        seed.prepare("INSERT INTO schema_meta VALUES ('schema_version', '11')").run();
+        seedV6StudyData(seed);
+        const { plan } = createSqliteRepositories(seed);
+        for (const [date, override] of [["2027-01-03", 15], ["2027-01-02", 0], ["2027-01-01", null]] as const) {
+          plan.savePlan("p1", {
+            date,
+            todayMinutesOverride: override,
+            availableMinutes: override ?? 60,
+            plannedForMinutes: 0,
+            generatedBy: "deterministic_planner",
+            tasks: [], notes: [], warnings: [],
+          });
+        }
+      }
+      {
+        using readonly = openDatabaseReadOnly(file);
+        expect(readonly.prepare("SELECT name FROM sqlite_schema WHERE name = 'study_cycle'").get()).toBeUndefined();
+      }
+      let firstId: string;
+      {
+        using migrated = openDatabase(file);
+        const { studyCycles } = createSqliteRepositories(migrated);
+        expect(studyCycles.getLatest("p1")).toBeNull();
+        expect(studyCycles.listDailyBudgets("p1", "2027-01-01", "2027-01-02")).toEqual([
+          { date: "2027-01-01", availableMinutes: 60, todayMinutesOverride: null },
+          { date: "2027-01-02", availableMinutes: 0, todayMinutesOverride: 0 },
+        ]);
+        expect(studyCycles.listDailyBudgets("other", "2027-01-01", "2027-01-02")).toEqual([]);
+        firstId = studyCycles.create("p1", { startOn: "2027-01-01", endOn: "2027-01-28" }).id;
+      }
+      using reopened = openDatabase(file);
+      const { studyCycles } = createSqliteRepositories(reopened);
+      expect(studyCycles.getLatest("p1")?.id).toBe(firstId);
+      const next = studyCycles.create("p1", { startOn: "2027-02-01", endOn: "2027-02-28" });
+      expect(() => studyCycles.create("p1", { startOn: "2027-02-28", endOn: "2027-03-27" }))
+        .toThrow("重叠");
+      expect(studyCycles.getLatest("p1")).toEqual(next);
+      expect(studyCycles.getLatest("other")).toBeNull();
+      studyCycles.shorten("p1", "2027-01-31");
+      studyCycles.shorten("p1", "2027-02-14");
+      studyCycles.shorten("other", "2027-01-15");
+      expect(studyCycles.getLatest("p1")).toEqual({ ...next, endOn: "2027-01-31" });
+      expect(reopened.prepare("SELECT end_on FROM study_cycle WHERE id = ?").get(firstId)).toEqual({ end_on: "2027-01-28" });
+      const replacement = studyCycles.create("p1", { startOn: "2027-02-01", endOn: "2027-02-28" });
+      expect(studyCycles.getLatest("p1")).toEqual(replacement);
+    } finally {
+      cleanupDir(dir);
+    }
+  });
+
+  it("v9 只读打开保留旧结构，正常升级后保留作答和复习记录", () => {
+    const dir = newTempDir();
+    const file = join(dir, "v9-study.db");
+    const v10Start = SCHEMA_SQL.indexOf("CREATE TABLE IF NOT EXISTS reading_retest");
+    const versionQuery = "SELECT value FROM schema_meta WHERE key = 'schema_version'";
+    const retestTableQuery = "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'reading_retest'";
+    const studyTime = "2026-12-10T08:00:00.000Z";
+    expect(v10Start).toBeGreaterThan(0);
+
+    try {
+      {
+        using seed = new DatabaseSync(file);
+        seed.exec(SCHEMA_SQL.slice(0, v10Start));
+        seed.prepare("INSERT INTO schema_meta (key, value) VALUES ('schema_version', '9')").run();
+        seedV6StudyData(seed);
+        seed.prepare(
+          `INSERT INTO answer_attempt (id, profile_id, content_item_id, choice_id, correct, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).run("legacy-answer", "p1", "legacy-question", "B", 0, studyTime);
+        seed.prepare(
+          `INSERT INTO review_item (id, profile_id, content_item_id, content_ref, skill, prompt, due_on, reps, lapses, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          "legacy-review", "p1", "legacy-question",
+          JSON.stringify({ contentType: "review_deck", contentId: "legacy-question" }),
+          "reading", "测试复习项", "2026-12-11", 2, 1, studyTime,
+        );
+      }
+
+      {
+        using readonly = openDatabaseReadOnly(file);
+        expect(readonly.prepare(versionQuery).get()).toEqual({ value: "9" });
+        expect(readonly.prepare(retestTableQuery).get()).toBeUndefined();
+      }
+
+      using upgraded = openDatabase(file);
+      const repos = createSqliteRepositories(upgraded);
+      expect(upgraded.prepare(versionQuery).get()).toEqual({ value: String(SCHEMA_VERSION) });
+      expect(repos.records.listRecentAttempts("p1", 10)).toEqual([
+        expect.objectContaining({ id: "legacy-answer", choiceId: "B", correct: false }),
+      ]);
+      expect(repos.review.getDueItems("p1", "2026-12-11")).toEqual([
+        expect.objectContaining({ id: "legacy-review", dueOn: "2026-12-11", reps: 2, lapses: 1 }),
+      ]);
+      expect(repos.readingRetests.list("p1")).toEqual([]);
+      repos.readingRetests.schedule("p1", {
+        paperId: "cet6-2024-12-set1",
+        contentVersion: 4,
+        sectionId: "reading.careful_reading",
+        groupId: "g1",
+        questionId: "fixture-question",
+        questionNumber: 1,
+      }, "2026-12-11");
+      expect(repos.readingRetests.list("p1")).toEqual([
+        expect.objectContaining({ questionId: "fixture-question", dueOn: "2026-12-11" }),
+      ]);
+    } finally {
+      cleanupDir(dir);
+    }
+  });
 });
 
 describe("P0：迁移是原子的", () => {
@@ -182,7 +292,6 @@ describe("P0：迁移是原子的", () => {
     const db = new DatabaseSync(file);
     db.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     db.prepare("INSERT INTO schema_meta (key, value) VALUES ('schema_version', '5')").run();
-    // 用一个视图冒充 exam_paper：它让 ALTER ADD COLUMN 无法执行
     db.exec("CREATE VIEW exam_paper AS SELECT 1 AS x");
     db.close();
   }
@@ -327,7 +436,10 @@ CREATE TABLE IF NOT EXISTS paper_study_state (
 function seedProductionShapedV6(db: DatabaseSync): void {
   db.exec(V6_DDL);
   db.prepare("INSERT INTO schema_meta (key, value) VALUES ('schema_version', '6')").run();
+  seedV6StudyData(db);
+}
 
+function seedV6StudyData(db: DatabaseSync): void {
   // 学习者 + 目标（Phase 1 用户的真实数据）
   db.prepare(
     "INSERT INTO learner_profile (id, display_name, weekday_minutes, weekend_minutes, created_at, updated_at) VALUES (?,?,?,?,?,?)",
@@ -486,18 +598,6 @@ describe("P0：迁移链结构", () => {
 });
 
 describe("P0：结构不变量在脏数据上仍然可用", () => {
-  /**
-   * 这一组针对一个**实测确认的严重风险**（本轮修复中发现自己引入的）：
-   *
-   * `uniq_run_single_in_progress` 是部分唯一索引。若库里已经存在
-   * **同键多条 in_progress** 行（早先"已完成优先"的查询缺陷会真实积累出这种数据 ——
-   * 用户反复点"再练一次"却看不到新会话），那么直接 `CREATE UNIQUE INDEX`
-   * 会抛 `UNIQUE constraint failed`。
-   *
-   * 它发生在**建库阶段**，后果是**整个库打不开** —— 比它要修的问题严重得多。
-   * 因此索引的创建被移到 `INVARIANT_STATEMENTS`：先把多余的行标为 abandoned，
-   * 再建索引。
-   */
   function seedV7WithDuplicateInProgress(file: string): void {
     const db = new DatabaseSync(file);
     db.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");

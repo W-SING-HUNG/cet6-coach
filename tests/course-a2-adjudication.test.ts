@@ -1,22 +1,3 @@
-/**
- * A2 人工审核与保存（Adjudication & Persistence）测试套件。
- *
- * 覆盖：
- * 1. 材料分组、分段、真题匹配三类独立审核操作校验；
- * 2. 显式 accepted / rejected / intentionally_unmatched 处理；
- * 3. 绝不自动替用户批准建议的判据与行为；
- * 4. 审核草稿形状校验、依据长度 (>=10) 强制、保存与重新打开、继续编辑；
- * 5. **P0-F1**：绑定身份由服务端现场重算；全零/假摘要/随机摘要必败；
- *    `allowStale` 不出现在生产保存路径；持久化 review 通过既有
- *    `validateCourseReviewFile` 且能被 `readStoredCandidate` + 门禁识别；
- * 6. **P1-F3**：分段计划持久化（白名单目录）、绑定现算、重新生成消费；
- * 7. **P2**：重复/冲突裁决被服务端拒绝；保存响应不含绝对路径；
- * 8. 路径白名单写入限制（只写 review.json / 计划目录，防逃逸）；
- * 9. 陈旧检查（候选/库/源三类变动）；
- * 10. 原子保存、历史备份自动生成、失败安全回滚与可验证恢复。
- *
- * 全部采用内存与合成夹具，绝不碰真实数据库或真实材料。
- */
 
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -304,7 +285,7 @@ describe("A2 · 审核草稿结构与依据规范校验", () => {
     expect(val.errors.some((e) => e.includes("paperId 缺失"))).toBe(true);
   });
 
-  // ── P2-F5：重复 / 冲突裁决必须在服务端拒绝 ──
+  // ── 重复 / 冲突裁决必须在服务端拒绝 ──
   it("重复 segmentId 的裁决被服务端拒绝（不依赖下游门禁）", () => {
     const payload = {
       courseId: "synth-course-01",
@@ -467,10 +448,10 @@ describe("A2 · 原子保存、自动备份与故障恢复", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. P0-F1：绑定身份由服务端现场重算；假摘要必败
+// 4. 绑定身份由服务端现场重算；假摘要必败
 // ---------------------------------------------------------------------------
 
-describe("P0-F1 · 绑定身份必须来自服务端现场重算", () => {
+describe("绑定身份必须来自服务端现场重算", () => {
   it("recomputeReboundIdentity 返回真实候选校验和（readStoredCandidate 同源）", async () => {
     const env = await buildSyntheticEnv("rebound");
     const rebound = recomputeReboundIdentity({
@@ -769,10 +750,10 @@ describe("A2 · 保存、重新打开、继续编辑草稿", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 7. P1-F3：分段计划持久化与重新生成消费
+// 7. 分段计划持久化与重新生成消费
 // ---------------------------------------------------------------------------
 
-describe("P1-F3 · 分段计划持久化并参与候选重新生成", () => {
+describe("分段计划持久化并参与候选重新生成", () => {
   /** 合成计划载荷（形状层要求 `range` 嵌套）。 */
   function planPayload(env: SyntheticEnv, lineCount: number, sourceDigest: string) {
     return {
@@ -918,10 +899,10 @@ describe("P1-F3 · 分段计划持久化并参与候选重新生成", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 8. P2-F4：保存响应不含绝对路径
+// 8. 保存响应不含绝对路径
 // ---------------------------------------------------------------------------
 
-describe("P2-F4 · 保存响应不含绝对路径", () => {
+describe("保存响应不含绝对路径", () => {
   it("describeBinding 只回传摘要与布尔，不含任何路径形态", async () => {
     const env = await buildSyntheticEnv("nopath");
     const binding = describeBinding({ courseId: env.courseId, candidatesDir: env.candidatesDir, papersDir: env.papersDir });

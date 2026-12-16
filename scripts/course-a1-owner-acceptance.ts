@@ -1,57 +1,10 @@
 #!/usr/bin/env node
 /**
- * `pnpm course:a1-acceptance` —— **原生文件夹选择窗口的一次性人工验收**。
- *
- * ── 它为什么存在 ──
- *
- * A1 的完整**原生 GUI** 路径（点按钮 → 系统模态窗口真的出现 →
- * 人选目录 → 路径经协议回传到本机 Node 进程 → 目录树出现）
- * **无法在无界面的自动化环境里验证**（原因见下）。既然不能假装已验证，
- * 就把它降级成一条**一次性人工验收**：使用者 点几下，脚本自动判定结果。
- *
- * ── 为什么不能自动验证（实测事实，不是推测）──
- *
- * | 事实 | 实测结果 | 后果 |
- * | --- | --- | --- |
- * | 本进程所在会话 | **3（Console）** —— 就是使用者的交互桌面 | 不是隔离会话 |
- * | 该桌面上正在发生什么 | 使用者的**实时**应用（Edge 6 个标签、ChatGPT、设置…），前台窗口 6 秒内持续是 Edge | 任何全局输入都打到用户身上 |
- * | OpenInputDesktop | 可打开（`SendInput` 会真的作用于当前桌面） | 合成键鼠**不安全** |
- * | UI Automation | 可用 | 能读，但"点击正确控件"仍需在 使用者 桌面上操作 |
- * | 私有桌面（`CreateDesktopW`） | 可创建、可向其派生进程 | 隔离**理论上**可行 |
- * | 在私有桌面跑生产脚本 | 子进程**立即退出**，`cmd` 报"系统找不到指定的路径" | 会话 0/3 桌面切换下生产脚本的 stdio 契约不成立，无法可靠驱动 |
- * | 图形自动化框架 | **未安装**（无 robotjs / nut.js / pyautogui；`python.exe` 是 0 字节 Store 占位） | 任务书明确禁止为此装重型框架 |
- *
- * 结论：**"真实原生选取"这条路径在本环境里既不能自动化、也不该用合成
- * 输入去碰 使用者的桌面。** 因此它保持**未验证**，并提供本脚本作为
- * 一次性人工验收 —— 而不是静默用 E2E 的预置源根冒充"已验证"。
- *
- * ── 它替 使用者 做完所有工程细节 ──
- *
- * 使用者 **不需要**：创建夹具、看懂日志、写 JSON、理解任何内部概念。
- * 脚本自己：
- * 1. 在系统临时目录里造一份**显眼可辨的合成夹具**（模型上下文之外、不进 Git）；
- * 2. 启动**同一个** A1 工作台（与 `course:workbench` 同一套接线）；
- * 3. 让目录选择窗口**正好开在那份夹具的上一层**（旁边只放一个文件夹）；
- * 4. 自动核对"选中的是不是本次测试目录"、"目录树是否出来了"，并把结果
- *    用大白话打印出来；
- * 5. 退出时删掉整份夹具。
- *
- * ── 隐私（硬约束）──
- *
- * **绝不**读取、打开、上传、截图任何真实课程材料。夹具全部由本脚本生成，
- * 全部在 `os.tmpdir()` 下，全部是合成字节。终端**只打印计数与目录名**，
- * 绝不打印绝对路径、绝不打印课程正文。
- *
- * 用法：
- *
- *   pnpm course:a1-acceptance                # 人工验收（会弹出文件夹选择窗口）
- *   pnpm course:a1-acceptance --self-check   # 自检：**不弹窗口、不开浏览器**
- *
- * `--self-check` 存在的理由：使用者 要运行的这套东西本身必须先被验证过，
- * 否则我等于把一个没跑过的脚本交给 使用者。它真实地跑一遍
- * 夹具构造 → 服务器启动 → 三个端点（含**子集**检查与 `/api/plan` 拒绝），
- * 只是**不调用** `pickFolder()` —— 因此不会在 使用者的桌面上弹出任何窗口。
+ * 原生目录选择器测试。仅使用本次创建的临时样本目录。
+ * pnpm course:a1-acceptance 通过系统选择器核对目录树。
+ * pnpm course:a1-acceptance --self-check 仅检查样本和本地接口。
  */
+
 
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,7 +30,6 @@ import {
   FIXTURE_TRANSLATION_SOURCE,
 } from "./course-source-fixture";
 
-/** 合成夹具的目录名（**显眼可辨**，绝不冒充任何真实课程）。 */
 const FIXTURE_DIR_NAME = "合成测试课程目录-请选择这一个";
 
 /**
@@ -168,13 +120,6 @@ function rawRequest(
   });
 }
 
-/**
- * `--self-check`：验证**这套验收程序本身**能跑通，但**不弹任何窗口**。
- *
- * 它真实地做：造夹具 → 启动同一个服务器 → 走三个端点（状态 / 元数据 / 范围检查）
- * → 断言 `/api/plan` 被拒 → 断言源目录逐字节未变 → 删夹具。
- * 它刻意**不调用** `pickFolder()`：那会在 使用者的桌面上弹出一个窗口。
- */
 async function selfCheck(): Promise<void> {
   const runRoot = mkdtempSync(join(tmpdir(), "cet6-a1-selfcheck-"));
   const fixtureRoot = join(runRoot, FIXTURE_DIR_NAME);
@@ -211,7 +156,6 @@ async function selfCheck(): Promise<void> {
   let savedCalled = false;
   const capability: IntakeCapability = {
     async pickFolder() {
-      // 自检里**绝不**调用真实 pickFolder —— 那会在 使用者 桌面上弹窗
       throw new Error("self-check 不得弹出窗口");
     },
     rememberSource(p: string) { sourceRoot = p; },
@@ -342,7 +286,7 @@ async function main(): Promise<void> {
   writeSourceTree(fixtureRoot, fixtureTree);
   const expectedFileCount = fixtureTree.size;
 
-  line("CET-6 Coach · 课程材料只读检查工作台 · **原生文件夹选择窗口**人工验收");
+  line("Summit Six · 课程材料只读检查工作台 · **原生文件夹选择窗口**人工验收");
   line("（全部内容都是合成测试夹具，不是任何真实课程材料）");
   line();
   line("────────────────────────────────────────────────────────────");
@@ -394,21 +338,6 @@ async function main(): Promise<void> {
       });
 
       if (resolution.kind === "confirmed") {
-        /*
-         * ── 自动核对：选中的是不是**本次**创建的那个目录 ──
-         *
-         * **只比目录名是不够的**（这正是本轮的修复点）：机器上任何地方
-         * 只要有一个**同名**目录，旧判据就会接受它，随后读取并检查
-         * 那个目录的内容 —— 而它可能根本不是本次夹具。
-         *
-         * 现在改用**真实路径身份**判定（`directory-identity.ts`）：
-         * 两侧都经 `realpathSync.native` 归一后逐字符比较，
-         * 并用 `path.relative` 交叉复核。任一环节无法确认即**拒绝**。
-         *
-         * 它是 **metadata-only** 的：只碰目录项元数据（`realpath` / `stat`），
-         * **绝不打开文件、绝不枚举内容**。因此"校验通过之前不读取任何内容"
-         * 是一条**结构性**事实。
-         */
         pickedCorrectly = true;
         sourceRoot = resolution.nextSource;
         line(`  ✓ ${resolution.message}`);
@@ -418,13 +347,6 @@ async function main(): Promise<void> {
 
       if (resolution.kind === "rejected") {
         pickedCorrectly = false;
-        /*
-         * 拒绝 ⇒ **清空**已记住的源（严格失败关闭）。
-         *
-         * 这样"界面显示拒绝"与"会话里没有可读的目录"是同一件事 ——
-         * 否则 使用者 会看到一条错误，却在下方仍能对**上一个**目录继续
-         * 检查，那不是诚实的失败关闭。
-         */
         sourceRoot = resolution.nextSource;
         line(`  ✗ ${resolution.message}`);
         return { ...picked, path: null };
@@ -518,22 +440,21 @@ async function main(): Promise<void> {
     line(`  文件夹选择窗口是否弹出：${pickerAttempts > 0 ? `是（试了 ${pickerAttempts} 次，最后一次结果：${pickerOutcome ?? "未知"}）` : "没有试过"}`);
     line(`  选中的是否是本次测试目录：${pickedCorrectly ? "是" : "否"}`);
     if (newFolderHidden === true) {
-      line("  「新建文件夹」按钮是否已隐藏：是（本工具绝不在课程目录里建东西）");
+      line("  「新建文件夹」按钮是否已隐藏：是（只读模式）");
     } else if (newFolderHidden === false) {
-      line("  「新建文件夹」按钮是否已隐藏：**否** —— 这个宿主没有兑现该约束，请报告给维护者");
+      line("  「新建文件夹」按钮是否已隐藏：否。当前系统仍显示此按钮，请仅选择已有目录。");
     } else {
       line("  「新建文件夹」按钮是否已隐藏：未知（窗口没成功弹出）");
     }
-    line(`  是否真的完成过一次只读检查：${inspectionRan ? "是" : "否"}`);
+    line(`  是否完成只读检查：${inspectionRan ? "是" : "否"}`);
     line();
     if (pickerAttempts > 0 && pickedCorrectly && inspectionRan) {
-      line("  ✅ 这一轮看起来**全部通过**。请把上面这几行原文附到评审记录里。");
+      line("  已选中测试目录并完成只读检查。");
     } else {
-      line("  ⚠️ 这一轮没有全部走完。请把上面这几行原文附到评审记录里（这不算失败，只是没走完）。");
+      line("  检查未完成。请重新选择测试目录并执行只读检查。");
     }
     line();
-    line("说明：这只是**人工验收**，不是自动测试。在真正走完之前，");
-    line("      「原生文件夹选择窗口」这条路径在项目里仍然记为**未验证**。");
+    line("检查范围为当前系统的文件夹选择窗口与目录读取权限。");
     line("════════════════════════════════════════════════════════════");
   };
 

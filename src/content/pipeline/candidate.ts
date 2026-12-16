@@ -343,7 +343,6 @@ function buildAlignments(paper: ExamPaperContent, doc: ExtractedDocument): Field
     if (text.trim() === "") return;
     const span = locateSpan(lines, text);
     if (!span) {
-      // 定位失败：用 -1 记录，让完整性地判定为缺陷，而不是假装没有这个字段
       alignments.push({ field, text, span: { page: -1, startLine: -1, endLine: -1 }, kind });
       return;
     }

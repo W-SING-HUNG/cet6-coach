@@ -2,14 +2,20 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Save } from "lucide-react";
+import { CalendarClock, CheckCircle2, Plus, RotateCcw, Save, Target } from "lucide-react";
+import { TargetScoreField } from "@/components/target-score-field";
+import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
-import { Field, Input, MinuteChips } from "@/components/ui/field";
-import { Notice } from "@/components/ui/states";
+import { Field, Input } from "@/components/ui/field";
 import { updateGoalAction, updatePreferencesAction } from "@/app/actions";
 import { settingsGoalSchema, settingsPreferencesSchema } from "@/lib/validation";
-import { minutesLabel } from "@/lib/client-utils";
+import { StudyTimeFields } from "@/components/study-time-fields";
+import { formatDisplayDate, isISODate } from "@/lib/date";
+import { DEFAULT_WEEKLY_REST_DAY } from "@/domain/study-availability";
 import type { ExamGoal, LearnerProfile } from "@/domain/models";
+
+const selectClassName = "h-10 w-full rounded-sm border border-edge-strong bg-surface-raised px-3 text-sm text-content focus:border-accent";
+const restWeekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
 /**
  * Settings 表单。
@@ -21,9 +27,11 @@ export function SettingsForms({
   profile,
   goal,
   defaults,
+  today,
 }: {
   profile: LearnerProfile;
   goal: ExamGoal | null;
+  today: string;
   defaults: {
     examName: string;
     examDate: string;
@@ -33,79 +41,102 @@ export function SettingsForms({
   };
 }) {
   return (
-    <div className="flex flex-col gap-8">
-      <GoalForm profile={profile} goal={goal} defaults={defaults} />
-      <PreferencesForm profile={profile} />
+    <div className="flex flex-col gap-5">
+      <GoalForm profile={profile} goal={goal} defaults={defaults} today={today} />
+      <PreferencesForm profile={profile} today={today} />
     </div>
   );
 }
 
 function GoalForm({
+  profile,
   goal,
   defaults,
+  today,
 }: {
   profile: LearnerProfile;
   goal: ExamGoal | null;
   defaults: { examName: string; examDate: string; targetScore: number };
+  today: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState<{ type: "ok" | "err"; message: string } | null>(null);
 
+  const savedDate = goal?.examDate ?? defaults.examDate;
+  const savedModePaused = profile.preferences.examCountdownPaused || savedDate < today;
+  const activeDate = savedDate >= today ? savedDate : "";
   const [examName, setExamName] = useState(goal?.examName ?? defaults.examName);
-  const [examDate, setExamDate] = useState(goal?.examDate ?? defaults.examDate);
+  const [examDate, setExamDate] = useState(activeDate);
+  const [examCountdownPaused, setExamCountdownPaused] = useState(savedModePaused);
   const [targetScore, setTargetScore] = useState(String(goal?.targetScore ?? defaults.targetScore));
 
   const dirty =
     examName !== (goal?.examName ?? defaults.examName) ||
-    examDate !== (goal?.examDate ?? defaults.examDate) ||
+    (!examCountdownPaused && examDate !== activeDate) ||
+    examCountdownPaused !== savedModePaused ||
     Number(targetScore) !== (goal?.targetScore ?? defaults.targetScore);
 
   function submit() {
     setStatus(null);
-    const parsed = settingsGoalSchema.safeParse({ examName, examDate, targetScore });
+    if (!examCountdownPaused && (!isISODate(examDate) || examDate < today)) {
+      setStatus({ type: "err", message: "请选择今天或未来的考试日期。" });
+      return;
+    }
+    const parsed = settingsGoalSchema.safeParse({
+      examName,
+      examDate: examCountdownPaused ? savedDate : examDate,
+      targetScore,
+      examCountdownPaused,
+    });
     if (!parsed.success) {
       setStatus({ type: "err", message: parsed.error.issues[0]?.message ?? "输入无效" });
       return;
     }
     startTransition(async () => {
-      const result = await updateGoalAction(parsed.data);
-      if (!result.ok) {
-        setStatus({ type: "err", message: result.error });
-        return;
+      try {
+        const result = await updateGoalAction(parsed.data);
+        if (!result.ok) {
+          setStatus({ type: "err", message: result.error });
+          return;
+        }
+        setStatus({ type: "ok", message: "考试目标已保存，今日计划已按新目标重建。" });
+        router.refresh();
+      } catch {
+        setStatus({ type: "err", message: "暂时无法确认保存结果，当前修改仍在本页。请检查连接后再试。" });
       }
-      setStatus({ type: "ok", message: "考试目标已保存，今日计划已按新目标重建。" });
-      router.refresh();
     });
   }
 
   return (
-    <section>
-      <h2 className="mb-3 flex items-center gap-3 text-[15px] font-semibold tracking-tight text-content">
-        考试目标
-        <span aria-hidden className="h-px flex-1 bg-edge" />
+    <Panel onChangeCapture={() => setStatus(null)}>
+      <h2 className="mb-4 flex items-center gap-2.5 text-lg font-semibold">
+        <Target className="size-5 text-accent" aria-hidden /> 考试目标
       </h2>
-      <div className="grid gap-5 sm:grid-cols-3">
-        <Field label="考试名称">
-          <Input value={examName} onChange={(e) => setExamName(e.target.value)} />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="备考方式" htmlFor="study-goal-mode" hint="暂不参加当次考试，或下一次日期未定时，选择长期备考。">
+          <select
+            id="study-goal-mode"
+            className={selectClassName}
+            value={examCountdownPaused ? "ongoing" : "exam"}
+            onChange={(event) => setExamCountdownPaused(event.target.value === "ongoing")}
+          >
+            <option value="ongoing">长期备考</option>
+            <option value="exam">按考试日期备考</option>
+          </select>
         </Field>
-        <Field label="考试日期" hint="所有节奏以此为终点">
-          <Input type="date" value={examDate} onChange={(e) => setExamDate(e.target.value)} />
+        {!examCountdownPaused ? (
+          <Field label="考试日期" htmlFor="study-goal-date" hint="选择你准备参加的那场考试。">
+            <Input id="study-goal-date" type="date" min={today} value={examDate} onChange={(e) => setExamDate(e.target.value)} />
+          </Field>
+        ) : null}
+        <Field label="考试名称" htmlFor="study-goal-name">
+          <Input id="study-goal-name" value={examName} onChange={(e) => setExamName(e.target.value)} />
         </Field>
-        <Field label="目标分数" hint="220 - 710">
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={220}
-            max={710}
-            value={targetScore}
-            onChange={(e) => setTargetScore(e.target.value)}
-            className="tabular"
-          />
-        </Field>
+        <TargetScoreField id="study-goal-score" value={targetScore} onChange={(score) => { setTargetScore(score); setStatus(null); }} />
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-edge pt-4">
         <Button
           onClick={submit}
           loading={pending}
@@ -115,67 +146,117 @@ function GoalForm({
         >
           保存目标
         </Button>
-        {!dirty ? <span className="text-[12px] text-content-faint">没有修改</span> : null}
-        {status ? (
-          <span className={status.type === "ok" ? "text-[12px] text-accent" : "text-[12px] text-danger"}>
-            {status.message}
-          </span>
-        ) : null}
+        <EditStatus dirty={dirty} pending={pending} status={status} undo={() => {
+          setStatus(null);
+          setExamName(goal?.examName ?? defaults.examName);
+          setExamDate(activeDate);
+          setExamCountdownPaused(savedModePaused);
+          setTargetScore(String(goal?.targetScore ?? defaults.targetScore));
+        }} />
       </div>
-    </section>
+    </Panel>
   );
 }
 
-function PreferencesForm({ profile }: { profile: LearnerProfile }) {
+function PreferencesForm({ profile, today }: { profile: LearnerProfile; today: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [status, setStatus] = useState<{ type: "ok" | "err"; message: string } | null>(null);
 
   const [weekday, setWeekday] = useState(profile.preferences.weekdayMinutes);
   const [weekend, setWeekend] = useState(profile.preferences.weekendMinutes);
+  const savedWeeklyRestDay = profile.preferences.weeklyRestDay === undefined
+    ? DEFAULT_WEEKLY_REST_DAY
+    : profile.preferences.weeklyRestDay;
+  const savedRestDates = profile.preferences.restDates ?? [];
+  const [weeklyRestDay, setWeeklyRestDay] = useState(savedWeeklyRestDay);
+  const [restDates, setRestDates] = useState([...savedRestDates]);
+  const [newRestDate, setNewRestDate] = useState("");
 
   const dirty =
-    weekday !== profile.preferences.weekdayMinutes || weekend !== profile.preferences.weekendMinutes;
+    weekday !== profile.preferences.weekdayMinutes || weekend !== profile.preferences.weekendMinutes ||
+    weeklyRestDay !== savedWeeklyRestDay || restDates.join(",") !== savedRestDates.join(",");
+
+  function addRestDate() {
+    if (!isISODate(newRestDate) || newRestDate < today) return;
+    setRestDates([...new Set([...restDates, newRestDate])].sort());
+    setNewRestDate("");
+    setStatus(null);
+  }
 
   function submit() {
     setStatus(null);
-    const parsed = settingsPreferencesSchema.safeParse({ weekdayMinutes: weekday, weekendMinutes: weekend });
+    const parsed = settingsPreferencesSchema.safeParse({
+      weekdayMinutes: weekday,
+      weekendMinutes: weekend,
+      weeklyRestDay,
+      restDates,
+    });
     if (!parsed.success) {
       setStatus({ type: "err", message: parsed.error.issues[0]?.message ?? "输入无效" });
       return;
     }
     startTransition(async () => {
-      const result = await updatePreferencesAction(parsed.data);
-      if (!result.ok) {
-        setStatus({ type: "err", message: result.error });
-        return;
+      try {
+        const result = await updatePreferencesAction(parsed.data);
+        if (!result.ok) {
+          setStatus({ type: "err", message: result.error });
+          return;
+        }
+        setStatus({ type: "ok", message: "常规时间已保存，今日计划已重建。" });
+        router.refresh();
+      } catch {
+        setStatus({ type: "err", message: "暂时无法确认保存结果，当前修改仍在本页。请检查连接后再试。" });
       }
-      setStatus({ type: "ok", message: "常规时间已保存，今日计划已重建。" });
-      router.refresh();
     });
   }
 
   return (
-    <section>
-      <h2 className="mb-3 flex items-center gap-3 text-[15px] font-semibold tracking-tight text-content">
-        常规可投入时间
-        <span aria-hidden className="h-px flex-1 bg-edge" />
+    <Panel onChangeCapture={() => setStatus(null)}>
+      <h2 className="mb-4 flex items-center gap-2.5 text-lg font-semibold">
+        <CalendarClock className="size-5 text-accent" aria-hidden /> 常规可投入时间
       </h2>
       <p className="mb-4 text-[13px] leading-relaxed text-content-soft">
-        这是默认值，用来决定「今天应该排多少任务」。某天时间不同时，在 Today 页面直接调整即可，
-        不会影响这里的常规设置。
+        点蓝色时长可输入分钟数。每周合计已扣除固定休息日，不含临时调休和寒假强化安排。
       </p>
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="工作日每天" suffix={minutesLabel(weekday)}>
-          <MinuteChips value={weekday} onChange={setWeekday} />
+        <StudyTimeFields weekday={weekday} weekend={weekend} disabled={pending}
+          weeklyRestDay={weeklyRestDay} onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
+        <Field label="每周固定休息" htmlFor="study-weekly-rest" hint="春节初一会自动安排休息。">
+          <select
+            id="study-weekly-rest"
+            className={selectClassName}
+            value={weeklyRestDay ?? ""}
+            onChange={(event) => setWeeklyRestDay(event.target.value === "" ? null : Number(event.target.value))}
+          >
+            {restWeekdays.map((label, index) => <option key={label} value={index}>{label}</option>)}
+            <option value="">不设固定日期</option>
+          </select>
         </Field>
-        <Field label="周末每天" suffix={minutesLabel(weekend)}>
-          <MinuteChips value={weekend} onChange={setWeekend} />
+        <Field label="提前安排休息日期" htmlFor="study-rest-date" hint={restDates.includes(newRestDate) ? "这一天已在休息安排中。" : newRestDate && newRestDate < today ? "请选择今天或以后的日期。" : "选好日期，点击添加，再保存时间。"}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input id="study-rest-date" type="date" min={today} value={newRestDate} className="min-w-40 flex-1" onChange={(event) => setNewRestDate(event.target.value)} />
+            <Button variant="secondary" disabled={!isISODate(newRestDate) || newRestDate < today || restDates.includes(newRestDate)} icon={<Plus className="size-4" />} onClick={addRestDate}>
+              添加
+            </Button>
+          </div>
         </Field>
       </div>
+      {restDates.length > 0 ? (
+        <ul aria-label="已添加的休息日期" className="mt-3 flex flex-wrap gap-2">
+          {restDates.map((date) => (
+            <li key={date} className="reveal flex items-center gap-2 rounded-sm border border-edge bg-surface py-0.5 pl-3 text-[13px] text-content-soft">
+              <time dateTime={date}>{date.slice(0, 4)} 年 {formatDisplayDate(date)}</time>
+              <Button variant="ghost" size="sm" aria-label={`移除 ${date} 的休息安排`} onClick={() => { setStatus(null); setRestDates(restDates.filter((day) => day !== date)); }}>
+                移除
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-edge pt-4">
         <Button
           onClick={submit}
           loading={pending}
@@ -185,18 +266,43 @@ function PreferencesForm({ profile }: { profile: LearnerProfile }) {
         >
           保存时间
         </Button>
-        {!dirty ? <span className="text-[12px] text-content-faint">没有修改</span> : null}
-        {status ? (
-          <span className={status.type === "ok" ? "text-[12px] text-accent" : "text-[12px] text-danger"}>
-            {status.message}
-          </span>
-        ) : null}
+        <EditStatus dirty={dirty} pending={pending} status={status} undo={() => {
+          setStatus(null);
+          setWeekday(profile.preferences.weekdayMinutes);
+          setWeekend(profile.preferences.weekendMinutes);
+          setWeeklyRestDay(savedWeeklyRestDay);
+          setRestDates([...savedRestDates]);
+          setNewRestDate("");
+        }} />
       </div>
 
-      <Notice tone="info" className="mt-4">
-        Weekday 默认 {profile.preferences.weekdayMinutes} 分钟，weekend 默认{" "}
-        {profile.preferences.weekendMinutes} 分钟。低于 20 分钟会自动进入短日模式，只保留核心任务。
-      </Notice>
-    </section>
+    </Panel>
+  );
+}
+
+function EditStatus({ dirty, pending, status, undo }: {
+  dirty: boolean;
+  pending: boolean;
+  status: { type: "ok" | "err"; message: string } | null;
+  undo: () => void;
+}) {
+  if (pending) return null;
+  return (
+    <>
+      {dirty && (
+        <Button variant="ghost" icon={<RotateCcw className="size-4" aria-hidden />} onClick={undo}>
+          撤销修改
+        </Button>
+      )}
+      {status?.type === "err" ? (
+        <span className="text-sm text-danger" role="alert">{status.message}</span>
+      ) : dirty ? (
+        <span className="text-[13px] text-warn" role="status">尚未保存</span>
+      ) : status ? (
+        <span className="reveal inline-flex items-center gap-1.5 text-[13px] text-succ" role="status">
+          <CheckCircle2 className="size-4" aria-hidden />{status.message}
+        </span>
+      ) : <span className="text-[13px] text-content-faint">没有修改</span>}
+    </>
   );
 }

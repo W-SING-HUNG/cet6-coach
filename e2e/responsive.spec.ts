@@ -15,7 +15,7 @@ const VIEWPORTS = [
 ] as const;
 
 const ROUTES = [
-  { path: "/today", heading: /距离考试还有 \d+ 天/ },
+  { path: "/today", heading: /^(六级长期备考|距离考试还有 \d+ 天)$/ },
   { path: "/practice", heading: "练习" },
   { path: "/practice/papers", heading: "真题库" },
   { path: "/review", heading: "复习队列" },
@@ -66,17 +66,23 @@ test.describe("响应式与导航", () => {
       await expect(bottomNav.getByRole("link", { name: label })).toBeVisible();
     }
 
-    // 底部导航不得遮挡 Today 的主要 CTA
-    const startLink = page.getByRole("link", { name: "开始" }).first();
-    await expect(startLink).toBeVisible();
-    const startBox = await startLink.boundingBox();
-    const navBox = await bottomNav.boundingBox();
-    expect(startBox, "移动端未找到主要 CTA").not.toBeNull();
-    expect(navBox, "移动端未找到底部导航").not.toBeNull();
-    expect(
-      startBox!.y + startBox!.height,
-      "移动端主要 CTA 被底部导航遮挡",
-    ).toBeLessThanOrEqual(navBox!.y + 1);
+    // 学习日的主动作可能是开始练习、继续练习或复做错题。
+    if (await page.getByText("下一步", { exact: true }).isVisible()) {
+      const startLink = page.getByRole("region", { name: "接下来做什么" }).getByRole("link");
+      await expect(startLink).toBeVisible();
+      const startBox = await startLink.boundingBox();
+      const navBox = await bottomNav.boundingBox();
+      expect(startBox, "移动端未找到主要 CTA").not.toBeNull();
+      expect(navBox, "移动端未找到底部导航").not.toBeNull();
+      expect(
+        startBox!.y + startBox!.height,
+        "移动端主要 CTA 被底部导航遮挡",
+      ).toBeLessThanOrEqual(navBox!.y + 1);
+    } else {
+      await expect(page.getByRole("heading", {
+        name: /^(今天休息|今日计划已完成|今天能做的任务都完成了|今天暂时没有可开始的任务)$/,
+      })).toBeVisible();
+    }
 
     // 桌面端：顶部导航可见，底部导航隐藏
     await page.setViewportSize({ width: 1440, height: 900 });

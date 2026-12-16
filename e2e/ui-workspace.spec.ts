@@ -2,22 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shotViewport } from "./helpers";
 import { E2E_FIXTURE_PAPERS } from "./config";
 
-/**
- * 回答问题工作区（v2）的浏览器级验证。
- *
- * 与 `training.spec.ts` 的分工：那个文件守住 v1 就已确立的**闭环语义**
- * （作答 → 交卷 → 确定性判分 → 落库 → 回看），本文件守住 v2 新增的
- * **交互模型**：一题焦点、常驻导航、导航器、标记、选项排除、移动端分段。
- *
- * ── 数据诚实性 ──
- * 本文件涉及的试卷全部是 `test_fixture`（夹具构造器写死来源类型）。
- * 断言只针对**结构与状态**，不断言任何具体题目的答案 ——
- * 那既会让测试因夹具变化而假红，也会把答案写进可提交文件。
- *
- * ── 大题分配 ──
- * 与 training.spec.ts 一样，每条测试用**不同的大题**，避免同一份会话被前一条
- * 测试提交后变成"已完成"页面。缺口用 `matching` / `careful` 的**再练一次**会话补。
- */
 
 const PAPER_ID = E2E_FIXTURE_PAPERS[1].id; // 2024-12 set1
 
@@ -479,7 +463,6 @@ test.describe("回答工作区 v2：回看模式", () => {
     // 逐题导航仍在
     await expect(page.getByRole("button", { name: "下一题" }).first()).toBeVisible();
 
-    // 结果区必须包含确定性事实与诚实性边界
     await expect(page.getByText(/正确答案|你的作答/).first()).toBeVisible();
     await expect(page.getByText(/还不足以判断某个能力上的原因/).first()).toBeVisible();
 

@@ -30,7 +30,7 @@ function parseArgs(argv: string[]): { commit: boolean; json: boolean; only: stri
 }
 
 function printReport(report: CourseImportReport, commit: boolean, written: number): void {
-  console.log("CET-6 Coach · 课程包导入");
+  console.log("Summit Six · 课程包导入");
   console.log(`内容根：${report.contentRoot}`);
   console.log(`课程目录：${report.coursesDir}`);
   // 措辞必须**字面为真**：dry-run 连 schema 都不写（只读连接，迁移不可达）。
@@ -42,7 +42,6 @@ function printReport(report: CourseImportReport, commit: boolean, written: numbe
   );
   console.log("");
 
-  // v8 库的诚实说明：预演的"新增 N 份"是**将要发生**的后果，不是当前库状态。
   if (!report.courseIndexActivated && report.discovered > 0) {
     console.log(
       "说明：本库尚未激活课程层（没有 course_package 表），因此课程索引当前必然为空 —— " +
@@ -50,8 +49,8 @@ function printReport(report: CourseImportReport, commit: boolean, written: numbe
     );
     if (!commit) {
       console.log(
-        "      `--commit` 会先执行**增量** v8 → v9 迁移（建课程层三张表与只追加触发器），" +
-          "再在**同一个事务**内写入课程索引。迁移是**提交动作的一部分**，不在预演中发生。",
+        "      `--commit` 会先把数据库结构升级到当前版本，建立课程层表与只追加触发器，" +
+          "再在一个事务内写入这批课程索引。预演保持原有数据库结构。",
       );
     }
     console.log("");
@@ -130,20 +129,6 @@ function printReport(report: CourseImportReport, commit: boolean, written: numbe
 function main(): void {
   const { commit, json, only } = parseArgs(process.argv.slice(2));
 
-  /*
-   * ── 只读路径与写入路径在这里**分岔**（本次修复的核心）──
-   *
-   * 早先无论是否 `--commit` 都先调 `getRepositories()`，而它经由
-   * `getDb()` → `openDatabase()` 执行 PRAGMA + 建表 + 迁移 + 写
-   * `schema_meta.schema_version`。**打开本身就是写** ——
-   * 于是一条自称"预演（dry-run，不写数据库）"的命令会在 v8 库上把它迁移掉。
-   *
-   * 现在：
-   * - 未 `--commit` ⇒ `getReadOnlyRepositories()`（只读连接，迁移在原理上不可达）；
-   * - `--commit`    ⇒ `getRepositories()`（显式请求数据库变更，有权触发迁移）。
-   *
-   * 这不是"打开之后小心别写"，而是**只读路径不具备写入能力**。
-   */
   const repos = commit ? getRepositories() : getReadOnlyRepositories();
 
   const plan = planCourseImport(repos, { only: only.length > 0 ? only : undefined });

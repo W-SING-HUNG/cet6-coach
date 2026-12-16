@@ -1,50 +1,3 @@
-/**
- * 人工分段计划（Manual Segmentation Plan）—— **本地人工结构输入**。
- *
- * ── 它在流水线里的位置（这是本模块最重要的一句话）──
- *
- *   源字节 → 正常本地抽取 → 自动分段尝试
- *     → **【需要时】人工分段计划** → 确定性候选重生成
- *     → 正常校验和绑定的 review.json → 既有晋升/导入/建链
- *
- * **这不是第二套复核机制。**
- *
- * | | 分段计划（本模块） | review.json |
- * | --- | --- | --- |
- * | 是什么 | 生成候选的**输入** | 对已生成候选的**验收记录** |
- * | 何时写 | 自动分段不足时（人类定结构） | 候选生成之后（人类核对） |
- * | 绑定 | 源快照 + 资产校验和 + 计划自身校验和 | 候选校验和 |
- * | 能改候选结构吗 | **它就是结构来源** | **绝不能**（那会让校验和脱钩） |
- *
- * 两条语义因此必须始终成立：
- *
- * - **计划不产生 verified，也不晋升任何东西。** 它只是一份结构输入；
- *   用完仍然要人工签 `review.json`，仍然要走既有的门禁。
- * - **绝不用复核决定反向改写候选结构。** 复核只做裁决，不做重组；
- *   要改结构就改**计划**然后**重新生成候选**。
- *
- * ── 为什么不复用 `review.json` 承载结构 ──
- *
- * `review.json` 绑定的是**候选校验和**。若允许它携带结构改动，就会出现
- * 一个自指的死结：改结构 ⇒ 候选校验和变 ⇒ 复核立刻陈旧 ⇒ 无法应用。
- * 而"在复核阶段自动重组候选"（另一种绕法）等于在复核者背后改写一份
- * 已绑定校验和的候选 —— 这与既有 F9 语义直接冲突。
- * 因此结构输入必须发生在**候选生成之前**，且形态是一份**独立输入**。
- *
- * ── 研究依据（只取原则，不引入任何依赖）──
- *
- * | 来源 | 采纳的原则 |
- * | --- | --- |
- * | Unstructured `by_title` | 边界来自**文档结构**；长度只是打包约束，不是语义边界 |
- * | Unstructured `multipage_sections=True` | **页边界默认不是分段边界** |
- * | Docling `ProvenanceItem` | 结构 = 指向源件的**页码 + 位置指针**，不是正文副本 |
- * | Docling `content_layer` | 家具内容应被**标注**（FURNITURE），而不是被静默丢弃 |
- * | Docling `DocumentOrigin.binary_hash` | 计划必须绑定**源字节身份** |
- * | Label Studio | 人工修正必须成为**显式、可复现的数据**，而不是隐式改写 |
- * | Label Studio（反面） | 它**没有**文档版本字段、**没有**陈旧检测 —— 这项工作必须自己做 |
- *
- * 刻意**不**采纳：DocLang 把正文内嵌进注释文件（那会制造第二个真相来源）。
- */
 
 import { createHash } from "node:crypto";
 import { stableStringify } from "@/content/pipeline/fingerprint";
@@ -54,14 +7,6 @@ import type { CourseSegmentKind } from "@/domain/course";
 // 契约版本与文件名
 // ---------------------------------------------------------------------------
 
-/**
- * 分段计划的**契约版本**。
- *
- * 与课程 manifest 的 `schemaVersion` 同一套推理：它是**文件形状**版本，
- * 不是"这份计划的内容变了"。形状/字段含义变化时才递增。
- *
- * 版本不认识 ⇒ **失败关闭**（绝不按旧契约猜测着解读）。
- */
 export const SEGMENTATION_PLAN_SCHEMA_VERSION = 1;
 
 /** 本实现能够解析的计划契约版本集合。 */
@@ -77,23 +22,6 @@ export const SUPPORTED_SEGMENTATION_PLAN_SCHEMA_VERSIONS = [SEGMENTATION_PLAN_SC
  */
 export const SEGMENTATION_PLAN_FILENAME = "segmentation-plan.json";
 
-/**
- * 计划里每条范围可以承担的**语义通道**。
- *
- * V1 只需要支撑 `translation_passage`，因此通道恰好是任务书要求的那几类：
- *
- * | 通道 | 落到哪 | 语义 |
- * | --- | --- | --- |
- * | `source` | `segment.text` | 课程**原文**（翻译材料里是中文原文） |
- * | `reference_translation` | `segment.referenceTranslation` | 课程**参考译文** |
- * | `notes` | `segment.notes` | 讲解 / 语言点 |
- * | `ignored_furniture` | **不进入任何通道** | 页眉页脚等非内容家具，**显式**忽略 |
- *
- * `ignored_furniture` 是本设计里唯一"允许丢内容"的地方 ——
- * 而它**必须由人显式声明**。工具**绝不**因为某行重复就自行推断"这是页眉"。
- * 这条是覆盖率要求的落点：一条行要么被某个段落的某个通道接住，
- * 要么被**人**标成家具；此外没有第三种出路。
- */
 export const PLAN_CHANNEL_KINDS = [
   "source",
   "reference_translation",
@@ -111,25 +39,6 @@ export const CONTENT_CHANNEL_KINDS = PLAN_CHANNEL_KINDS.filter(
 // 计划的数据形态
 // ---------------------------------------------------------------------------
 
-/**
- * 一个**结构选择器**（structural selector）。
- *
- * ── 为什么是"资产键 + 页号 + 页内行序号"而不是自由文本 ──
- *
- * 任务书明确要求：**不得用自由文本匹配作为边界身份的主要判据。**
- * 理由是它会静默漂移 —— 改一个空格、换一次 PDF 抽取器、或源件里同一句话
- * 出现两次，都会让"匹配到的位置"悄悄变成另一处，而没有任何报错。
- *
- * 因此选择器只引用**既有抽取产物**里已经稳定的坐标：
- *
- * - `assetKey`：既有 `SourceAsset.assetKey`（确定性、纯 ASCII、含路径哈希）；
- * - `page`：既有 `ExtractedPage.page`（1 起）；
- * - `lineStart` / `lineEnd`：`ExtractedPage.lines[]` 的**页内**下标（1 起，闭区间）。
- *
- * 这些坐标对**同一份源字节**是确定的、可复现的，且能被独立核对
- * （复核者可以按坐标回源数到那一行）。它们**不**保证对另一份源字节仍指同一内容 ——
- * 而那正是计划必须绑定源摘要的原因（见下）。
- */
 export interface PlanLineRange {
   /** 既有清点产出的资产键。 */
   assetKey: string;
@@ -149,32 +58,6 @@ export interface PlanAssignment {
   note: string | null;
 }
 
-/**
- * 一个**人工定义的分段单元**。
- *
- * ── 通道基数（V1 契约，必须显式且自洽）──
- *
- * 一个单元里，每个通道可以有**多个**范围，而不是只能一条：
- *
- * | 通道 | 基数 | 为什么 |
- * | --- | --- | --- |
- * | `source` | **≥ 1** | 一个翻译单元没有原文是自相矛盾的 |
- * | `reference_translation` | 0 或更多 | 任务书要求"**不要强迫每个单元都有参考译文**" |
- * | `notes` | 0 或更多 | 讲解可以分成若干互不相邻的片段 |
- * | `ignored_furniture` | 0 或更多 | 家具可以分散在多页 |
- *
- * **为什么允许多个范围**：一个语义通道完全可能**跨页**或被页面上的其他结构
- * 打断（例如原文在 p1 与 p3，中间夹着参考译文）。只允许一条会让那种材料
- * 根本无法被正确标注。
- *
- * 由此产生两条不可动摇的推论：
- *
- * 1. **投影必须把某个通道的每一个范围都拼进去**（按源文档顺序），
- *    绝不能用 `find()` 只取第一条 —— 那会静默丢掉第二条范围的内容。
- * 2. **抽取出的每一行最多只能有一个最终归属**（见 `resolvePlanContent`）。
- *    同一个单元、同一个通道里的两个范围只要重叠，就属于"同一行被指派了两次"
- *    —— **失败关闭**，绝不静默去重。去重会让"计划说了一件事、系统做了另一件事"。
- */
 export interface PlanUnit {
   /** 人可读的单元标题（会成为候选段标题）。 */
   title: string;
@@ -183,12 +66,6 @@ export interface PlanUnit {
   assignments: PlanAssignment[];
 }
 
-/**
- * 计划的**绑定信息**（身份与陈旧语义的落点）。
- *
- * 全部字段都是"这份计划是针对哪一份东西写的"的显式声明。
- * 任一不匹配 ⇒ 计划陈旧 ⇒ **失败关闭**，绝不把旧选择器静默套到新源上。
- */
 export interface SegmentationPlanBinding {
   /** 课程 id。 */
   courseId: string;
@@ -230,24 +107,6 @@ export interface SegmentationPlanFile {
 // 计划校验和（身份）
 // ---------------------------------------------------------------------------
 
-/**
- * 计划里**参与身份**的部分。
- *
- * ── 哪些字段被**刻意排除** ──
- *
- * - `author` / `createdAt` / `reason`：审计元数据。同一个人隔一天把同样的
- *   结构重存一次，**不应当**变成一份不同的结构输入 —— 那会让候选校验和无谓地变，
- *   进而让已经签好的复核凭空陈旧。这与既有"审计元数据不参与语义身份"的
- * 原则一致。
- *
- * 保留的是**真正决定候选结构**的东西：契约版本、绑定、单元与它们的范围。
- *
- * ── 为什么需要它 ──
- *
- * 任务书要求："改变人的结构输入**必须**改变候选身份"。
- * 因此计划校验和会进入候选证据；候选校验和随之变化 ⇒
- * 已签署的复核自动陈旧 ⇒ 必须对新结构重新复核。**绝不自动沿用旧决定。**
- */
 export function segmentationPlanDigest(plan: SegmentationPlanFile): string {
   const canonical = {
     schemaVersion: plan.schemaVersion,
@@ -289,12 +148,6 @@ export interface PlanValidationIssue {
   detail: string;
 }
 
-/**
- * 计划问题的**稳定错误码**。
- *
- * 它是机器可读分类，因此 UI 与门禁可以按类型措辞，而不必去解析人写的句子。
- * 自动化侧只允许看到这些**码与计数**（安全元数据），**绝不**看到正文。
- */
 export type PlanValidationCode =
   | "plan_not_object"
   | "plan_schema_version_missing"
@@ -663,7 +516,6 @@ export interface PlanSourceView {
   >;
 }
 
-/** 一个**内容行坐标**（只有页码与行号，**绝不含正文**）。 */
 export interface PlanLineRef {
   assetKey: string;
   page: number;
@@ -692,33 +544,9 @@ export interface ResolvedPlanUnit {
   index: number;
   title: string;
   kind: CourseSegmentKind;
-  /**
-   * 通道 → 该通道的范围列表，**已按源文档顺序排序**。
-   *
-   * 列表而不是单值：一个语义通道可以跨页或被其他结构打断。
-   * 任何消费方都必须**遍历整个列表**，绝不能用 `find()` 只取第一条。
-   */
   assignmentsByChannel: Record<PlanChannelKind, ResolvedPlanAssignment[]>;
 }
 
-/**
- * **规范解析结果**（canonical resolved representation）。
- *
- * ── 为什么必须有这一个结构（本模块最重要的一条纪律）──
- *
- * 早先的实现让**五条路径各自推导一遍**计划的结构：
- * 校验按 `assignments` 迭代、覆盖率另算一张 claim 表、计数再扫一遍、
- * 投影用 `find()` 取第一个 `reference_translation`、证据又读计数。
- * 五份推导必然漂移，而漂移的后果已经实测过：
- *
- * - 计划里两条 `reference_translation` 范围都被"算作已指派"，
- *   但投影只消费了第一条 ⇒ **第二条的内容静默消失**，而覆盖率还报"完整"；
- * - 同一单元同一通道的两个**重叠**范围被判成"幂等"，
- *   而投影把两个范围都拼进去 ⇒ **重叠的行被写了两遍**（7 行变 8 行）。
- *
- * 因此现在**只有一处推导**：本结构。校验、覆盖率、通道计数、投影、
- * 候选证据全部从它派生。任何"再算一遍"的写法都是缺陷。
- */
 export interface ResolvedPlanContent {
   /**
    * 计划针对的**唯一**表示资产（V1 单资产契约）。
@@ -776,21 +604,6 @@ export function planLineKey(assetKey: string, page: number, line: number): strin
   return `${assetKey}\u0000${page}\u0000${line}`;
 }
 
-/**
- * 内容层校验：绑定新鲜度 → 选择器合法性 → 重叠 → **覆盖率**。
- *
- * ── 覆盖率为什么必须在这里失败关闭 ──
- *
- * 任务书把这条列为关键边界：**人工分段绝不能静默丢内容。**
- * 一段被漏掉的行会让课程包在一个看不见的地方缺内容 —— 而"缺的那部分"
- * 恰恰可能是学习者最需要的一题。因此规则是：
- *
- * > 每一行要么落在某个单元的某个通道里，要么被**人**显式标成
- * > `ignored_furniture`。**没有第三种出路。**
- *
- * 特别注意：工具**绝不**因为"这一行在别的页也出现过"就自行判定它是页眉 ——
- * 重复是**线索**，不是**决定**。必须有人把它标成家具。
- */
 export function validatePlanContent(
   plan: SegmentationPlanFile,
   source: PlanSourceView,
@@ -808,39 +621,6 @@ export function validatePlanContent(
   };
 }
 
-/**
- * **把计划解析为唯一一份规范结构**（canonical resolved representation）。
- *
- * 这是计划内容层判定的**唯一实现**：绑定新鲜度、选择器越界、重叠、
- * 覆盖率、通道计数全部在这里一次算完，结果装在 `ResolvedPlanContent` 里。
- * 校验、投影、候选证据都消费同一个结果，不再各自推导。
- *
- * ── 三条失败关闭判据 ──
- *
- * 1. **绑定**：源摘要 / 资产校验和 / 课程 id 任一不符 ⇒ 坐标在这份源上无意义。
- * 2. **越界**：页无文本层 / 页号越界 / 行号越界 ⇒ 选择器取不到那一行。
- * 3. **重叠**：**任何**两个范围覆盖到同一行 ⇒ 失败关闭。
- *
- * ── 重叠为什么**连"同单元同通道"也不放过** ──
- *
- * 早先的实现把"同单元同通道的重复范围"当作幂等（UI 重复提交）而放行，
- * 但投影会把两个范围**都**拼进同一段正文 ⇒ 重叠的行被写两遍。
- * 实测形态：7 个不同行变成 notes 计数 8。
- *
- * 一条计划是**一份关于结构的声明**。同一个通道里的两个范围重叠，
- * 意味着这份声明对那几行说了两次 —— 系统无从知道人想要一次还是两次。
- * 静默去重等于**替人猜**，而猜错会让课程内容量错误。
- * 因此 V1 的不变量收紧为：
- *
- * > **每一行抽取内容最多只有一个最终归属。**
- *
- * 这也正是覆盖率判据的同一句话（"每一行要么落在某个通道里、要么被显式标为家具"），
- * 只是从"至少一次"补齐为"恰好一次"。因此**精确重复的范围必须由人去删掉一条** ——
- * UI 会阻止明显的重复，但**服务端与领域层始终是权威判据**。
- *
- * 刻意**不做**"静默去重"：那会掩盖一份自相矛盾的计划，
- * 而它恰恰是"人以为系统按自己的结构跑了、实际没有"这类静默分叉的来源。
- */
 export function resolvePlanContent(plan: SegmentationPlanFile, source: PlanSourceView): PlanContentResolution {
   const issues: PlanValidationIssue[] = [];
 
@@ -1115,7 +895,7 @@ export function resolvePlanContent(plan: SegmentationPlanFile, source: PlanSourc
       where: "<coverage>",
       detail:
         `**有 ${unassigned.length} 行抽取内容没有被任何指派接住**。` +
-        `人工分段绝不能静默丢内容：每一行要么落在某个单元的某个通道里，` +
+        `请确保所有行都有归属。每一行要么落在某个单元的某个通道里，` +
         `要么被**人**显式标为 \`ignored_furniture\`。` +
         `注意工具**不会**因为某行在多页重复就自行判定它是页眉 —— ` +
         `"这是家具"必须由人明确声明。` +
@@ -1123,14 +903,6 @@ export function resolvePlanContent(plan: SegmentationPlanFile, source: PlanSourc
     });
   }
 
-  /*
-   * ── 6) 计数：**从 `claimByLine` 派生**（不是再扫一遍 assignments）──
-   *
-   * 这是 F2 的关键落点：早先计数按 assignments 累加，
-   * 于是"两条 reference_translation 范围"被算作两段内容，
-   * 而投影只消费了第一条 —— 计数与投影对不上，覆盖率却报"完整"。
-   * 现在两者读的是同一张 claim 表。
-   */
   let furnitureLineCount = 0;
   let assignedLineCount = 0;
   for (const entry of claimByLine.values()) {
@@ -1189,17 +961,6 @@ export interface PlanParseResult {
   plan: SegmentationPlanFile | null;
 }
 
-/**
- * 解析计划文件的原始文本。
- *
- * 与既有 F-D 同一套纪律：坏 JSON 是**可预期的失败状态**，不是崩溃。
- * 一份被截断的计划必须产出一个明确的 invalid 结论，其后果是确定的：
- * 候选生成拒绝它、门禁不 PROMOTABLE、零晋升、零建链、**不碰数据库**。
- *
- * 注意：**解析失败时绝不回退到自动分段并当作无事发生。**
- * 那会让"我明明写了计划"与"系统按自动结果跑"两个事实悄悄分叉 ——
- * 操作者以为自己的结构生效了，实际没有。
- */
 export function parseSegmentationPlan(raw: string): PlanParseResult {
   let parsed: unknown;
   try {

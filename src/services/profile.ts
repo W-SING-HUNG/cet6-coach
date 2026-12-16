@@ -1,8 +1,9 @@
 import { contentRepository, type ContentItem } from "@/content";
-import { getGradingProvider } from "@/ai";
-import { applyVocabularyInfluence, deriveRecommendations, deriveUnassessedNotices, toMastery } from "@/domain/scoring";
+import { getGradingProvider } from "@/grading";
+import { needsHumanReview, objectiveTags, planningEvidence, practiceTagLabel } from "@/domain/profile-evidence";
+import { deriveRecommendations, deriveUnassessedNotices, toMastery } from "@/domain/scoring";
 import type { AssessmentStatus } from "@/domain/types";
-import type { DimensionResult, StudyTask, Weakness } from "@/domain/models";
+import type { StudyTask, Weakness } from "@/domain/models";
 import type { Skill } from "@/domain/types";
 import type { Repositories } from "@/repositories/ports";
 import { addDays, nowISO, todayISO } from "@/lib/date";
@@ -36,7 +37,8 @@ export function applyPracticeEvidence(repos: Repositories, profileId: string, ev
   let touched = false;
 
   for (const item of evidence) {
-    if (item.total === 0) continue;
+    if (needsHumanReview(item.skill) || !Number.isInteger(item.total) || item.total < 1 ||
+        !Number.isInteger(item.correct) || item.correct < 0 || item.correct > item.total) continue;
     const current = skills[item.skill];
     if (!current) continue;
     // 未评估模块不得被训练证据悄悄变成"已评估"：
@@ -68,26 +70,9 @@ export function applyPracticeEvidence(repos: Repositories, profileId: string, ev
   if (!touched) return profile;
 
   // 重新计算训练权重，使计划真正跟随训练表现变化。
-  const dimensionResults: DimensionResult[] = Object.keys(skills).map((key) => {
-    const skill = key as Skill;
-    const state = skills[skill];
-    return {
-      dimension: skill,
-      rawScore: state.score,
-      adjustedScore: state.score,
-      mastery: state.mastery,
-      confidence: state.confidence,
-      status: state.status,
-      unassessedReason: state.unassessedReason,
-      gradedItems: state.evidenceCount,
-      skippedItems: 0,
-      evidence: [],
-    };
-  });
-
-  const influenced = applyVocabularyInfluence(dimensionResults);
-  const recommendations = deriveRecommendations(influenced);
-  const unassessedNotices = deriveUnassessedNotices(influenced);
+  const current = planningEvidence(skills, profile.dimensions);
+  const recommendations = deriveRecommendations(current);
+  const unassessedNotices = deriveUnassessedNotices(current);
 
   return repos.skillProfile.save(profileId, {
     skills,
@@ -101,9 +86,7 @@ export function applyPracticeEvidence(repos: Repositories, profileId: string, ev
 }
 
 /**
- * 从错误标签里提炼训练型弱点。
- * 当某个模块的近期错误达到阈值时，追加一条 source: "practice" 的弱点，
- * 下一次生成计划时会通过 recommendations 提高该模块的训练权重。
+ * 同一题型在不同练习中答错才作为复查线索。标签来自题库，不能自动确认错因。
  */
 export function recordPracticeWeaknesses(
   repos: Repositories,
@@ -111,22 +94,25 @@ export function recordPracticeWeaknesses(
   skill: Skill,
   errorTags: string[],
 ): Weakness[] {
+  if (needsHumanReview(skill) || !errorTags.length) return [];
   const profile = repos.skillProfile.get(profileId);
   if (!profile) return [];
 
-  const attempts = repos.records.listRecentAttempts(profileId, 40).filter((a) => !a.correct);
-  const tagCounts = new Map<string, number>();
-  for (const attempt of attempts) {
-    for (const tag of attempt.errorTags) {
-      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+  const sourceTasks = new Map<string, Set<string>>();
+  for (const attempt of repos.records.listRecentAttempts(profileId, 40)) {
+    for (const tag of objectiveTags(attempt)) {
+      const sources = sourceTasks.get(tag) ?? new Set<string>();
+      // 早期记录可能没有 taskId，按内容编号合并，避免把同一组题当作多次训练。
+      sources.add(attempt.taskId ? "task:" + attempt.taskId : "content:" + attempt.contentItemId);
+      sourceTasks.set(tag, sources);
     }
   }
 
   const existing = new Map(profile.weaknesses.map((w) => [w.id, w]));
-  let added: Weakness[] = [];
+  const added: Weakness[] = [];
 
-  for (const tag of errorTags) {
-    const count = tagCounts.get(tag) ?? 0;
+  for (const tag of new Set(errorTags)) {
+    const count = sourceTasks.get(tag)?.size ?? 0;
     if (count < 2) continue;
     const id = `practice:${tag}`;
     if (existing.has(id)) continue;
@@ -134,12 +120,12 @@ export function recordPracticeWeaknesses(
       id,
       dimension: skill,
       affectedSkills: [skill],
-      label: `重复出错：${tag}`,
-      detail: `该错因在最近的练习中出现了 ${count} 次。计划已相应提高该模块的训练占比。`,
+      label: `待复查题型 · ${practiceTagLabel(tag)}`,
+      detail: `记录时发现 ${count} 组练习中的错题带有这个标签。请对照原题核实是否犯了同样的错误。`,
       severity: count >= 4 ? 3 : 2,
       source: "practice",
     };
-    added = [...added, weakness];
+    added.push(weakness);
   }
 
   if (added.length === 0) return [];

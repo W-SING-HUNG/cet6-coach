@@ -8,36 +8,6 @@ import {
   type RmSyncCallSite,
 } from "./support/source-structure";
 
-/**
- * 删除目标识别的**独立门禁**：别名解析、目标三分类、无法解析时失败关闭。
- *
- * ── 它守的那个缺口 ──
- *
- * 早先判据对 `rmSync` 的实参做**子串匹配**：
- *
- *     markers.some((m) => call.firstArgument.includes(m))
- *
- * 于是只要实参不是直接写出来的共享路径，那条删除就**根本不进入**判定：
- *
- *     const t = E2E_A3_CONTENT_ROOT;
- *     rmSync(t, { recursive: true, force: true });   // 被完全跳过，门禁全绿
- *
- * 这是 fail-open：一条无保护的共享目录删除可以静默通过。
- *
- * ── 本文件确立的三分类 ──
- *
- * | 分类 | 处置 |
- * | --- | --- |
- * | `shared` | 必须通过授权检查；无授权 ⇒ 违规 |
- * | `exclusive` | 放行（已登记的独占合成路径） |
- * | `unresolved` | **违规**（失败关闭，不跳过、不当安全） |
- *
- * ── 为什么 `exclusive` 必须显式登记 ──
- *
- * 若用"没命中共享标记就算独占"，任何拼写错误或新增路径都会自动放行 ——
- * 那只是把 fail-open 挪了个位置。因此独占路径逐个列在 `DEFAULT_MARKERS`
- * 里，未登记的一律 `unresolved`。
- */
 
 const SHARED = DEFAULT_MARKERS.shared;
 const GUARD = "E2E_RESET_DB";
@@ -51,10 +21,6 @@ function auditOne(source: string, fileName = "probe.ts"): { audit: ReturnType<ty
 
 describe("删除目标识别 · 标识符别名", () => {
   it("**红**：无保护的 const 别名共享路径删除必须 FAIL（判据曾经的缺口）", () => {
-    /*
-     * 这是本轮要修的那一条原文。修复前 `calls` 是 0 —— 那条删除连
-     * 判定范围都没进入，门禁静默通过。
-     */
     const { audit, call } = auditOne(
       `const t = E2E_A3_CONTENT_ROOT;
 rmSync(t, { recursive: true, force: true });`,
@@ -234,10 +200,6 @@ describe("删除目标识别 · 真实生产启动器", () => {
   }
 
   it("A3 启动器的共享删除确实被识别（非空断言）", () => {
-    /*
-     * 若解析整体失效，上面每条都会"0 违规"通过。这条钉住最关键的实例：
-     * `e2e-server-a3.ts` 里必须真的被识别出共享路径删除。
-     */
     const source = readFileSync(join(process.cwd(), "scripts/e2e-server-a3.ts"), "utf8");
     const audit = auditSharedRmSync(source, SHARED, GUARD, "scripts/e2e-server-a3.ts");
 
@@ -275,35 +237,6 @@ describe("删除目标识别 · 分类本身不改变授权语义", () => {
   });
 });
 
-/**
- * 可变别名绕过（本轮修复的漏洞）。
- *
- * ── 缺陷形态 ──
- *
- * 判据依赖"从标识符找到它的 const 声明，读初始化表达式"。但早先的实现
- * **没有核对声明是不是不可变的**：
- *
- *     let target = E2E_A3_SOURCE_ROOT;   // 初始化看起来像独占
- *     target = E2E_A3_CONTENT_ROOT;      // 之后被改成共享路径
- *     rmSync(target, ...);               // 仍按"独占"放行 —— violations=0
- *
- * 这是 fail-open 的典型形态：门禁读的是**初始化那一刻**的值，而实际删除
- * 发生在**重新赋值之后**。
- *
- * ── 修法 ──
- *
- * 只有 `const` 声明才可能作为别名链的一环；`let` / `var` 一律
- * `unresolved`（失败关闭）。这依赖 `NodeFlags.Const` 这个 AST 权威表示，
- * 而不是关键字文本匹配。
- *
- * 刻意**不做**赋值分析：判断"后面有没有条件赋值"需要真正的控制流分析
- * （条件分支、循环、try/catch、闭包捕获），而本门禁的职责是"证明目标
- * 必然是什么"，不是"尽力推断"。拒绝所有可变别名的代价是极少数误报，
- * 放行一个漏报的代价是删掉另一个实例正在读的目录。
- *
- * 实测确认：全部真实启动器的删除目标都是直接常量或 `const` 别名，
- * 因此这条严格规则不阻断任何现有启动器。
- */
 describe("删除目标识别 · 可变别名必须失败关闭", () => {
   it("**A. 红**：let 初始为 exclusive、之后改成 shared ⇒ 必须拒绝", () => {
     const { audit, call } = auditOne(
@@ -423,12 +356,6 @@ rmSync(b, { recursive: true, force: true });`,
   });
 
   it("**H. 红**：不同作用域同名变量不得被误识别为同一声明", () => {
-    /*
-     * 早先的查找在每个祖先块里用 `forEachChild` 深搜，于是内层块里的
-     * 同名声明会被外层的引用"看见"。结果：引用的其实是外层的
-     * `E2E_A3_CONTENT_ROOT`（共享、无授权），却被判成内层的
-     * `E2E_A3_SOURCE_ROOT`（独占）而放行。
-     */
     const { audit, call } = auditOne(
       `if (true) {
   const t = E2E_A3_SOURCE_ROOT;

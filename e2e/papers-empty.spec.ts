@@ -2,16 +2,6 @@ import { test, expect } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, chooseFirstOptionPerGroup, hasChoices, hasTextarea, SAMPLE_ESSAY, shot } from "./helpers";
 import { E2E_EMPTY_BASE_URL } from "./config";
 
-/**
- * 私有内容库为**空**时的诚实空状态（第二个服务器实例：端口 3200，独立数据库与内容根）。
- *
- * 为什么必须用独立实例而不是在同一实例里造一个"空"分支：
- * 内容根是进程级环境变量。要验证产品在真实空库下的行为，
- * 就必须真的有一个内容根不存在的运行实例。
- *
- * 本文件同时验证一条内容策略硬约束：
- * **空库时绝不出现任何伪造的真题**（例如为了截图好看塞一份「2025 真题」）。
- */
 
 const EMPTY = E2E_EMPTY_BASE_URL;
 
@@ -21,8 +11,8 @@ async function onboardOnEmptyInstance(page: import("@playwright/test").Page): Pr
   await page.waitForLoadState("networkidle");
 
   if (page.url().includes("/onboarding")) {
-    await page.locator("#examDate").waitFor();
-    await page.getByRole("button", { name: /开始诊断|保存并进入诊断/ }).click();
+    await expect(page.getByRole("radio", { name: "先学习，日期待定" })).toBeChecked();
+    await page.getByRole("button", { name: "开始诊断" }).click();
     await expect(page).toHaveURL(/\/diagnostic$/, { timeout: 30_000 });
 
     for (let guard = 0; guard < 40; guard += 1) {
@@ -63,30 +53,8 @@ test.describe("空私有内容库：诚实的空状态", () => {
     await expect(page.getByText(/这是真实状态，不是功能缺失/)).toBeVisible();
     // 必须给出可操作的下一步与目录位置
     await expect(page.getByText("pnpm content:validate")).toBeVisible();
-    await expect(page.getByText("pnpm content:import")).toBeVisible();
-    /*
-     * ── 这里曾经断言页面显示**当前实例真实使用的**绝对内容目录 ──
-     *
-     * 原断言（F-2 修复前）：
-     *
-     *     await expect(page.getByText(/not-created/)).toBeVisible();
-     *     await expect(page.getByText(/cet6[\\/]papers/)).toBeVisible();
-     *
-     * 它要求服务层把 `getPapersDir()` 的本机绝对路径渲染进 HTML。独立评审
-     * F-2 指出那是一条真实的泄漏面：盘符、用户名、安装位置因此进入浏览器，
-     * 而 README 承诺"every path in the UI and in error messages is sanitised"。
-     *
-     * 换成**更强的一对判据**，而不是把断言删掉了事：
-     *
-     *   ① 产品级指引仍然在（用户知道该把文件放到内容根的哪个子目录）；
-     *   ② 页面上**不存在任何**绝对路径形态 —— 不是"不含我们预期的那个"，
-     *      而是"一个都不含"。第 ② 条比原断言更强：原断言只验证"显示了
-     *      正确的路径"，新断言验证"任何路径都不显示"。
-     *
-     * 第 ② 条覆盖三种形态：Windows 盘符、POSIX 用户主目录、UNC。
-     * 用 Playwright 拿到的 innerText 判定，因此它检查的是**渲染结果**，
-     * 不是源码 —— 与 check-client-bundle 检查构建产物是同一条纪律。
-     */
+    await expect(page.getByText("pnpm content:import", { exact: true })).toBeVisible();
+    await expect(page.getByText("pnpm content:import --commit", { exact: true })).toBeVisible();
     const emptyStateText = await page.locator("body").innerText();
     // ① 产品级指引：内容根下的固定子路径。
     await expect(page.getByText(/cet6[\\/]?papers|private-content/).first()).toBeVisible();

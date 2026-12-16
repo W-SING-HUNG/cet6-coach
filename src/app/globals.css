@@ -1,115 +1,82 @@
-/*
- * 源检测范围：**只扫 `src/`**，不扫仓库里的其它文本。
- *
- * 为什么必须限定 —— Tailwind v4 把源文件当**纯文本**扫描：只要某个 token
- * 长得像工具类，它就生成对应 CSS。工程文档（`docs/`、根目录 md）
- * 里的说明性文字因此会被当成真实用法。当正文为了举例而写出一个「语法上
- * 不完整」的任意值工具类时，生成的声明本身就是非法的，PostCSS 直接解析
- * 失败 —— dev 与 build 一起挂掉。
- *
- * 文档不是运行时，**不应当能影响构建产物**。
- *
- * 为什么用白名单而不是黑名单：黑名单必须逐个排除 `.opc`、`docs` 以及
- * 以后新增的任何一个文档文件，漏掉一个就复发。`source("..")` 相对
- * **本文件所在目录**（`src/app/`）解析，即 `src/` —— 唯一可能含有
- * 真实工具类的树。注意：路径相对样式表，不是项目根。
- *
- * 影响面：`src/` 之外没有任何被真实组件引用的工具类，因此下面这条
- * 只改「扫哪些文件」，不改任何产品视觉行为。
- */
+/* Tailwind 仅扫描 src，排除说明文档中的 CSS 示例。 */
 @import "tailwindcss" source("..");
 
-/*
- * 设计令牌 v2 —— 应用型视觉语言（替换 v1 的 editorial paper / ink）。
- *
- * ── 为什么换 ──
- * v1 的令牌围绕"纸面 / 墨色"命名（`paper` / `ink` / `line`）。它适合一篇长文，
- * 但它把**产品**说成了**文档**：所有表面都是同一张纸的不同深浅，
- * 于是层级只能靠细线和小字号堆出来，界面越堆越碎。
- *
- * v2 以**表面层级**命名（`surface` / `content` / `border` / `accent`）。
- * 名字决定用法：`surface` 有四级（app / raised / sunken / inset），
- * 可以清晰表达"应用底色 → 面板 → 凹陷区 → 阅读纸面"，
- * 而不需要给每个区块都描边。
- *
- * ── 明确不做的 ──
- * 不做渐变、玻璃拟态、霓虹色、彩色卡片矩阵、大面积阴影。
- * 替换的是**命名与层级模型**，不是"变得花哨"。
- *
- * 命名的目标：一眼能看出谁是正文、谁是界面、谁是阅读材料。
- */
-
 @theme {
-  /* 表面层级：应用底色 → 面板 → 凹陷 → 阅读纸面 */
-  --color-surface: #f4f5f7;
-  --color-surface-raised: #ffffff;
-  --color-surface-sunken: #e9ebef;
-  --color-surface-inset: #dfe2e8;
-
-  /* 文字层级 */
-  --color-content: #14161a;
-  --color-content-soft: #4a4f57;
-  --color-content-faint: #767d87;
-
-  /*
-   * 描边层级。
-   * 命名为 `edge` 而不是 `border`：颜色令牌会拼进工具类名，
-   * `border-border-strong` 这种重复读法会让代码难读，`border-edge-strong` 不会。
-   */
-  --color-edge: #dcdfe5;
-  --color-edge-strong: #c2c7cf;
-
-  /*
-   * 唯一强调色：深青绿。
-   * 保留 v1 的品牌色相（它的辨识度已经建立），但提高饱和度以便在
-   * 中性灰底上仍然突出 —— 应用底色从暖白换成冷灰后，旧的松绿会显得发灰。
-   */
-  --color-accent: #15604d;
-  --color-accent-hover: #0f4a3b;
-  --color-accent-soft: #e2efea;
-
-  /* 状态色：只用于状态，不用于装饰 */
-  --color-warn: #8a5316;
-  --color-warn-soft: #fbf0e0;
-  --color-danger: #a12b2b;
-  --color-danger-soft: #fbeaea;
-  --color-succ: #1f6b45;
-
-  /*
-   * 选项排除色：被划掉的选项必须明显"退后"，
-   * 但仍要可读（学习者经常要回头把它恢复）。
-   */
-  --color-strike: #98a0aa;
-
-  /*
-   * 字体：以现代无衬线为主。
-   *
-   * 刻意**不**在此处新增 webfont 下载或 CDN 引用：那会引入网络依赖、
-   * 拖慢首屏，且与本项目的本地优先取向冲突（离线也要能用）。
-   * 因此这里给出的是一个**有意图的字体栈**：优先使用若已安装的
-   * Inter / 系统界面字体，并明确中文字体的回退顺序，
-   * 而不是依赖 Tailwind 的默认栈。
-   */
-  --font-sans: "Inter", "Segoe UI Variable Text", ui-sans-serif, system-ui,
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --color-surface: #f5f7fc;
+  --color-surface-raised: #fff;
+  --color-surface-sunken: #edf1f8;
+  --color-surface-inset: #e1e8f4;
+  --color-content: #142344;
+  --color-content-soft: #455572;
+  --color-content-faint: #5e6d88;
+  --color-edge: #dfe6f1;
+  --color-edge-strong: #c8d3e6;
+  --color-accent: #285be8;
+  --color-accent-hover: #1947ca;
+  --color-accent-soft: #eaf1ff;
+  --color-warn: #935414;
+  --color-warn-soft: #fff4e1;
+  --color-danger: #b12f40;
+  --color-danger-soft: #fff1f3;
+  --color-succ: #08765a;
+  --color-strike: #64748b;
+  --font-sans: "Inter", "Segoe UI Variable Text", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-  /*
-   * 阅读字体：只用于英语阅读正文。
-   * 保留一个衬线栈是**功能性**决定（长英文段落用衬线更省力），
-   * 但它不再被当作"产品标题字体" —— 标题回到 sans，界面才像应用而不像刊物。
-   */
-  --font-reading: ui-serif, "Iowan Old Style", "Palatino Linotype", "Source Serif 4",
-    Georgia, serif;
-
-  /* 圆角：一致且克制。输入类控件比容器略小，形成稳定的层次。 */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  --font-reading: ui-serif, "Iowan Old Style", "Palatino Linotype", "Source Serif 4", Georgia, serif;
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 16px;
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    accent-color: var(--color-accent);
+  }
+  /* 导航只在普通页面占用空间。阅读页自己管理题目与材料的滚动位置。 */
+  html:has(.coach-bar) { scroll-padding-block: 1rem calc(5rem + env(safe-area-inset-bottom)); }
+  @media (min-width: 640px) {
+    html:has(.coach-bar) { scroll-padding-block: 5rem 1rem; }
+  }
+  :where(button, a, summary, label, input, select) {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  :where(button:enabled, a[href], summary, select:enabled, input:is([type="checkbox"],[type="radio"]):enabled) {
+    cursor: pointer;
+  }
+  :where(button, a, summary, input, textarea, select, label:has(input)) {
+    transition: color .16s, background-color .16s, border-color .16s, box-shadow .16s, transform .16s;
+  }
+  :where(button:enabled, a[href].bg-accent):active {
+    transform: scale(.98);
+  }
+  :where(summary) {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: .625rem;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::marker { content: ""; }
+  :where(summary):not(:has(svg))::after {
+    content: "";
+    width: .45rem;
+    height: .45rem;
+    margin-inline: auto .3rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    flex: none;
+    transform: rotate(45deg);
+    transition: transform .18s;
+  }
+  details[open] > summary::after { transform: rotate(225deg); }
+  summary:hover { color: var(--color-accent); }
+  details[open] > :not(summary) { animation: reveal .2s ease-out; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible {
+    box-shadow: 0 0 0 4px #285be817;
+    border-color: var(--color-accent);
   }
 
   body {
@@ -307,6 +274,9 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -324,10 +294,110 @@
 }
 
 .reveal {
-  animation: reveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: reveal 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .reveal-1 { animation-delay: 0.04s; }
 .reveal-2 { animation-delay: 0.09s; }
 .reveal-3 { animation-delay: 0.14s; }
 .reveal-4 { animation-delay: 0.19s; }
+
+/* 共享导航。小屏幕用顶部的计划快捷入口，底部保持五个触控位置。 */
+.coach-brand {
+  gap: .5rem;
+  white-space: nowrap;
+  font-size: 1.25rem;
+  letter-spacing: -.035em;
+  color: #122650;
+  font-weight: 750;
+}
+.coach-mark {
+  width: 1.85em;
+  aspect-ratio: 1;
+  background: url('/icons/icon-192.png') center / contain no-repeat;
+  filter: drop-shadow(0 3px 5px #254ed323);
+}
+.coach-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: white;
+  box-shadow: 0 1px 0 #dce3f1, 0 3px 18px #25365804;
+}
+.coach-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+  max-width: 1280px;
+  margin: auto;
+  padding-inline: 1.5rem;
+  gap: clamp(1.25rem,6vw,5.5rem);
+}
+.coach-row nav { gap: clamp(.25rem,1.3vw,1.15rem); }
+.coach-tab {
+  display: flex;
+  gap: .52rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding-inline: clamp(.75rem,1.2vw,1.2rem);
+  border-radius: 11px;
+  font-size: .9375rem;
+  font-weight: 500;
+  color: var(--color-content-soft);
+  transition: background-color .18s, color .18s;
+}
+.coach-tab svg { width: 1.2rem; height: 1.2rem; stroke-width: 1.85; transition: transform .18s; }
+.coach-row nav > :last-child { margin-left: auto; }
+@media (hover:hover) {
+  .coach-tab:hover { background: var(--color-surface); color: var(--color-accent); }
+  .coach-tab:hover svg { transform: translateY(-1px); }
+}
+.coach-tab:active svg { transform: scale(.88); }
+.coach-tab[aria-current] { color: #204fd6; background: var(--color-accent-soft); font-weight: 650; }
+.coach-tab[aria-current] svg { stroke-width: 2.15; }
+.coach-dock {
+  padding: .3rem .38rem calc(env(safe-area-inset-bottom) + .3rem);
+  border-top: 1px solid var(--color-edge);
+  box-shadow: 0 -4px 16px #14234406;
+  background-color: white;
+  gap: 2px;
+}
+.coach-dock .coach-tab { flex: 1; flex-direction: column; font-size: .75rem; padding: .45rem 0; gap: .28rem; }
+.coach-dock svg { width: 21px; height: 21px; }
+@media (min-width: 1536px) { .coach-row { padding-inline: 2rem; } }
+@media (min-width: 640px) and (max-width: 839px) {
+  .coach-row { padding-inline: 1.25rem; gap: 1rem; }
+  .coach-row .coach-brand { font-size: 1.1rem; }
+  .coach-tab { padding-inline: .65rem; font-size: .875rem; gap: .35rem; }
+  .coach-row nav { gap: .25rem; }
+}
+@media (min-width: 640px) and (max-width: 679px) {
+  .coach-row .coach-tab svg { display: none; }
+}
+@media (max-width: 639px) {
+  .coach-bar { position: static; }
+  .coach-row { height: 56px; padding-inline: 1rem; }
+  .coach-row .coach-brand { font-size: 1.0625rem; gap: .45rem; }
+  .coach-row .coach-tab { color: var(--color-accent); font-size: .875rem; padding-inline: .65rem; gap: .4rem; }
+  .coach-bar ~ .app-canvas { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .app-canvas :is(input,select,textarea):not([type="checkbox"],[type="radio"]) { font-size: 16px; }
+}
+
+.coach-button {
+  transition: background-color .16s, color .16s, border-color .16s, box-shadow .18s, transform .16s;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.45;
+}
+.coach-button > svg { flex: none; }
+.coach-button.bg-accent:enabled { box-shadow: 0 3px 7px -2px #163faf35; }
+@media (hover: hover) {
+  .coach-button.bg-accent:enabled:hover { box-shadow: 0 5px 14px -3px #163faf50; transform: translateY(-1px); }
+}
+.coach-button:enabled:active { transform: scale(.98); }
+.coach-panel { box-shadow: 0 2px 6px #223f7405, 0 8px 24px -16px #29407318; }
+.coach-field:focus-visible { outline-offset: 0; outline-width: 1px; }
+
+[data-shell="focused"].setup-shell .app-canvas { max-width: none; padding: 0; }

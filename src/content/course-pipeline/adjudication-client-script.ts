@@ -695,7 +695,7 @@ export const ADJUDICATION_CLIENT_SCRIPT = String.raw`
   /**
    * 绑定面板：明确告诉用户"这份审核绑的是哪一份候选、哪一版真题库"。
    *
-   * 界面**不**显示绝对路径，只显示课程标识与摘要缩略（P0-F1 的验收点之一）。
+   * 界面**不**显示绝对路径，只显示课程标识与摘要缩略。
    */
   function renderBindingPanel() {
     var scope = el("bindingScope");
@@ -1101,7 +1101,7 @@ export const ADJUDICATION_CLIENT_SCRIPT = String.raw`
   /**
    * 收集当前草稿载荷。
    *
-   * ── 绑定摘要**不在这里兜底**（P0-F1 修复的核心）──
+   * ── 绑定摘要**不在这里兜底**──
    *
    * candidateChecksum / canonicalLibraryDigest 必须来自服务端现场重算的
    * 真实值。若还没取得（没通过校验 / 没加载草稿），就留空字符串 ——
@@ -1686,7 +1686,7 @@ export const ADJUDICATION_CLIENT_SCRIPT = String.raw`
     var help = el("help");
     if (help) help.addEventListener("click", function () {
       setNotice("globalNotice", "info",
-        "A2 工作台提供材料分组、课程分段与真题匹配的人工审核及原子安全保存能力。不会自动替用户批准任何建议。",
+        "逐项核对材料分组、课程分段和真题匹配，再保存审核结果。",
         "按步骤检查后可在第 ⑤ 步保存人工裁决并备份。");
       say("已显示说明。");
     });
@@ -1731,7 +1731,7 @@ export const ADJUDICATION_CLIENT_SCRIPT = String.raw`
     }
   }
 
-  // ── A1 → A2 断点：生成课程候选 ──
+  // ── 生成课程候选 ──
   //
   // ── 为什么是**两步**（预演 → 授权）而不是一个按钮 ──
   //
@@ -1749,7 +1749,7 @@ export const ADJUDICATION_CLIENT_SCRIPT = String.raw`
    * 界面从第 ① 步就在收集"勾了哪些目录、去掉了哪些文件"，而 A1 的检查
    * 用这份数据做排除。若候选生成不带它，产物就会读整棵源根 ——
    * 于是"我在界面上排除了一个文件"与"候选里仍然包含它"悄悄分叉，
-   * 而两边都看起来正常（独立评审指出的正是这一点）。
+   * 而两边都看起来正常。
    *
    * 契约与 A1 的检查负载**逐字段相同**（includeDirectories / excludeFiles），
    * 因此两条入口表达同一个语义，不存在第二套选择判据。

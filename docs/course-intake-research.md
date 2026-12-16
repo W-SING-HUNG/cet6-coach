@@ -84,7 +84,7 @@ weights are **additive**: `M_obs = log2(λ/(1-λ)) + Σ log2(mᵢ/uᵢ)`. Error 
 training, and Splink's own guide documents the catch-22: to know `m` you must already know which records
 match, and random pairs are almost all non-matches, so EM needs blocking first to raise match density (`λ`
 is circular too). For ~3–50 papers, hand-tuned integer weights (name `+10`, year `+5`, threshold `15`) are
-interpretable, diffable, tunable, with no training loop. **The honesty point is the model author's own:**
+interpretable, diffable, tunable, with no training loop.
 Robin Linacre warns the model's *"numeric probabilities … are often poor estimates of the true probability
 of a match"* and recommends using match weights, not probabilities. Weighted evidence therefore inherits
 Fellegi–Sunter's **ordinal ranking** but drops its probabilistic reading — a score, **not a calibrated
@@ -123,7 +123,7 @@ lines of weighted-evidence scoring in TS.**
 
 ## 6. Docling and Mammoth
 
-**Docling — default against as a dependency** (viable only as a sidecar). IBM-origin (now LF AI & Data)
+**Docling — default against as a dependency** (viable only as a sidecar). Document
 parser PDF/DOCX/PPTX → `DoclingDocument` → Markdown/JSON. **MIT**, Python `>=3.10` (v2.131.0). Its PDF
 pipeline **downloads ML model weights** from Hugging Face (layout + TableFormer; optional OCR); the full
 install pulls `torch`/`transformers` — multi-GB. Exact model size **unverified** (docling-slim advertises

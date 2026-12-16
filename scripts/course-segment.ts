@@ -1,39 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm course:segment <course-id>` —— **本地**人工分段标注工具。
- *
- * ── 它是给 使用者 用的操作者工具，不是学习者产品 ──
- *
- * 它启动一个**只监听 127.0.0.1** 的临时服务器，把本机已经拥有的私有材料
- * 渲染在浏览器里，让人把结构标出来，存成一份**分段计划**。
- *
- * ── 它**不**做什么（每一条都由测试或门禁守护）──
- *
- * - 不打开数据库（**不 import 任何数据库模块**）；
- * - 不做任何 Git 操作；
- * - 不生成 `review.json`（那必须由人显式签出）；
- * - 不晋升、不导入、不建链、不改候选；
- * - 不做 OCR、不调用任何远程服务/AI、不发起任何外部网络请求；
- * - **不把课程正文写进终端**（终端输出会被记录进自动化上下文）。
- *
- * ── 为什么必须只监听回环 ──
- *
- * 这个页面显示的是**付费私有材料**。绑定到 `0.0.0.0` 会让同一局域网里的
- * 任何设备都能读取它。因此监听地址是硬编码的 `127.0.0.1`，
- * 并由源码级门禁禁止出现 `0.0.0.0`。
- *
- * 用法：
- *   pnpm course:segment <course-id> [选项]
- *
- * 必填：
- *   <course-id>           课程 id（与 course:extract 的 --id 一致）
- *
- * 选填：
- *   --source <dir>        源目录（默认从计划的绑定/候选推断；外部源必须显式给）
- *   --plan <file>         计划文件路径（默认 private-content/course-segmentation-plans/<id>.json）
- *   --port <n>            监听端口（默认 0 = 系统分配空闲端口）
- *   --no-open             只打印 URL，不尝试打开浏览器
- */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -113,7 +78,6 @@ export function writeFileAtomic(target: string, content: string): void {
     writeFileSync(temporary, content, "utf8");
     renameSync(temporary, target);
   } catch (error) {
-    // 清理临时文件，绝不留下垃圾
     try {
       if (existsSync(temporary)) unlinkSync(temporary);
     } catch {
@@ -170,7 +134,7 @@ async function main(): Promise<void> {
     sourceRoot = readCandidateSourceHint(args.courseId).sourceRoot;
   }
 
-  console.log("CET-6 Coach · 课程人工分段标注（course:segment）");
+  console.log("Summit Six · 课程人工分段标注（course:segment）");
   console.log(`课程：${args.courseId}`);
   console.log(`模式：**本地标注**（只监听 ${LOOPBACK_HOST}；不打开数据库；不做 Git 操作）`);
   console.log("");
@@ -222,7 +186,7 @@ async function main(): Promise<void> {
     if (!parsed.ok) {
       console.log(`注意：${sanitizeForDisplay(planPath.split(/[\\/]/).pop() ?? "", 80)} 不是一份可解析的计划`);
       console.log(`      （${parsed.issues.length} 项问题：${parsed.issues.map((i) => i.code).join("、")}）。`);
-      console.log("      本会话将从空状态开始；保存会覆盖它。");
+      console.log("      编辑区已清空。保存会替换原有内容。");
       console.log("");
     }
   }
@@ -245,7 +209,6 @@ async function main(): Promise<void> {
         };
       }
       writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`);
-      // 校验和由**唯一实现**算（绝不在这里另写一份）
       const digest = segmentationPlanDigest(shape.plan);
       return { ok: true, detail: "已原子写入本机私有目录。", planDigest: digest };
     },
@@ -257,7 +220,6 @@ async function main(): Promise<void> {
     page: () => renderAnnotationShell(),
   });
 
-  // ── 安全元数据摘要（**绝不含正文**）──
   console.log("【可标注内容（安全元数据）】");
   console.log(`  资产 ${assets.length} 个 · 可标注行 ${totalLines} 行 · 源摘要 ${inventory.digest.slice(0, 16)}…`);
   console.log("");

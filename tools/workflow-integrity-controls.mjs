@@ -178,8 +178,9 @@ expectRefusal(
   "gate REFUSES a Dependabot config that stops maintaining the action pins",
   (_workflowPath, dependabotPath) => {
     const text = readFileSync(dependabotPath, "utf8");
-    // Remove the entire github-actions entry, from its comment header to EOF.
-    writeFileSync(dependabotPath, text.slice(0, text.indexOf("  # ── GitHub Actions ──")), "utf8");
+    const entry = /^  - package-ecosystem: "github-actions"\n(?:    [^\n]*\n|\n)*/m;
+    if (!entry.test(text)) throw new Error("Missing github-actions entry in fixture");
+    writeFileSync(dependabotPath, text.replace(entry, ""), "utf8");
   },
   /github-actions ecosystem/,
 );
@@ -194,13 +195,7 @@ expectRefusal(
   /no `ignore:` block/,
 );
 // ── control 12: the gate is unwired from CI ──
-/*
- * The defect this control exists for actually happened in this project: the gate
- * was written, reviewed and passing locally, while no workflow invoked it. It
- * guarded nothing on a pull request until someone noticed.
- *
- * So the wiring is asserted, and this control proves the assertion can fail.
- */
+// A configured check must also run on pull requests.
 expectRefusal(
   "gate REFUSES a CI configuration that stops running the workflow integrity gate",
   editWorkflow((text) => text.replace("        run: node tools/check-workflow-integrity.mjs", "        run: echo removed")),
@@ -215,16 +210,11 @@ expectRefusal(
 );
 
 // ── control 14: a pre-existing release gate deleted ──
-/*
- * The publication job accumulated thirteen checks over several review rounds, and
- * each one exists because something was once allowed through. Deleting any of
- * them is the failure mode those rounds were about, so the gate asserts their
- * presence and this control takes one away.
- */
+// Removing the audit command must fail even when the step name is unchanged.
 expectRefusal(
   "gate REFUSES removal of a pre-existing release gate (Git object audit)",
   editWorkflow((text) =>
-    text.replace("      - name: Git object database audit\n        # Walks every object, including unreachable ones, and rejects a stored\n        # machine-account path, an internal record name or a non-neutral identity.\n        run: node tools/audit-object-database.mjs\n", ""),
+    text.replace("run: node tools/audit-object-database.mjs", "run: echo removed"),
   ),
   /still runs every pre-existing release gate/,
 );

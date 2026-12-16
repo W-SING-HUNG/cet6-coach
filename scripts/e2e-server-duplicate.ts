@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-/**
- * **重复逾期别名专用**服务器启动器（端口 3260）。
- *
- * ── 它存在的唯一理由 ──
- *
- * 复现一个**用户可见**的症状：库里存在多条指向**同一份真实材料**的逾期历史条目时，
- * 系统把"当天可用时间"算成不够用，于是 Today 显示一个被压空（或几乎压空）的计划。
- *
- * 实测（60 分钟日 / 10 条别名）：计划占用只剩 7 分钟、47 分钟被白白闲置；
- * 30 分钟日直接归零 —— 而可用时间与可执行内容都一直在。
- *
- * 主实例无法复现这个状态：它的任务全部由 planner 生成，产出的都是
- * `reading_target`，不会出现"多条别名指向同一目标"。
- * legacy 实例（3230）也不行：它刻意只写**一条**别名，
- * 因为它的断言是围绕单条历史行建立的。
- *
- * 因此这里把状态**在启动时写死**，与其它 spec 之间零共享状态
- * （同一个根因与同一条纪律）。
- *
- * ── 数据诚实性 ──
- *
- * 试卷全部由 `scripts/paper-fixture.ts` 构造，`sourceKind` 写死为
- * `test_fixture`（绝不冒充真题）；面内文字是明显的夹具文本。
- * 本实例不碰 `private-content/`，也不碰 `data/cet6.db`。
- */
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -149,27 +124,16 @@ for (const script of ["seed-onboard.ts", "seed-diagnostic.ts"]) {
   /*
    * ── 把今天的可用时间固定为 30 分钟（让断言**因果紧致**的关键）──
    *
-   * 评审复现给出三档数据，其中 30 分钟日是**症状最极端**的一档：
+   * 回归测试给出三档数据，其中 30 分钟日是**症状最极端**的一档：
    *
    *   30 分钟日 + 10 条别名 ⇒ 计划占用 **0**（系统声称时间不够）
    *
    * 因此在这个实例上，"计划占用 > 0" 不是随手挑的下界，
    * 而正是缺陷会打破的那条线 —— 缺陷形态下当天排不出任何内容。
    *
-   * 先写今天这一行（`ensurePlan(force)` 会沿用 `existing.availableMinutes`），
-   * 再强制重排。
+   * 按当天手动覆盖的路径保存并重排。
    */
-  repos.plan.savePlan(profile.id, {
-    date: todayISO(),
-    availableMinutes: E2E_DUPLICATE_DAY_MINUTES,
-    plannedForMinutes: 0,
-    generatedBy: "deterministic_planner",
-    notes: [],
-    warnings: [],
-    tasks: [],
-  });
-
-  ensurePlan(repos, profile.id, todayISO(), { force: true });
+  ensurePlan(repos, profile.id, todayISO(), { availableMinutes: E2E_DUPLICATE_DAY_MINUTES, force: true });
 
   console.log(
     `[duplicate-server] 已写入 ${E2E_DUPLICATE_ALIAS_COUNT} 条指向同一目标的逾期别名` +
@@ -182,7 +146,6 @@ console.log(`[duplicate-server] DB: ${DB}`);
 console.log(`[duplicate-server] CONTENT_ROOT: ${CONTENT_ROOT}`);
 console.log(`[duplicate-server] PORT: ${PORT}`);
 
-// 只绑定回环：合成实例绝不对局域网开放（集中边界见 src/proxy.ts）
 // CET6_LOCAL_ORIGIN 让"精确同一来源"守卫知道本实例的可信来源
 const result = spawnNext("start", PORT, {
   stdio: "inherit",

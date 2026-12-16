@@ -1,5 +1,6 @@
 import { diffDays, isWeekendISO } from "@/lib/date";
 import type { Recommendation, ReviewItem, SkillProfile, StudyTask, TaskContentRef } from "./models";
+import { REVIEW_MINUTES_PER_ITEM, scheduledReviewDeckRef } from "./review-deck";
 import {
   PRIORITY_ORDER,
   SKILL_LABELS,
@@ -11,21 +12,6 @@ import {
   type TaskPriority,
 } from "./types";
 
-/**
- * 确定性每日计划生成器。
- *
- * 约束：
- * - 纯函数。相同输入必须产出相同输出（时间与内容目录都由参数注入，不读系统时钟、不访问数据库）。
- * - 不依赖 React / 数据库 / AI。这是产品在最坏情况下仍然可用的底线。
- * - 不预测分数。rationale 只陈述"为什么安排这个"，不陈述"这样能考多少分"。
- *
- * 关键设计（这一条是实测后重构的）：
- * 任务时长**来自实际内容素材的时长**，而不是把分钟预算直接当成任务时长。
- * 早先的实现把"阅读预算 60 分钟"直接渲染成"阅读训练 60 分钟"，而绑定的素材
- * 只有 12 分钟——任务时长与内容不符，用户在 12 分钟后不知道该做什么。
- * 现在改为：预算决定**安排几项内容**，任务时长等于内容自身时长，
- * 且只安排能在今天时间内完成的内容。
- */
 
 /**
  * 从内容目录取素材的接口。由 service 层从内容库构造，planner 本身不依赖内容库。
@@ -62,13 +48,18 @@ export type ContentCatalog = Partial<Record<Skill, ContentOption[]>>;
 
 export interface PlannerInput {
   today: ISODate;
-  examDate: ISODate;
+  examDate: ISODate | null;
   targetScore: number;
   availableMinutes: number;
+  /** 今日重排时，用完整日预算计算复习限额，再扣掉已完成的份额。 */
+  totalDailyMinutes?: number;
+  completedReviewMinutes?: number;
   profile: SkillProfile | null;
   dueReviewItems: ReviewItem[];
+  /** 可复做且已到期的真题阅读错题，按服务层给出的顺序分配。 */
+  readingRetestIds?: readonly string[];
   /** 之前安排了但未完成的核心任务，需要补做 */
-  outstandingTasks: StudyTask[];
+  outstandingTasks: Array<StudyTask & { projectedContentId?: string }>;
   /** 最近 7 天已完成任务所属模块，用于轮换 */
   recentCompletedSkills: Skill[];
   /**
@@ -101,15 +92,15 @@ export interface PlannerOutput {
 }
 
 /** 低于这个时长不值得安排。 */
-const MIN_TASK_MINUTES = 5;
+export const MIN_TASK_MINUTES = 5;
 /** 时间紧张时切换到短日模式的阈值。 */
 const SHORT_DAY_THRESHOLD = 30;
 /** 单个模块一天最多安排几项内容，避免 Today 被同一模块刷屏。 */
 const MAX_BLOCKS_PER_SKILL = 2;
 /** 复习任务的最长时长，防止复习吞掉一天。 */
 const MAX_REVIEW_MINUTES = 15;
-/** 每项复习内容的估算分钟数。 */
-const REVIEW_MINUTES_PER_ITEM = 3;
+/** 长时间中断后，分天捡回已安排的练习。 */
+const MAX_CARRYOVER_BLOCKS = 2;
 
 export function daysUntil(today: ISODate, examDate: ISODate): number {
   // 复用 lib/date 的时区无关实现：纯日期差的语义必须与"今天"的本地时区定义分离，
@@ -164,8 +155,6 @@ export function allocateMinutes(
   return budget;
 }
 
-/** 主题材时长低于此值时不做短日裁剪。 */
-
 /**
  * 每个模块用于"技能训练"的主题材类型。
  *
@@ -193,18 +182,6 @@ interface SelectedBlock {
   option: ContentOption;
 }
 
-/**
- * 按"缺口最大者优先"挑选内容，而不是按固定份额切分。
- *
- * 为什么要这样（实测后重构）：
- * 早先按 allocateMinutes 给每个模块固定的分钟预算，然后只挑放得进预算的内容。
- * 结果是写作（素材 25 分钟）在工作日 60 分钟下永远拿不到 20 分钟的预算 ——
- * 写作占卷面 15%，却一次也排不上，计划在结构上放弃了它。
- *
- * 现在改为缺口驱动：每个模块有一个目标分钟数，每轮把下一条内容给"当前最落后于目标"
- * 的模块。素材粒度粗于预算也没关系 —— 落后的模块会自然拿到机会，
- * 同时总量仍被 available 严格约束，不会超时。
- */
 function selectBlocksByDeficit(
   available: number,
   targets: Record<Skill, number>,
@@ -292,22 +269,42 @@ function selectBlocksByDeficit(
   return chosen;
 }
 
+function shortestPrimaryMinutes(
+  catalog: ContentCatalog,
+  executable: Skill[],
+  budget: number,
+  excludeIds?: ReadonlySet<string>,
+): number {
+  let shortest = Infinity;
+  for (const skill of executable) {
+    for (const option of catalog[skill] ?? []) {
+      if (option.type === PRIMARY_CONTENT_TYPE[skill] && option.minutes <= budget && !excludeIds?.has(option.id)) {
+        shortest = Math.min(shortest, option.minutes);
+      }
+    }
+  }
+  return Number.isFinite(shortest) ? shortest : 0;
+}
+
 /**
- * 主入口。规则顺序即优先级顺序：
- * 1. 复习项 —— 遗忘曲线不等人，永远优先。
- * 2. 补做逾期核心任务 —— 承诺过的核心训练不能被静默丢弃。
- * 3. 按诊断权重的技能训练 —— 阅读/写作/翻译为主得分区。
- * 4. 可选加分项 —— 只在时间有富余时出现。
+ * 先分出一小段给到期复做，再分配补做与练习。预算允许时，
+ * 至少留出一项当天能完成的练习，让积压的数量不决定整个学习日。
  */
 export function planDay(input: PlannerInput): PlannerOutput {
   const warnings: string[] = [];
   const notes: string[] = [];
-  const remaining = daysUntil(input.today, input.examDate);
+  const remaining = input.examDate === null ? null : daysUntil(input.today, input.examDate);
   const available = Math.max(0, input.availableMinutes);
 
-  notes.push(`距考试 ${Math.max(remaining, 0)} 天。`);
-  if (remaining < 0) {
-    warnings.push("目标考试日期已过，请到 Settings 更新考试日期。");
+  if (remaining === null || remaining < 0) {
+    notes.push("长期备考 · 待确认下次考试日期。");
+    if (remaining !== null) warnings.push("原定考试日期已过。确定下次日期后，可在设置中更新。");
+  } else {
+    notes.push(`距考试 ${remaining} 天。`);
+  }
+  if (available === 0) {
+    warnings.push("今天安排休息。");
+    return { tasks: [], plannedMinutes: 0, deferredMinutes: 0, notes, warnings };
   }
 
   const allSkills = Object.keys(SKILL_WEIGHTS) as Skill[];
@@ -332,47 +329,97 @@ export function planDay(input: PlannerInput): PlannerOutput {
   };
   const usedContentIds = new Set<string>();
 
-  // 复习优先
-  const dueCount = input.dueReviewItems.length;
-  if (dueCount > 0) {
-    const minutes = Math.max(MIN_TASK_MINUTES, Math.min(dueCount * REVIEW_MINUTES_PER_ITEM, MAX_REVIEW_MINUTES));
-    push(
-      {
-        kind: "review",
-        skill: input.dueReviewItems[0].skill,
-        priority: "core",
-        title: `复习待巩固内容（${dueCount} 项）`,
-        rationale: `有 ${dueCount} 项内容进入遗忘窗口。复习排在最前面，因为遗忘的代价高于新学。`,
-        estimatedMinutes: minutes,
-        contentRef: { contentType: "review_deck", contentId: `due-${input.today}` },
-        reviewItemCount: dueCount,
-      },
-      0,
-    );
+  const shortDay = available <= SHORT_DAY_THRESHOLD;
+  const minPracticeWithReview = shortestPrimaryMinutes(catalog, executable, available - MIN_TASK_MINUTES);
+  const readingRetestIds = [...new Set(input.readingRetestIds ?? [])];
+  const legacyItems = [...new Map(input.dueReviewItems.map((item) => [item.id, item])).values()];
+  // 一道错题可在短日独立完成。40% 是可调整的预算策略，留出练新题的机会。
+  const totalReviewAllowance = Math.min(
+    MAX_REVIEW_MINUTES,
+    Math.max(MIN_TASK_MINUTES, Math.floor((input.totalDailyMinutes ?? available) * 0.4)),
+  );
+  const reviewLimit = Math.min(
+    available - minPracticeWithReview,
+    Math.max(0, totalReviewAllowance - (input.completedReviewMinutes ?? 0)),
+  );
+  // 两组都到期、时间也够时，各留一题的机会，避免持续积压压住另一组。
+  const readingLimit = legacyItems.length > 0 && reviewLimit >= 2 * MIN_TASK_MINUTES
+    ? reviewLimit - MIN_TASK_MINUTES
+    : reviewLimit;
+  let reviewMinutes = 0;
+  if (readingLimit >= MIN_TASK_MINUTES && readingRetestIds.length > 0) {
+    const ids = readingRetestIds.slice(0, Math.floor(readingLimit / REVIEW_MINUTES_PER_ITEM));
+    reviewMinutes = Math.max(MIN_TASK_MINUTES, ids.length * REVIEW_MINUTES_PER_ITEM);
+    push({
+      kind: "review",
+      skill: "reading",
+      priority: "core",
+      title: `复做阅读错题（${ids.length} 题）`,
+      rationale: "先独立重做，再核对答案和依据。做完这组题后回到今日计划。",
+      estimatedMinutes: reviewMinutes,
+      contentRef: { contentType: "reading_retest", contentId: JSON.stringify(ids) },
+      reviewItemCount: ids.length,
+    }, 0);
   }
 
-  // 2) 补做逾期核心任务：沿用原时长，不重算
-  for (const task of input.outstandingTasks) {
-    push(
-      {
-        kind: task.kind,
-        skill: task.skill,
-        priority: "core",
-        title: `补做：${task.title}`,
-        rationale: "这是之前安排了但没有完成的核心训练，优先补上而不是重新排新内容。",
-        estimatedMinutes: task.estimatedMinutes,
-        contentRef: task.contentRef,
-      },
-      1,
-    );
-    if (task.contentRef) usedContentIds.add(task.contentRef.contentId);
+  const legacyLimit = reviewLimit - reviewMinutes;
+  let deferred = 0;
+  if (legacyLimit >= MIN_TASK_MINUTES && legacyItems.length > 0) {
+    const items = legacyItems.slice(0, Math.floor(legacyLimit / REVIEW_MINUTES_PER_ITEM));
+    const minutes = Math.max(MIN_TASK_MINUTES, items.length * REVIEW_MINUTES_PER_ITEM);
+    push({
+      kind: "review",
+      skill: items[0].skill,
+      priority: "core",
+      title: `复习待巩固内容（${items.length} 项）`,
+      rationale: "先试着从记忆中作答，再核对有疑问的部分。",
+      estimatedMinutes: minutes,
+      contentRef: scheduledReviewDeckRef(items.map((item) => item.id)),
+      reviewItemCount: items.length,
+    }, 1);
+    reviewMinutes += minutes;
+  }
+
+  // 复习由各自到期队列重新分配，昨天的计划引用不再视为一项待补做。
+  const outstanding = input.outstandingTasks.filter((task) => task.kind !== "review");
+  const outstandingIds = new Set(outstanding.flatMap((task) => {
+    const id = task.projectedContentId ?? task.contentRef?.contentId;
+    return id ? [id] : [];
+  }));
+  const practiceBudget = available - reviewMinutes;
+  const minimumNewPractice = shortestPrimaryMinutes(catalog, executable, practiceBudget, outstandingIds);
+  let carryoverMinutes = 0;
+  let carryoverBlocks = 0;
+  for (const task of outstanding) {
+    const id = task.projectedContentId ?? task.contentRef?.contentId;
+    if (id && usedContentIds.has(id)) continue;
+    if (task.estimatedMinutes > 0 && (
+      carryoverBlocks >= MAX_CARRYOVER_BLOCKS ||
+      carryoverMinutes + task.estimatedMinutes > practiceBudget - minimumNewPractice
+    )) {
+      deferred += task.estimatedMinutes;
+      continue;
+    }
+    push({
+      kind: task.kind,
+      skill: task.skill,
+      priority: "core",
+      title: task.title.startsWith("补做：") ? task.title : `补做：${task.title}`,
+      rationale: "接着做之前安排的练习，今天的补做量按可用时间调整。",
+      estimatedMinutes: task.estimatedMinutes,
+      contentRef: task.contentRef,
+    }, 2);
+    if (id) usedContentIds.add(id);
+    carryoverMinutes += task.estimatedMinutes;
+    if (task.estimatedMinutes > 0) carryoverBlocks++;
   }
 
   // 3) 技能训练：按"缺口最大者优先"挑选内容
-  const targets = allocateMinutes(available, input.profile?.recommendations ?? null, input.executableSkills);
+  const newPracticeBudget = practiceBudget - carryoverMinutes;
+  const targets = allocateMinutes(newPracticeBudget, input.profile?.recommendations ?? null, input.executableSkills);
   const evidenceBacked = (input.profile?.recommendations?.length ?? 0) > 0;
   const baseRationale = evidenceBacked
-    ? "训练占比来自你的诊断结果。"
+    ? "按可用时间、材料和当前训练建议安排。"
     : "还没有诊断结果，先按 CET-6 官方分值权重建立基线。";
   const daySeed = Number(input.today.replace(/-/g, ""));
 
@@ -382,7 +429,7 @@ export function planDay(input: PlannerInput): PlannerOutput {
     forSelection[skill] = (catalog[skill] ?? []).filter((option) => !usedContentIds.has(option.id));
   }
 
-  const blocks = selectBlocksByDeficit(available, targets, forSelection, executable, daySeed);
+  const blocks = selectBlocksByDeficit(newPracticeBudget, targets, forSelection, executable, daySeed);
   const skippedForTime: string[] = [];
 
   for (const skill of executable) {
@@ -397,10 +444,10 @@ export function planDay(input: PlannerInput): PlannerOutput {
     }
   }
 
-  for (const block of blocks) {
+  for (const [position, block] of blocks.entries()) {
     const rec = input.profile?.recommendations?.find((r) => r.skill === block.skill);
-    const priority: TaskPriority =
-      rec?.priority ?? (SKILL_WEIGHTS[block.skill] >= 0.35 ? "core" : "recommended");
+    const priority: TaskPriority = shortDay && position === 0 ? "core"
+      : rec?.priority ?? (SKILL_WEIGHTS[block.skill] >= 0.35 ? "core" : "recommended");
     const repeatedRecently = input.recentCompletedSkills.includes(block.skill);
     const index = blocks.filter((b) => b.skill === block.skill).indexOf(block);
 
@@ -412,18 +459,18 @@ export function planDay(input: PlannerInput): PlannerOutput {
         title: titleForContent(block.option, block.skill, index),
         rationale:
           `${baseRationale}${rec ? ` ${rec.reason}` : ""}` +
-          `${repeatedRecently && index === 0 ? " 近几天已练过该模块，今天减少一项以轮换到其他模块。" : ""}` +
+          `${repeatedRecently && index === 0 ? " 试着用上近几天总结的做题方法。" : ""}` +
           `${block.option.rationaleNote ? ` ${block.option.rationaleNote}` : ""}`,
         estimatedMinutes: block.option.minutes,
         contentRef: { contentType: block.option.type, contentId: block.option.id },
       },
-      2,
+      3,
     );
   }
 
   if (skippedForTime.length > 0) {
     warnings.push(
-      `今天时间不够，以下内容未安排：${skippedForTime.join("、")}。把时间调高会重新排进来。`,
+      `今天时间不够，以下内容未安排：${skippedForTime.join("、")}。增加可用时间后可以重新安排。`,
     );
   }
 
@@ -436,20 +483,11 @@ export function planDay(input: PlannerInput): PlannerOutput {
     };
   }
 
-  // 短日收窄：只做核心内容。
-  // 理由：时间只有 20 分钟时，把时间花在"推荐"项上意味着核心内容被挤掉。
-  // 如果连一个 core 都排不进来，就把唯一放得下的那项提为 core ——
-  // 这是"只能做这一件事"，而不是把推荐项谎称成核心项。
-  if (available > 0 && available <= SHORT_DAY_THRESHOLD) {
+  // 短日保留预算内的核心项，其中包含选出的首项练习。
+  if (shortDay) {
     const coreOnly = candidates.filter((c) => c.priority === "core");
-    if (coreOnly.length > 0) {
-      candidates.length = 0;
-      candidates.push(...coreOnly);
-    } else if (candidates.length > 1) {
-      const smallest = [...candidates].sort((a, b) => a.estimatedMinutes - b.estimatedMinutes)[0];
-      candidates.length = 0;
-      candidates.push({ ...smallest, priority: "core" });
-    }
+    candidates.length = 0;
+    candidates.push(...coreOnly);
   }
 
   // 4) 可选加分项：仅在时间有富余时
@@ -478,24 +516,22 @@ export function planDay(input: PlannerInput): PlannerOutput {
           estimatedMinutes: vocab.minutes,
           contentRef: { contentType: vocab.type, contentId: vocab.id },
         },
-        3,
+        4,
       );
     }
   }
 
   candidates.sort((a, b) => {
-    const tierDiff = (tiers.get(a) ?? 2) - (tiers.get(b) ?? 2);
+    const tierDiff = (tiers.get(a) ?? 3) - (tiers.get(b) ?? 3);
     if (tierDiff !== 0) return tierDiff;
     const byPriority = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
     if (byPriority !== 0) return byPriority;
     return b.estimatedMinutes - a.estimatedMinutes;
   });
 
-  // 贪心装箱：只放得下的，绝不裁剪任务时长
   // （裁剪会产生"任务说 10 分钟但内容要 25 分钟"的谎报）
   const kept: PlannedTask[] = [];
   let used = 0;
-  let deferred = 0;
 
   for (const candidate of candidates) {
     if (used + candidate.estimatedMinutes <= available) {
@@ -506,16 +542,16 @@ export function planDay(input: PlannerInput): PlannerOutput {
     }
   }
 
-  if (available > 0 && available <= SHORT_DAY_THRESHOLD) {
+  if (shortDay) {
     warnings.push(
-      `今天只有 ${available} 分钟，已切换为短日模式：只保留放得下的内容，其余顺延。`,
+      `今天有 ${available} 分钟，采用短日计划。下个学习日按当天时间重新安排。`,
     );
   } else if (deferred > 0) {
-    warnings.push(`今天时间偏少，约 ${deferred} 分钟的内容已顺延。`);
+    warnings.push("有些补做今天未安排。下次会按当天时间选取能完成的内容。");
   }
 
   if (kept.length === 0) {
-    warnings.push("今天没有可安排的时间或内容。计划保持为空，这不是失败 —— 明天会按同样的规则重新生成。");
+    warnings.push("今天没有可安排的内容。可以回来调整可用时间。");
   }
 
   return {
@@ -567,13 +603,6 @@ function titleForContent(option: ContentOption, skill: Skill, index: number): st
       return `词汇训练 ${option.minutes} 分钟${suffix}`;
     case "reading_passage":
       return `阅读训练 ${option.minutes} 分钟${suffix}`;
-    /**
-     * 真实真题阅读大题。
-     *
-     * 措辞刻意写成「真实真题阅读训练」并把**卷次与大题名**放进标题：
-     * 学习者必须一眼看出这条通往的是真实真题，而不是产品自造的材料 ——
-     * 这正是本次收敛要让界面说清的事（合成材料不得冒充真题）。
-     */
     case "reading_target":
       return `真实真题阅读训练 · ${option.label ?? "阅读大题"}${suffix}`;
     case "writing_prompt":

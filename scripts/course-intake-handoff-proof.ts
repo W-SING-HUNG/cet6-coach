@@ -1,18 +1,4 @@
 ﻿#!/usr/bin/env node
-/**
- * F12 的**真实 CLI 边界**证明。
- *
- * 它 spawn 真实的 `pnpm course:review`，并检查：
- *   - BLOCKED / 陈旧 / 源漂移 / 库不完整 的复核 ⇒ 输出里**零** `pnpm course:link`
- *   - PROMOTABLE 的复核 ⇒ 恰好输出预期的 dry-run 命令，且**不带** `--commit`
- *
- * 这补上了单元/集成测试的一个盲区：单元测试直接调用 `buildLinkPlan`，
- * 而这里验证的是**命令行的真实输出**。
- *
- * 全程临时内容根 + 合成夹具；绝不触碰 使用者 真实库或真实 private-content。
- *
- * 用法：node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/course-intake-handoff-proof.ts
- */
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

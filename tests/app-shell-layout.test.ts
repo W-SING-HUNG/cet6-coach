@@ -53,10 +53,6 @@ describe("AppShell 全站布局 gutter（结构性门禁）", () => {
     });
 
     it("`@layer base` 内**不再**包含画布宽度规则", () => {
-      /*
-       * 这是本轮修复的核心。若有人为了"整理"把画布规则挪回 @layer base，
-       * 那么一条 `px-0` 工具类就能再次把它抵消 —— 本断言会立刻变红。
-       */
       const base = baseLayerBlock();
       expect(base).not.toContain(".app-canvas");
       expect(base).not.toContain('[data-shell="wide"]');

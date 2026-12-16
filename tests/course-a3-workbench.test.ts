@@ -74,17 +74,6 @@ describe("A3 · 客户端脚本的单层转义边界（F1 形态）", () => {
 });
 
 describe("A3 · 数据库路径必须是**每次现算**的（隔离缺陷的源码级门禁）", () => {
-  /*
-   * ── 这条门禁守的是一个实测踩到过的隔离缺陷 ──
-   *
-   * `DB_FILE` 曾经是模块级常量：`const DB_FILE = process.env.CET6_DB_PATH ?? ...`。
-   * 它在 **import 时**求值一次，于是任何"先 import、后设 CET6_DB_PATH"
-   * 的启动器（A3 的 E2E 实例、证明脚本）都会拿到**默认库**
-   * `<cwd>/data/cet6.db`，而它的读路径也指向那里 ——
-   * 于是合成夹具被写进开发库，且**一切断言照过**。
-   *
-   * 判据因此必须是结构性的：会切换库的调用方一律用 `getDbFile()`。
-   */
   it("会切换库的调用方使用 getDbFile()，而不是模块级常量", () => {
     for (const file of [
       "src/repositories/sqlite/index.ts",
@@ -168,7 +157,7 @@ describe("A3 · 静态外壳（零参数、无私有数据）", () => {  it("外
     const html = renderA3Shell();
     expect(html).toContain("private-content/courses/");
     expect(html).toContain("不可逆");
-    expect(html, "导入必须说明首次会触发迁移").toContain("v8 → v9");
+    expect(html, "导入必须说明数据库可能升级").toContain("必要时会升级数据库结构到当前版本");
     expect(html, "建链必须说明行不可改不可删").toContain("不能改也不能删");
   });
 });

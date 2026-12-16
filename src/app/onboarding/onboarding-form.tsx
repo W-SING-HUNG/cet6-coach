@@ -2,31 +2,29 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Clock3, Coffee, UserRound } from "lucide-react";
+import { TargetScoreField } from "@/components/target-score-field";
 import { Button } from "@/components/ui/button";
-import { Field, Input, MinuteChips } from "@/components/ui/field";
+import { Field, Input } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
 import { submitOnboardingAction } from "@/app/actions";
 import { onboardingSchema, firstIssueMessage, type OnboardingFormValues } from "@/lib/validation";
 import { DEFAULT_ONBOARDING } from "@/services/onboarding";
+import { DEFAULT_WEEKLY_REST_DAY } from "@/domain/study-availability";
 import type { ExamGoal, LearnerProfile } from "@/domain/models";
-import { SKILL_LABELS, SKILL_WEIGHTS, type Skill } from "@/domain/types";
-import { minutesLabel } from "@/lib/utils";
+import { StudyTimeFields } from "@/components/study-time-fields";
+import styles from "./welcome.module.css";
 
-/**
- * Onboarding 表单。
- *
- * 默认值来自 DEFAULT_ONBOARDING（使用者 已知信息），已有记录时用记录覆盖。
- * 提交前做本地校验以获得即时反馈，服务端再做一次权威校验。
- */
 export function OnboardingForm({
   existing,
   existingGoal,
+  today,
   diagnosticMinutes,
   itemCount,
 }: {
   existing: LearnerProfile | null;
   existingGoal: ExamGoal | null;
+  today: string;
   diagnosticMinutes: number;
   itemCount: number;
 }) {
@@ -36,8 +34,11 @@ export function OnboardingForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [displayName, setDisplayName] = useState(existing?.displayName ?? DEFAULT_ONBOARDING.displayName);
-  const [examName, setExamName] = useState(existingGoal?.examName ?? DEFAULT_ONBOARDING.examName);
-  const [examDate, setExamDate] = useState(existingGoal?.examDate ?? DEFAULT_ONBOARDING.examDate);
+  const upcomingDate = existingGoal && !existing?.preferences.examCountdownPaused && existingGoal.examDate >= today
+    ? existingGoal.examDate
+    : "";
+  const [examDate, setExamDate] = useState(upcomingDate);
+  const [dateScheduled, setDateScheduled] = useState(upcomingDate !== "");
   const [targetScore, setTargetScore] = useState(
     String(existingGoal?.targetScore ?? DEFAULT_ONBOARDING.targetScore),
   );
@@ -55,8 +56,10 @@ export function OnboardingForm({
 
     const values: OnboardingFormValues = {
       displayName,
-      examName,
-      examDate,
+      examName: existingGoal?.examName ?? "大学英语六级（CET-6）",
+      // 旧版目标记录要求保留一个日期，长期备考时不以它排冲刺计划。
+      examDate: dateScheduled ? examDate : existingGoal?.examDate ?? DEFAULT_ONBOARDING.examDate,
+      examCountdownPaused: !dateScheduled,
       targetScore,
       weekdayMinutes: weekday,
       weekendMinutes: weekend,
@@ -75,161 +78,86 @@ export function OnboardingForm({
     }
 
     startTransition(async () => {
-      const result = await submitOnboardingAction(values);
-      if (!result.ok) {
-        setServerError(result.error);
-        return;
+      try {
+        const result = await submitOnboardingAction(values);
+        if (!result.ok) {
+          setServerError(result.error);
+          return;
+        }
+        router.push("/diagnostic");
+      } catch {
+        setServerError("暂时无法确认保存结果。请确认程序仍在运行后再试。");
       }
-      // 完成 onboarding 后直接进入诊断 —— 没有画像的计划没有意义
-      router.push("/diagnostic");
     });
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-7">
-      {serverError ? (
-        <Notice tone="danger" title="无法保存">
-          {serverError}
-        </Notice>
-      ) : null}
-
-      <section className="reveal reveal-1">
-        <SectionLabel index="01" title="考试目标" />
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="称呼" htmlFor="displayName" error={fieldErrors.displayName}>
-            <Input
-              id="displayName"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              autoComplete="nickname"
-            />
-          </Field>
-          <Field label="考试名称" htmlFor="examName" error={fieldErrors.examName} hint="用于显示，不影响算法">
-            <Input id="examName" value={examName} onChange={(e) => setExamName(e.target.value)} />
-          </Field>
-          <Field
-            label="考试日期"
-            htmlFor="examDate"
-            error={fieldErrors.examDate}
-            hint="所有节奏计算都以这一天为终点"
-          >
+    <form onSubmit={handleSubmit} className={styles.form}>
+      <fieldset disabled={pending} className="min-w-0">
+        <legend className={styles.legend}>下一场考试</legend>
+        <div className={styles.dates}>
+          {[false, true].map((scheduled) => (
+            <label key={String(scheduled)}>
+              <input
+                type="radio"
+                name="examSchedule"
+                checked={scheduled === dateScheduled}
+                onChange={() => setDateScheduled(scheduled)}
+              />
+              {scheduled ? "已确定考试日期" : "先学习，日期待定"}
+            </label>
+          ))}
+        </div>
+        {dateScheduled && (
+          <Field className="reveal mt-3" label="考试日期" htmlFor="examDate" error={fieldErrors.examDate}>
             <Input
               id="examDate"
               type="date"
+              min={today}
+              required
               value={examDate}
               onChange={(e) => setExamDate(e.target.value)}
             />
           </Field>
-          <Field
-            label="目标分数"
-            htmlFor="targetScore"
-            error={fieldErrors.targetScore}
-            hint="CET-6 总分 710，550 属于中上水平"
-          >
+        )}
+      </fieldset>
+
+      <div className={styles.identity}>
+        <Field label="称呼" htmlFor="displayName" error={fieldErrors.displayName}>
+          <div className="relative">
+            <UserRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-content-faint" aria-hidden />
             <Input
-              id="targetScore"
-              type="number"
-              inputMode="numeric"
-              min={220}
-              max={710}
-              value={targetScore}
-              onChange={(e) => setTargetScore(e.target.value)}
-              className="tabular"
+              className="pl-9"
+              id="displayName"
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              autoComplete="nickname"
             />
-          </Field>
-        </div>
-      </section>
+          </div>
+        </Field>
+        <TargetScoreField id="targetScore" value={targetScore} compact onChange={setTargetScore} error={fieldErrors.targetScore} />
+      </div>
 
-      <section className="reveal reveal-2">
-        <SectionLabel index="02" title="每周可投入时间" />
-        <p className="mb-4 text-[13px] leading-relaxed text-content-soft">
-          填「一般情况」就够了。某天只有 20 分钟或者完全没时间，都在 Today 页面随时调整。
+      <div>
+        <StudyTimeFields weekday={weekday} weekend={weekend} disabled={pending}
+          weeklyRestDay={existing?.preferences.weeklyRestDay === undefined
+            ? DEFAULT_WEEKLY_REST_DAY : existing.preferences.weeklyRestDay}
+          onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
+        <p className={styles.hint}><Coffee aria-hidden />
+          {!existing ? "周日默认休息。" : "休息日可在设置里调整。"}点蓝色时长可直接输入分钟数。
         </p>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field
-            label="工作日每天"
-            suffix={minutesLabel(weekday)}
-            error={fieldErrors.weekdayMinutes}
-          >
-            <MinuteChips value={weekday} onChange={setWeekday} />
-          </Field>
-          <Field label="周末每天" suffix={minutesLabel(weekend)} error={fieldErrors.weekendMinutes}>
-            <MinuteChips value={weekend} onChange={setWeekend} />
-          </Field>
-        </div>
-      </section>
+      </div>
 
-      <section className="reveal reveal-3">
-        <SectionLabel index="03" title="接下来的诊断" />
-        <div className="rounded-md border border-edge bg-surface-raised px-4 py-4">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <Metric label="预计用时" value={`约 ${diagnosticMinutes} 分钟`} />
-            <Metric label="题量" value={`${itemCount} 题`} />
-          </div>
-          <div className="mt-4">
-            <p className="mb-2 text-[13px] font-medium text-content">诊断覆盖的能力维度</p>
-            <ul className="space-y-1.5">
-              {(Object.keys(SKILL_WEIGHTS) as Skill[]).map((skill) => (
-                <li key={skill} className="flex items-baseline gap-2 text-[13px] text-content-soft">
-                  <span className="tabular w-11 shrink-0 font-mono text-[12px] text-content-faint">
-                    {Math.round(SKILL_WEIGHTS[skill] * 100)}%
-                  </span>
-                  <span className="font-medium text-content">{SKILL_LABELS[skill]}</span>
-                  <span className="text-content-faint">卷面占比，训练权重的基础</span>
-                </li>
-              ))}
-              <li className="flex items-baseline gap-2 text-[13px] text-content-soft">
-                <span className="tabular w-11 shrink-0 font-mono text-[12px] text-content-faint">—</span>
-                <span className="font-medium text-content">词汇</span>
-                <span className="text-content-faint">无独立分值，但影响阅读、写作、翻译</span>
-              </li>
-            </ul>
-          </div>
-          <div className="mt-4 border-t border-edge pt-4">
-            <Notice tone="info">
-              这是一次短诊断，用来找出你的起始薄弱项并排出第一批训练任务。
-              <strong className="font-medium text-content">它不预测你的 CET-6 分数。</strong>
-              听力部分因暂无音频素材，只测音形对应能力，不代表完整听力水平；真实听力理解需要素材到位后才能评估。
-            </Notice>
-          </div>
-        </div>
-      </section>
-
-      <div className="reveal reveal-4 flex flex-col gap-3 border-t border-edge pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] text-content-faint">
-          {existing ? "已保存过设置，这里显示的是当前值。" : "保存后会直接进入诊断。"}
-        </p>
-        <Button
-          type="submit"
-          size="lg"
-          loading={pending}
-          loadingText="保存中…"
-          icon={<ArrowRight className="size-4" />}
-        >
-          {existing ? "保存并进入诊断" : "开始诊断"}
+      {serverError && <Notice tone="danger" title="无法保存">{serverError}</Notice>}
+      <div className={styles.submit}>
+        <Button type="submit" size="lg" block loading={pending} loadingText="保存中…">
+          开始诊断 <ArrowRight className="size-5" aria-hidden />
         </Button>
+        <p className={styles.hint}>
+          <Clock3 aria-hidden /> 共 {itemCount} 题，约 {diagnosticMinutes} 分钟，遇到不会的题可以跳过
+        </p>
       </div>
     </form>
   );
 }
-
-function SectionLabel({ index, title }: { index: string; title: string }) {
-  return (
-    <div className="mb-4 flex items-center gap-3">
-      <span className="font-mono text-[11px] tracking-[0.14em] text-content-faint">{index}</span>
-      <h2 className="text-lg font-semibold tracking-tight text-content">{title}</h2>
-      <span aria-hidden className="h-px flex-1 bg-edge" />
-    </div>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline gap-2">
-      <span className="text-[12px] text-content-faint">{label}</span>
-      <span className="text-[13px] font-medium text-content">{value}</span>
-    </div>
-  );
-}
-
-export { Check };

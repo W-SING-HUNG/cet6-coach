@@ -15,34 +15,6 @@ import {
 
 export type { LinkedPaperSummary };
 
-/**
- * 课程伴随界面（Course Companion）的读取服务。
- *
- * ── 它回答的问题 ──
- *
- *   "我的课程里有哪些材料，每一段现在是什么状态、对应哪份真题？"
- *
- * ── 它与 `revealCourseSegment` 的分工（关键）──
- *
- * | | 本模块 | `revealCourseSegment` |
- * | --- | --- | --- |
- * | 正文 | **绝不下发** | 唯一的正文出口 |
- * | 写入 | 无 | 先持久化曝光，后下发正文 |
- * | 需要的动作 | 页面加载（GET） | 学习者点「看这段」并确认 |
- *
- * 因此本模块是**只读**的，且返回的形状里没有任何 `text` / `transcript` /
- * `referenceTranslation` / `notes` 字段。列表页只需要身份、层级与状态；
- * 正文只在学习者显式请求时才经 POST 端点下发。
- *
- * 这条分工由 `tests/architecture.test.ts` 在源码层守护
- * （本文件不得出现正文通道字段名）。
- *
- * ── 快照原则（P0-3）──
- *
- * 本模块与揭示路径**共用同一份**包完整性实现，并且只读一次盘：
- * 校验用它，呈现分组/锚点/链接状态也用它。绝不在校验之后再解析一次
- * `course.json` —— 那两次读取之间盘上文件可能被换掉。
- */
 
 /**
  * 一段课程材料在伴随界面上的行。
@@ -60,46 +32,17 @@ export interface CourseSegmentSummary {
    * 而正文本身仍要学习者显式揭示。
    */
   channels: Array<"text" | "transcript" | "referenceTranslation" | "notes">;
-  /**
-   * 这位学习者在**当前内容版本**上与这段的接触状态。
-   *
-   * ── 为什么不是布尔值 ──
-   *
-   * 用 `alreadyRevealed: boolean` 时，"请求过揭示"与"确实看过"在界面上
-   * 是同一句话（「已看过」）。那是不诚实的 —— 请求不证明读过（P0-5）。
-   *
-   * 现在分三态，与 domain 的新鲜度语义同源：
-   *
-   * | 状态 | 含义 | 界面措辞 |
-   * | --- | --- | --- |
-   * | `not_contacted` | 无任何记录 | 不给徽标 |
-   * | `potential_contact` | 只请求过揭示 | 「请求过阅读」 |
-   * | `confirmed_seen` | 有已确认的看过事件 | 「已看过」 |
-   */
   contactState: SegmentContactState;
-  /**
-   * 这一段在源材料里的页码范围（人话）。
-   *
-   * `null` 表示包没有登记锚点 —— 此时界面必须如实说"未登记页码"，
-   * 而不是编一个范围或干脆不提。
-   */
   anchorLabel: string | null;
   /** 已核验且当前可用的 canonical 链接（空数组 = 未匹配，合法状态）。 */
   linkedPapers: LinkedPaperSummary[];
-  /**
-   * 揭示这段材料前必须确认的风险指纹。
-   *
-   * 页面渲染时随段下发，学习者确认后由 POST 原样回传；服务端重新计算并
-   * 比对，不一致 ⇒ 拒绝揭示（P0-1）。**它不含任何正文**，只是对
-   * "当前适用的风险"的确定性摘要。
-   */
   riskFingerprint: string;
   /**
    * 界面是否必须走确认步骤（**契约**，不是界面的推断）。
    *
    * 恒为 `true` —— 包括**未匹配**的段。上一版界面自己看
    * `linkedPapers.length` 决定要不要确认，于是未匹配段直接揭示了正文，
-   * 与质量门禁矛盾（Round 3 P1）。
+   * 与质量门禁矛盾。
    *
    * 由服务端下发而不是让界面推断，原因是"要不要确认"是**风险语义**，
    * 而风险语义的权威在服务端。界面据此渲染，不再自己判断。
@@ -150,12 +93,6 @@ export interface CourseCompanionView {
   segments: CourseSegmentSummary[];
 }
 
-/**
- * 读取一个课程包的伴随视图。**只读，绝不下发正文。**
- *
- * 漂移或读不到包时如实报告 `packageTrustworthy: false` 并给出原因，
- * 而不是假装成一个空的课程 —— 那是把"无法求证"说成"没有内容"。
- */
 export function getCourseCompanionView(
   repos: Repositories,
   profileId: string,
@@ -188,7 +125,7 @@ export function getCourseCompanionView(
       packageTrustworthy: false,
       /*
        * 在**显示边界**消毒：`integrity.reason` 可能来自低层的 `catch`，
-       * 而那些消息常常带磁盘路径（P2-B）。这里统一抹掉，而不是逐个
+       * 而那些消息常常带磁盘路径。这里统一抹掉，而不是逐个
        * 修改消息来源 —— 新来源会自动被覆盖。
        */
       packageIssue: `读不到这个课程包：${sanitizeDisplayText(integrity.reason)}`,
@@ -208,12 +145,6 @@ export function getCourseCompanionView(
     };
   }
 
-  /*
-   * 直接复用完整性读取里**同一份**已校验解析结果（P0-3 的快照原则）。
-   *
-   * 上一版在这里又解析了一次 `course.json` —— 与上面的校验是两次读取，
-   * 中间盘上文件可能被换掉。现在两者共用 `integrity.content`。
-   */
   const content = integrity.content;
 
   /*
@@ -316,19 +247,13 @@ function toSegmentSummary(
     /*
      * 确认契约由服务端下发（**恒为 true**）。
      *
-     * 界面不得自己推断"有没有风险" —— 那正是 Round 3 P1 的缺陷形态：
+     * 界面不得自己推断"有没有风险"：
      * 未匹配段被界面判为"无需确认"，于是直接揭示。
      */
     requiresConfirmation: risk.requiresConfirmation,
   };
 }
 
-/**
- * 把一段的来源锚点说成人话。
- *
- * 没有页码锚点时返回 `null`（而不是 `"未登记"` 之类的占位串）——
- * 调用方要能区分"没有锚点"与"有一个空标签"。
- */
 function describeAnchor(segment: CourseSegment): string | null {
   const { pageStart, pageEnd, quote } = segment.anchor;
   if (pageStart === null || pageStart === undefined) {
@@ -340,15 +265,6 @@ function describeAnchor(segment: CourseSegment): string | null {
   return `第 ${pageStart}–${pageEnd} 页`;
 }
 
-/**
- * 链接目标的**学习者可见**描述。
- *
- * 与 `describeLinkTarget`（CLI / 测试用）的区别是措辞：这里说
- * 「阅读 · 仔细阅读（第 2 组）」而不是 `reading.careful_reading / g2`。
- *
- * 未登记的大题类型回退到 id —— 那总比编一个看起来像人话的标签诚实：
- * 学习者能看出这是个未知类型，而不是被一个猜测的标签误导。
- */
 
 /** 按 manifest 的材料分组，保留段在包内的声明顺序。 */
 function groupByMaterial(
