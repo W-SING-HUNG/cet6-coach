@@ -572,7 +572,8 @@ function record(id, title, violations, note = "") {
   /** Names with no public contract at all: presence is a finding on its own. */
   const forbiddenNames = [
     /(?<![\w.\\])\.(?!(?:git|bin|ssh|env)\/)[a-z]{3}\//,
-    /(?<![\w-])(?!README\.md|SECURITY\.md|CONTRIBUTING\.md)[A-Z]{5,}\.md\b/,
+    // Public dependency release notes are linked in upstream commit messages.
+    /(?<![\w-])(?!README\.md|SECURITY\.md|CONTRIBUTING\.md|CHANGELOG\.md)[A-Z]{5,}\.md\b/,
     /research-shots\//,
   ];
 

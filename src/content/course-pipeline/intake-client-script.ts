@@ -809,8 +809,8 @@ export const INTAKE_CLIENT_SCRIPT = String.raw`
           (match.unmatchedNote || "当前真题库里没有可比的对象。") +
           "（机器比较了 " + match.candidatesConsidered + " 个对象）"));
         item.appendChild(textNode("p", "fix",
-          "怎么办：未匹配是合法状态 —— 它不表示这份材料有问题，只表示现有题库无法有把握地识别它。" +
-          "若真题库不完整，请先修好读不出来的卷子再重新检查。"));
+          "暂未找到可靠的匹配项。请核对真题库是否完整，" +
+          "补齐试卷或修复读取问题后再检查。"));
       } else if (match.view === "ambiguous") {
         item.appendChild(textNode("p", "why", match.ambiguityNote || "前两名建议的分数过于接近。"));
         item.appendChild(textNode("p", "fix",

@@ -304,7 +304,7 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
     await expect(details).toContainText("上下文线索（以下不参与打分）");
   });
 
-  test("按设计不匹配与未匹配给出**不同**的处置（不是同一句话）", async ({ page }) => {
+  test("区分独立材料与尚未找到匹配项的材料", async ({ page }) => {
     const matches = page.locator("#matches .item");
     const count = await matches.count();
     expect(count).toBeGreaterThan(0);
@@ -314,10 +314,10 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
       const text = (await matches.nth(index).textContent()) ?? "";
       if (text.includes("按设计不参与真题匹配")) {
         sawNotApplicable = true;
-        expect(text, "按设计不匹配必须说明「不需要做任何事」").toContain("不需要做任何事");
+        expect(text, "独立材料无需额外处理").toContain("这类材料可独立使用，无需关联真题。");
       }
-      if (text.includes("未匹配是合法状态")) {
-        expect(text, "未匹配必须说明它不表示材料有问题").toContain("不表示这份材料有问题");
+      if (text.includes("机器比较了")) {
+        expect(text, "未匹配材料应提示如何复查").toContain("请核对真题库是否完整");
       }
     }
     expect(sawNotApplicable, "写作模板必须显示为「按设计不匹配」").toBe(true);
