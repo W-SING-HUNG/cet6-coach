@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getRepositories } from "@/repositories/sqlite";
-import { startReadingRun, submitReadingRun } from "@/services/expert-training";
+import { startReadingRun } from "@/services/expert-training";
+import { getPlannedReadingTask, submitPlannedReadingRun } from "@/services/plan";
+import { plannedReadingHref, readingTrainingHref } from "@/domain/reading-target";
 import type { ActionResult } from "@/types/actions";
 
 /**
@@ -28,25 +30,28 @@ export async function startReadingRunAction(formData: FormData): Promise<void> {
   const sectionId = String(formData.get("sectionId") ?? "");
   if (!paperId || !sectionId) redirect("/practice/papers");
 
+  const planned = getPlannedReadingTask(repos, profileId, formData.get("taskId"), paperId, sectionId);
   const result = startReadingRun(repos, profileId, paperId, sectionId);
-  const base = `/practice/papers/${paperId}/train/${sectionId}`;
+  const base = readingTrainingHref(paperId, sectionId);
+  const destination = planned ? plannedReadingHref(base, planned.task.id) : base;
 
   if (!result.ok) {
     // 失败必须可见。把原因带到页面上，而不是静默回到原状 ——
     // 一个点了没反应的按钮是产品缺陷。
-    redirect(`${base}?error=${encodeURIComponent(result.error)}`);
+    redirect(`${destination}${planned ? "&" : "?"}error=${encodeURIComponent(result.error)}`);
   }
 
   revalidatePath(base);
   revalidatePath(`/practice/papers/${paperId}`);
   revalidatePath("/today");
-  redirect(base);
+  redirect(destination);
 }
 
 export async function submitReadingRunAction(input: {
   paperId: string;
   sectionId: string;
   runId: string;
+  taskId?: string;
   responses: Array<{ questionId: string; value: string | null }>;
   elapsedSeconds: number | null;
   changedQuestionIds: string[];
@@ -55,12 +60,17 @@ export async function submitReadingRunAction(input: {
   const profileId = repos.learner.getProfile()?.id ?? null;
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
 
-  const result = submitReadingRun(repos, profileId, {
-    runId: input.runId,
-    responses: input.responses,
-    elapsedSeconds: input.elapsedSeconds,
-    changedQuestionIds: input.changedQuestionIds,
-  });
+  let result;
+  try {
+    result = submitPlannedReadingRun(repos, profileId, {
+      runId: input.runId,
+      responses: input.responses,
+      elapsedSeconds: input.elapsedSeconds,
+      changedQuestionIds: input.changedQuestionIds,
+    }, input.taskId);
+  } catch {
+    return { ok: false, error: "这次交卷没有保存，作答仍在，可以重试。" };
+  }
 
   if (!result.ok) {
     return { ok: false, error: result.error };
@@ -71,5 +81,8 @@ export async function submitReadingRunAction(input: {
   revalidatePath("/practice/papers");
   revalidatePath(`/practice/papers/${input.paperId}`);
   revalidatePath("/today");
+  revalidatePath("/progress");
+  revalidatePath("/plan");
+  revalidatePath("/review");
   return { ok: true, data: { runId: result.result.runId } };
 }

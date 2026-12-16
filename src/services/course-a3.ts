@@ -1,42 +1,3 @@
-/**
- * A3 受控课程接入 · 三个独立执行边界（Controlled Course Import）。
- *
- * ── 这个模块的存在理由 ──
- *
- * A1 只读、A2 可逆留痕，而 A3 是**不可逆**的：它第一次写 `courses/`、
- * 第一次写数据库（并首次触发 v8 → v9 增量迁移）、第一次写下不可变的
- * 人工复核行。三件事的风险等级相同但**后果完全不同**，因此它们必须是
- * 三个**各自独立**的授权，而不是一个"全部完成"按钮。
- *
- * ── 三条不可动摇的边界 ──
- *
- * 1. **三项互相独立。** 完成 A3-a（晋升）**绝不**代表批准了 A3-b（导入）
- *    或 A3-c（建链）。每一次写入都由 使用者 单独确认，且确认内容逐字列出
- *    "将要写到哪里、会产生什么变化"。
- * 2. **每一项都有预演。** 预演与写入复用**同一段判据**（同一个 service
- *    函数的 `dryRun` 分支），因此"预演说没问题、真跑却写坏"在结构上不成立。
- * 3. **部分完成必须如实报告。** 三项之间**不存在**跨文件系统与数据库的
- *    单一事务 —— 这是事实，不是缺陷。因此必须准确记录"哪几步成功了"，
- *    并给出安全的重试方式，**绝不虚称整体回滚**。
- *
- * ── 为什么没有"全部完成"入口 ──
- *
- * 那是本模块最重要的一个**否决**：把三个不同性质的不可逆动作压成一个按钮，
- * 会让 使用者 在一次点击里同时批准"替换运行时课程包"、"迁移数据库"
- * 与"创造一条 verified 真相"。三者本可以分开做、分开验证、分开放弃。
- *
- * ── 备份：为什么必须是 `VACUUM INTO` 而不是复制文件 ──
- *
- * SQLite 官方文档（[VACUUM](https://www.sqlite.org/lang_vacuum.html)）明确说明
- * `VACUUM INTO` 会产出一致快照，并且它是备份 API 的**官方替代方案**。
- * 而"复制主库文件"这条老路在同一条文档的备份 API 页面里被指出有缺陷：
- * 本机实测（Node v24.15.0 + WAL 模式）—— 当存在一个长期存活的读连接时，
- * 普通文件复制会得到一个 `no such table: t` 的**空库**（全部数据丢失），
- * 而 `VACUUM INTO` 在同一时刻取到了全部 4 行。
- *
- * 因此备份只用 `VACUUM INTO`，并且**恢复必须被真实演练过**才算数：
- * 见 `verifyBackupRestorable`（它把快照实际读回来核对，而不是只报告"复制成功"）。
- */
 
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -70,7 +31,6 @@ import type { CourseReviewFile, PromotionCheck, PromotionStatus } from "@/conten
 // ---------------------------------------------------------------------------
 //
 // 这些原语被本模块（导入前受保护备份）与 `course-recovery.ts`（恢复）共用。
-// 早先它们住在这里，于是恢复模块与本文件互相 import（真循环）。
 // 下沉到独立模块是"两边都依赖同一份实现、又不产生环"的唯一办法 ——
 // 另一条路（各写一份）会立刻产生两套"什么算一致快照"的判据。
 //
@@ -100,7 +60,6 @@ export {
  */
 export interface PromotePreview {
   ok: boolean;
-  /** 目标课程包目录标签（**只有目录名**，绝不含绝对路径）。 */
   targetLabel: string | null;
   /** 将要复制的文件（相对路径）。 */
   wouldCopy: string[];
@@ -168,21 +127,6 @@ export interface LinkPreview {
 // 执行结果的**部分完成**记录
 // ---------------------------------------------------------------------------
 
-/**
- * 三项写操作的进度。
- *
- * ── 为什么必须有这个类型 ──
- *
- * 三项之间没有单一事务（跨文件系统 + 数据库），因此"整体回滚"是不可能的。
- * 能诚实做的只有两件事：
- *
- * 1. 逐项记录成功 / 失败 / 未执行；
- * 2. 对失败的那一项给出**安全重试**方式，并明确它不影响已成功的项。
- *
- * 把这个状态做成显式类型（而不是三个布尔值散在各处）的理由：
- * 界面必须能回答"我现在停在哪一步、下一步是什么"，
- * 而中断后重新打开工作台时，这份记录是恢复现场的唯一依据。
- */
 export interface A3Progress {
   courseId: string;
   /** A3-a 晋升。 */
@@ -418,24 +362,6 @@ export interface A3PreviewInput {
   papersDir?: string;
 }
 
-/**
- * 预演结论。
- *
- * ── 它必须回答任务书列出的每一项 ──
- *
- * - 当前课程与候选摘要；
- * - 晋升门禁逐项结果；
- * - 冲突、陈旧、重复导入、已有目标；
- * - 每个操作将写到哪里、会产生什么变化；
- * - 具体错误及恢复建议。
- *
- * ── 为什么 `promotable` 是唯一的执行开关 ──
- *
- * 因为非 `PROMOTABLE` 时，晋升在 `promoteCourseCandidate` 内部就会被拒绝。
- * 但界面**不能**依赖"先让用户点、再让服务端拒绝"——那会让人以为
- * "按钮可点 = 可以晋升"。因此预演把结论前移，界面据此禁用按钮，
- * 并逐项说明为什么。
- */
 export interface A3Preview {
   courseId: string;
   /** 门禁结论（`PROMOTABLE` / `REVIEW_REQUIRED` / `BLOCKED`）。 */
@@ -462,7 +388,6 @@ export interface A3Preview {
   promotable: boolean;
   /** 门禁逐项结果（人可读，含原因与恢复建议）。 */
   checks: PromotionCheck[];
-  /** 人话总结。 */
   summary: string;
   /** 候选摘要。 */
   candidate: {
@@ -479,7 +404,6 @@ export interface A3Preview {
   };
   /** 冲突 / 陈旧 / 已有目标的**逐项**判定。 */
   conflicts: A3Conflict[];
-  /** 链接交接计划（只打印命令，绝不执行；非 PROMOTABLE 时为空）。 */
   linkPlan: {
     allowed: boolean;
     reason: string | null;
@@ -492,7 +416,6 @@ export interface A3Preview {
   };
   /** 不可执行的原因（界面据此禁用三个确认按钮）。 */
   blockedReasons: string[];
-  /** 读不出来的东西（如实报告，不假装没问题）。 */
   errors: string[];
   /**
    * 该课程**是否已导入索引**。
@@ -521,7 +444,6 @@ export interface A3Conflict {
     | "excluded_segment"
     | "unresolved_blocking_items"
     | "already_imported";
-  /** 人话描述。 */
   detail: string;
   /** "怎么办"（每一条都必须有 —— 只报错不给处置是缺陷）。 */
   recovery: string;
@@ -655,7 +577,6 @@ export function previewA3(input: A3PreviewInput): A3Preview {
   // ── 7) 额外核对：是否已导入索引 ──
   const importState = readImportState(stored.courseId);
 
-  // ── 8) 链接交接计划（只打印，绝不执行）──
   const linkPlan = buildLinkPlan({ stored, review, gate });
 
   const blockingReviewItems = stored.metadata.review.filter((item) => item.severity === "blocking").length;
@@ -727,7 +648,6 @@ function readImportState(courseId: string): { imported: boolean; contentVersion:
       db.close();
     }
   } catch {
-    // 读不到库 ⇒ 不假装"已导入"，也不假装"没导入"以外的结论
     return { imported: false, contentVersion: null, segmentCount: null };
   }
 }
@@ -771,7 +691,6 @@ function conflictKindOf(checkName: string): A3Conflict["kind"] {
   }
 }
 
-/** 每一项失败的"怎么办"（人话，不含绝对路径）。 */
 function recoveryFor(checkName: string): string {
   switch (checkName) {
     case "candidate_checksum_self_consistent":
@@ -779,7 +698,7 @@ function recoveryFor(checkName: string): string {
     case "human_review_present":
       return "在检查工作台第 ⑤ 步完成人工裁决并保存复核记录。";
     case "review_bound_to_current_candidate":
-      return "候选已变化 ⇒ 重新检查并重新签署复核记录。系统绝不自动沿用旧决定。";
+      return "候选内容已变化，原复核记录已失效。请重新检查并签署。";
     case "canonical_library_unchanged_since_review":
       return "真题库已变化 ⇒ 重新生成候选并重新复核。";
     case "blocking_review_items_resolved":

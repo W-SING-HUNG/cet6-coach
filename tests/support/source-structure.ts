@@ -1,56 +1,5 @@
 import ts from "typescript";
 
-/**
- * 源码结构判定的**共享辅助**（供 E2E 隐私门禁使用）。
- *
- * ── 它取代了什么，以及为什么要取代 ──
- *
- * 上一版的"这条 `rmSync` 是否在 `E2E_RESET_DB` 保护之内"是靠**文本扫描**判断的：
- * 按 `split(/\r?\n/)` 切行、用 `length + 1` 累加出偏移、再用一个
- * `/if\s*\(([\s\S]*)\)\s*$/` 的正则向前回溯最近的条件块。那条实现有三个
- * 可复现的缺陷：
- *
- * 1. **偏移漂移**：`length + 1` 假定换行恰好一个字符。Windows 检出的源码是
- *    CRLF（两个字符），每行累积漂移一个字节。实测在 87 行处已漂移 86 个字符，
- *    于是"回溯起点"落在**上一条语句**上 —— 受保护的真删除被判成"不在条件内"。
- * 2. **贪婪跨段**：`[\s\S]*` 会跨过相邻的 `if`，把前一个无关条件吞进来，
- *    于是**真正未受保护**的删除可能被错误放行。
- * 3. **块判定过粗**：只认"最近的 `{`"，无法区分 `if` / `else` / 函数体 /
- *    `try` 块，也无法处理单语句 `if (x) rmSync(...)`（没有花括号）。
- *
- * 因此这里改用 **TypeScript Compiler API 的 AST**（仓库已有的
- * `typescript` 依赖，不新增任何包）。AST 天然免疫换行风格、字符串里的
- * 括号、注释与贪婪匹配。
- *
- * ── 安全语义（本轮修复的核心）──
- *
- * 判据必须回答的是**语义问题**：
- *
- *   "执行这条共享目录删除时，能否由静态语法结构确定
- *    `E2E_RESET_DB === "1"` 必然成立？"
- *
- * 而不是**文本问题**：
- *
- *   "祖先 if 的条件里是否提到了 `E2E_RESET_DB`？"
- *
- * 后者会把五种危险写法全部放行（每一条都实测确认过）：
- *
- * | 形态 | 为什么危险 |
- * | --- | --- |
- * | `if (GUARD === "1") { … } else { rmSync(SHARED) }` | 删除在 **else** 分支，条件**不成立**时才执行 |
- * | `if (GUARD !== "1") { rmSync(SHARED) }` | 否定比较：恰好是未授权时才执行 |
- * | `if (GUARD === "1" \|\| FORCE === "1")` | OR 可绕过授权开关 |
- * | `if (Boolean(process.env.GUARD))` | truthy 判断无法证明精确值 `"1"` |
- * | `if (!(GUARD === "1"))` | 逻辑取反 |
- *
- * 因此这里的实现是一个**小范围、显式的 AST 白名单**：
- * 只有当控制流路径上**每一层**都贡献一个"正向授权"时,调用才算受保护。
- * 任何超出白名单的表达式一律**失败关闭**（判为未受保护），并报告具体原因。
- *
- * 刻意**不**实现通用符号执行器：本门禁的职责是"共享路径的删除必须显式、
- * 正向地受开关保护"，一个能理解任意 JavaScript 的分析器会引入新的
- * 不确定性来源，而那正是这类门禁最不该有的东西。
- */
 
 /**
  * 一条 `rmSync(...)` 调用的判定结果。
@@ -60,25 +9,6 @@ export interface RmSyncCallSite {
   line: number;
   /** 第一条实参的文本（用来判断它指向哪个路径）。 */
   firstArgument: string;
-  /**
-   * 删除目标的**分类结论**（本轮新增，取代原先的"实参文本里有没有标记"）。
-   *
-   * ── 为什么必须是一个显式分类，而不是一个布尔 ──
-   *
-   * 早先的判据是：`markers.some((m) => call.firstArgument.includes(m))`。
-   * 它把"这条删除指向哪里"降级成了一次**子串搜索**，于是只要实参不是
-   * 直接写出来的共享路径（例如经 `const` 别名、函数调用、条件表达式），
-   * 就**根本不进入**判定范围 —— 门禁静默通过。
-   *
-   * 那条缺陷的实测形态就是这一条：
-   *
-   *     const t = E2E_A3_CONTENT_ROOT;
-   *     rmSync(t, { recursive: true, force: true });   // 被完全跳过
-   *
-   * 因此现在把结论显式分三类，并且**默认失败关闭**：
-   * 只有能证明是"独占合成路径"的才放行；证明是共享路径的走授权检查；
-   * 其余一律 `unresolved`（门禁失败），不再有"没匹配上就跳过"这条路。
-   */
   target: DeletionTarget;
   /**
    * 包住这条调用的**全部** `if` 语句的条件文本（由外到内）。
@@ -189,7 +119,6 @@ export const DEFAULT_MARKERS: SourcePathMarkers = {
     // A3 合成源目录只被工作台本身读取，没有第二个进程共享。
     "a3-source",
     "E2E_A3_SOURCE_ROOT",
-    // A3 工作台的交接文件（单实例写入、可随时重建）
     "a3-workbench.json",
     "E2E_A3_HANDOFF_PATH",
 
@@ -278,27 +207,6 @@ export function collectRmSyncCalls(
   const lines = sourceFile.getLineAndCharacterOfPosition.bind(sourceFile);
   const results: RmSyncCallSite[] = [];
 
-  /*
-   * ── 标识符别名解析（本轮修复的核心）──
-   *
-   * 启动器里有这种形态：
-   *
-   *     const t = E2E_A3_CONTENT_ROOT;
-   *     rmSync(t, { recursive: true, force: true });
-   *
-   * 早先只把「实参文本」拿去和共享标记做子串匹配，于是 `"t"` 匹配不上，
-   * 这条删除**根本不进入判定范围** —— 门禁静默放行一条无保护的共享目录删除。
-   *
-   * 现在按**作用域**解析标识符：从实参节点往上找最近的一个声明它的
-   * `const`/`let`，取其初始化表达式继续解析。支持一层与连续两层别名，
-   * 并且：
-   *
-   * - **循环引用**（`const a = b; const b = a;`）会被访问集合挡住，判为无法解析；
-   * - **动态赋值**（非字面量/模板/拼接/别名）判为无法解析；
-   * - 解析层数超过上限判为无法解析。
-   *
-   * 三者都会落到 `unresolved`（门禁失败），而不是"跳过"。
-   */
   type ResolveOutcome =
     | { ok: true; text: string; chain: string[] }
     | { ok: false; reason: string; chain: string[] };
@@ -321,45 +229,6 @@ export function collectRmSyncCalls(
         reason: string;
       };
 
-  /**
-   * 找出「在 `atNode` 位置可见」的那个变量声明，并核对它是否**不可变**。
-   *
-   * ── 为什么不可变性必须在这里判，而不是在解析完之后 ──
-   *
-   * 判据的目标是"这条删除执行时，目标**必然**是那个值"。若别名可以在
-   * 中途被重新赋值，那么"读到初始化表达式"就不构成任何证明 ——
-   * 实测的绕过形态正是：
-   *
-   *     let target = E2E_A3_SOURCE_ROOT;   // 初始化像独占
-   *     target = E2E_A3_CONTENT_ROOT;      // 之后改成共享
-   *     rmSync(target, ...);               // 被误判为 exclusive ⇒ 放行
-   *
-   * 因此：**只有 `const` 声明才可能作为别名链的一环**。
-   * `let` / `var` 一律判为无法解析（unresolved ⇒ 门禁失败）。
-   *
-   * 这条规则刻意不做"看后面有没有赋值"的赋值分析：
-   * 那需要真正的控制流分析（条件赋值、循环、try/catch、闭包捕获），
-   * 而本门禁的职责是"证明"，不是"尽力而为"。拒绝所有可变别名
-   * 会把极少数误报转成人工复核成本，而放行一个漏报的代价是删掉
-   * 另一个实例正在读的目录。这个方向的取舍已在仓库其他门禁中确立。
-   *
-   * 实测确认：全部真实启动器的删除目标都是直接常量或 `const` 别名，
-   * 因此这条严格规则**不会阻断任何现有启动器**。
-   *
-   * ── 作用域为什么必须正确 ──
-   *
-   * 早先的实现从 `atNode` 逐层向上，在**每一个**祖先块里用
-   * `forEachChild` 深搜 —— 于是内层块里声明的同名变量会被外层
-   * 那一条的查找"看见"，反之亦然。实测的失败形态：
-   *
-   *     if (true) { const t = E2E_A3_SOURCE_ROOT; }   // 只在内层可见
-   *     const t = E2E_A3_CONTENT_ROOT;                // 外层，才是这里的 t
-   *     rmSync(t, ...);                               // 被误判为 exclusive
-   *
-   * 现在改为：先求出该标识符**词法可见**的候选声明（只看声明所在块的
-   * 直接语句，以及函数/外层块），再取**位置在引用之前**的最近一条。
-   * 内层块的声明不会为外层引用提供解析。
-   */
   function findDeclaration(name: string, atNode: ts.Node): ResolvedDeclaration {
     /** 收集某个块/文件里**直接**声明的同名变量。 */
     function ownDeclarationsOf(container: ts.Node): ts.VariableDeclaration[] {
@@ -482,11 +351,6 @@ export function collectRmSyncCalls(
 
     const resolution = findDeclaration(name, node);
     if (!resolution.ok) {
-      /*
-       * 声明不可用或**可变**（let/var）—— 一律无法解析。
-       *
-       * 这是本轮修复的核心：不可变别名才可能构成"目标必然是什么"的证明。
-       */
       return { ok: false, reason: resolution.reason, chain: [...seen, name] };
     }
 
@@ -1018,19 +882,6 @@ export function explainUnguarded(call: RmSyncCallSite): string[] {
   return reasons;
 }
 
-/**
- * 从源码里找出所有**指向共享路径**的 `rmSync` 调用。
- *
- * ── 本轮语义变化 ──
- *
- * 早先它对 `firstArgument` 做子串匹配：实参不是直接写出来的共享路径
- * （别名、函数调用、条件表达式）时**根本不会命中**，于是那条删除
- * 完全不进入判定 —— 静默放行。
- *
- * 现在改为按 `target.kind === "shared"` 筛选，而 `target` 来自
- * 作用域正确的别名解析（见 `classify`）。无法解析的目标不会被这里
- * 悄悄丢掉，而是保留在完整调用列表里，由 `auditSharedRmSync` 判为失败。
- */
 export function findSharedPathRmSyncCalls(
   source: string,
   markers: readonly string[],
@@ -1043,20 +894,6 @@ export function findSharedPathRmSyncCalls(
   }).filter((call) => call.target.kind === "shared");
 }
 
-/**
- * 对"共享路径的删除必须受开关保护"这条规则做**一次完整判定**。
- *
- * ── 三类目标的处置（本轮修复的核心）──
- *
- * | 目标分类 | 处置 |
- * | --- | --- |
- * | `shared` | 必须通过授权检查；无授权 ⇒ 违规 |
- * | `exclusive` | 放行（明确的独占合成路径，没有第二个进程读它） |
- * | `unresolved` | **违规**（失败关闭） |
- *
- * 第三条是关键：一个无法确定目标的删除既可能删掉共享目录，也可能删掉
- * 别的东西。门禁不能替它猜 —— "解析不了"必须与"不安全"同等对待。
- */
 export interface SharedRmSyncAudit {
   /** 全部 `rmSync` 调用（含独占与无法解析的，便于诊断）。 */
   calls: RmSyncCallSite[];

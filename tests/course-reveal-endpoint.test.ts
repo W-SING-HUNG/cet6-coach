@@ -3,6 +3,7 @@ import { createServer, request as createHttpRequest, type Server } from "node:ht
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
 
 /**
  * 揭示端点的**安全负向测试**（真实 HTTP）。
@@ -43,7 +44,6 @@ import { join } from "node:path";
 
 const COURSE_ID = "fixture-course-a";
 const SEGMENT_ID = "reading.a";
-const PROFILE_ID = "p1";
 
 const FIXTURE_TEXT =
   "Fixture course reading passage. This synthetic text exists only so the course " +
@@ -225,11 +225,7 @@ beforeEach(async () => {
   sqlite.__resetRepositoriesForTests();
 
   const repos = createSqliteRepositories(dbHandle);
-  dbHandle
-    .prepare(
-      "INSERT INTO learner_profile (id, display_name, weekday_minutes, weekend_minutes, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-    )
-    .run(PROFILE_ID, "Learner", 60, 120, "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+  expect(completeOnboarding(repos, DEFAULT_ONBOARDING).ok).toBe(true);
 
   writeCourseFixture(contentRoot, COURSE_ID, buildCourseFixture());
   const result = commitCourseImport(repos, planCourseImport(repos));
@@ -354,14 +350,6 @@ describe("揭示端点 · 安全负向（失败关闭）", () => {
   });
 
   it("**另一个回环端口** ⇒ 403（都是回环，但不是同一个来源）", async () => {
-    /*
-     * 这一条是 P0-2 的核心。
-     *
-     * 上一版只判"主机名是不是回环"，于是 `http://127.0.0.1:3199` 的请求
-     * 打在 `:3265` 的服务上会被放行 —— 而它们是两个不同的本地服务。
-     * 一个同时跑着多个 CET6 实例（或任何回环工具）的机器上，
-     * "都是回环"不等于"是同一个人"。
-     */
     const otherPort = port + 1;
     const response = await raw("POST", "/api/course/reveal", {
       headers: {
@@ -532,13 +520,7 @@ describe("揭示端点 · 安全负向（失败关闭）", () => {
   });
 });
 
-/**
- * P0-1：服务端风险重确认。
- *
- * 这一组证明"UI 确认面板不是安全边界"：页面 GET 与揭示 POST 之间风险
- * 可能已经变了，服务端必须自己重新评估并拒绝。
- */
-describe("揭示端点 · 服务端风险重确认（P0-1）", () => {
+describe("揭示端点 · 服务端风险重确认", () => {
   it("**缺少**风险指纹 ⇒ 409，且不写曝光、不下发正文", async () => {
     /*
      * 省略指纹等同于"没有确认过"。
@@ -573,12 +555,6 @@ describe("揭示端点 · 服务端风险重确认（P0-1）", () => {
   });
 
   it("**新建链接**使风险变化 ⇒ 409 且回传更新后的风险视图", async () => {
-    /*
-     * 这是 P0-1 的核心场景：页面渲染时这段**没有**任何已核验链接
-     * （因此指纹里没有链接），学习者在那种状态下确认；随后有人新建了
-     * 一条指向某份真题的链接，POST 时服务端重新算出的指纹与确认过的
-     * 不一致 ⇒ 拒绝。
-     */
     const { verifyCanonicalLink } = await import("@/services/course-link");
     const { buildFixturePackage, writeFixturePackage } = await import("../scripts/paper-fixture");
     const { planImport, commitImport } = await import("@/services/paper-import");
@@ -631,7 +607,7 @@ describe("揭示端点 · 服务端风险重确认（P0-1）", () => {
     expect(payload.risk?.papers.map((paper) => paper.paperId)).toContain("fixture-cet6-2024-12-set1");
 
     /*
-     * ── Round 3 P0：409 的 `papers` 必须是**展示就绪的完整形状** ──
+     * ── 409 的 `papers` 必须是**展示就绪的完整形状** ──
      *
      * 上一版只回三个字段，客户端未校验地断言成完整形状 ⇒ 确认面板消失
      * ⇒ 再点一次就绕过确认。因此这里逐字段断言"界面需要的每一个字段
@@ -754,13 +730,13 @@ describe("揭示端点 · 服务端风险重确认（P0-1）", () => {
 });
 
 /**
- * Round 3 P0：**线上契约**必须由运行时校验保证。
+ * **线上契约**必须由运行时校验保证。
  *
  * 这一组直接测契约解析器 —— 它是"不把畸形响应当成没有风险"的落点。
  * 放在这里（而不是只放服务层测试）是因为它是**端点契约**的一部分。
  */
-describe("揭示端点 · 线上契约校验（P0-R3）", () => {
-  it("200 响应必须能被契约解析，且**不含**私有内容身份字段（P2-A）", async () => {
+describe("揭示端点 · 线上契约校验", () => {
+  it("200 响应必须能被契约解析，且**不含**私有内容身份字段", async () => {
     const response = await raw("POST", "/api/course/reveal", {
       headers: sameOriginHeaders(),
       body: validBodyWithRisk,
@@ -771,12 +747,6 @@ describe("揭示端点 · 线上契约校验（P0-R3）", () => {
     const parsed = parseRevealResponse(JSON.parse(response.body));
     expect(parsed.kind, "200 响应必须符合契约").toBe("success");
 
-    /*
-     * P2-A：响应刻意**不带** `contentChecksum` / `indexedContentVersion`。
-     *
-     * 它们是私有内容的身份信息；客户端不需要它们做任何决定。
-     * 上一轮的服务层文档声称响应包含它们，那与实现不一致。
-     */
     const body = JSON.parse(response.body) as Record<string, unknown>;
     expect(body, "响应不得下发内容校验和").not.toHaveProperty("contentChecksum");
     expect(body, "响应不得下发索引内容版本").not.toHaveProperty("indexedContentVersion");
@@ -904,18 +874,3 @@ describe("揭示端点 · 隔离产物核对", () => {
     expect(existsSync(join(workRoot, "cet6.db"))).toBe(false);
   });
 });
-
-/*
- * ── 关于 `src/proxy.ts` 的 Host 边界：为什么它**不**在本文件里测 ──
- *
- * 本文件的服务器只包住了 Route Handler（`createServer((req,res) => route.POST(req))`），
- * 它**不是**一个真实的 Next 服务器 —— 因此 proxy 不会执行。
- *
- * 在这里写"非回环 Host ⇒ 421"会拿到 405（路由处理器自己的方法拒绝），
- * 于是断言失败的原因与守卫完全无关。那正是任务书警告的
- * "因为错误的理由变红"。
- *
- * 因此 proxy 的负向判据放在**真实 Next 服务器**上：
- * `scripts/e2e-loopback-binding-proof.ts`（用底层 node:http 带任意 Host，
- * 实测 421）。浏览器侧无法伪造 Host（禁止修改的请求头），已在该 spec 里注明。
- */

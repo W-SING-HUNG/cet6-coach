@@ -1,32 +1,3 @@
-/**
- * PDF 逐页文本抽取（含逐页来源证据）。
- *
- * ── 复用既有的 pdfjs-dist 适配器，不引入第二个 PDF 解析器 ──
- *
- * 底层复用 `@/content/pipeline/extract.ts` 的 `extractPdf`（pdfjs-dist
- * `legacy/build/pdf.mjs`，Apache-2.0）。那条链路的可靠性已经被真题流水线
- * 用真实源卷验证过：它给出 run 级几何信息
- * （`transform` / `width` / `height` / `fontName` / `hasEOL`），
- * 而几何正是"把 run 重组成视觉行"的唯一基础。
- *
- * **本模块不重复实现抽取**，只把它整理成"逐页 + 可核对"的形态：
- *
- * | 本模块产出 | 用途 |
- * | --- | --- |
- * | `lines[]` | 段边界判据的输入（行级结构线索） |
- * | `rawText` | **原样**的源件投影，用于引文核对与审计 |
- * | `paragraphText` | 仅做排版归一的正文（断行拼接、空白折叠、段落重建） |
- * | `medianLineGap` | 段落边界判据的**可核对**参数 |
- * | `hasTextLayer` | 无文本层的页必须被看见，**不做 OCR** |
- *
- * ── 三条硬约束 ──
- *
- * 1. **不做 OCR。** 无文本层的页如实上报，并让候选进入人工复核。
- * 2. **不调用任何远程服务 / AI。** 抽不到就是抽不到。
- * 3. **不改写源件文本。** 不改错字、不改编号、不补标点。
- *    排版归一（拼接断行）是**有意的**，且只发生在 `paragraphText` 一层 ——
- *    `rawText` 永远保留源件原样，因此任何"归一是否改变了用词"都可以被核对。
- */
 
 import { extractPdf } from "@/content/pipeline/extract";
 import { joinTextLines } from "@/content/pipeline/text-utils";
@@ -218,23 +189,6 @@ function isItemStart(text: string): boolean {
   return false;
 }
 
-/**
- * 挑选**稳定引文候选**。
- *
- * ── 为什么引文要"挑"而不是"取开头 100 字" ──
- *
- * `anchor.quote` 的唯一价值是"当页码不可用时，还能把段与源件对上"。
- * 一段正文的开头常常是"上一段延续下来的半句"或纯空白噪声，
- * 那样的引文在源件里**匹配不到**，锚点就形同虚设。
- *
- * 因此挑选规则是：
- * 1. 取正文里第一条**足够长**（≥ `MIN_QUOTE_LENGTH` 字符）的行；
- * 2. 去掉首尾空白，截到 `MAX_QUOTE_LENGTH` 字符；
- * 3. **回源核对**：它必须真的出现在该页的文本里，否则返回 null 并上报异常。
- *
- * 第 3 条是关键：引文是我们**声称**源件里有的东西，因此必须能被核对。
- * 核对不上就不给引文，而不是给一段看起来像样的假引文。
- */
 export const MIN_QUOTE_LENGTH = 12;
 export const MAX_QUOTE_LENGTH = 120;
 

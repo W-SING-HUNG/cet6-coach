@@ -12,6 +12,10 @@ import {
   E2E_REVIEW_PORT,
   E2E_REVIEW_BASE_URL,
   E2E_REVIEW_DB_PATH,
+  E2E_PLANNED_REVIEW_PORT,
+  E2E_PLANNED_REVIEW_BASE_URL,
+  E2E_PLANNED_REVIEW_DB_PATH,
+  E2E_PLANNED_REVIEW_CONTENT_ROOT,
   E2E_LEGACY_PORT,
   E2E_LEGACY_BASE_URL,
   E2E_LEGACY_DB_PATH,
@@ -41,31 +45,6 @@ import {
   E2E_A3_COMPANION_BASE_URL,
 } from "./config";
 
-/**
- * Playwright `webServer` 定义的**唯一来源**，按内容来源分成两组。
- *
- * ── 这个模块存在的全部理由：让"默认配置不可能读到私有内容"成为结构事实 ──
- *
- * Playwright 的 `webServer` **启动与否取决于配置，不取决于选了哪个测试文件**。
- * 因此"只跑一个合成 spec"（例如 `npx playwright test e2e/freshness.spec.ts`）
- * **不会**阻止其它已配置的 webServer 一起启动。
- *
- * 这曾经造成一个真实的隐私缺陷：默认配置里挂着会读取 `private-content/`
- * 的真实内容启动器，于是模型操作的一次普通定向测试也把它带起来了 ——
- * 私有内容被导入了本地测试库。用户没有任何方式从命令行表达"别启动那个"。
- *
- * 修法不是"记得别跑那个 spec"，而是**结构上把它移出默认配置**：
- *
- * | 分组 | 内容根 | 出现在哪个配置 |
- * | --- | --- | --- |
- * | `SYNTHETIC_WEB_SERVERS` | 合成夹具目录（`.e2e/*`） | **默认** `playwright.config.ts` |
- * | `REAL_CONTENT_WEB_SERVER` | `private-content/` | 仅 `playwright.real.config.ts`（人显式 opt-in） |
- *
- * 因此默认工作流**失败关闭**：即使有人误改了 spec 选择，
- * 默认配置里也**没有**任何能读到私有内容的进程可以启动。
- *
- * 由 `tests/e2e-privacy-config.test.ts` 在配置对象层守护（不是断言源码文本）。
- */
 
 /**
  * 会读取 `private-content/` 的启动器脚本名。
@@ -115,7 +94,7 @@ export const SYNTHETIC_WEB_SERVERS = [
   },
   {
     /*
-     * 视觉评审实例：**长文本合成夹具**，用于产出可安全提交的评审截图。
+     * 布局测试实例：**长文本合成夹具**，用于产出可安全提交的界面截图。
      * 主实例的篇章只有一句话（拍不出布局结论），而真实实例的截图含真题正文。
      * 它自带 onboarding + 诊断构造，因此 /today 等页面不会重定向。
      */
@@ -128,6 +107,21 @@ export const SYNTHETIC_WEB_SERVERS = [
     env: {
       CET6_DB_PATH: E2E_REVIEW_DB_PATH,
       PORT: String(E2E_REVIEW_PORT),
+      E2E_RESET_DB: "1",
+    },
+  },
+  {
+    // 独立构造已到期错题，验证按今日预算分批复做和完成进度。
+    command: `node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/e2e-server-planned-review.ts`,
+    url: E2E_PLANNED_REVIEW_BASE_URL,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    stdout: "pipe" as const,
+    stderr: "pipe" as const,
+    env: {
+      CET6_DB_PATH: E2E_PLANNED_REVIEW_DB_PATH,
+      CET6_CONTENT_ROOT: E2E_PLANNED_REVIEW_CONTENT_ROOT,
+      PORT: String(E2E_PLANNED_REVIEW_PORT),
       E2E_RESET_DB: "1",
     },
   },
@@ -154,11 +148,6 @@ export const SYNTHETIC_WEB_SERVERS = [
     },
   },
   {
-    /*
-     * 使用者 历史状态实例 · reserved_only（3231）：同一形态的历史任务，
-     * 但库里的卷子全部设为模考保留 —— 用于验证"没有可训练材料时给出
-     * 具体原因（模考保留），且绝不消耗保留材料"。
-     */
     command: `node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/e2e-server-legacy.ts`,
     url: E2E_LEGACY_RESERVED_BASE_URL,
     reuseExistingServer: false,
@@ -321,25 +310,6 @@ export const SYNTHETIC_WEB_SERVERS = [
     },
   },
   {
-    /*
-     * **课程伴随界面**实例（3286，Next.js 应用）。
-     *
-     * ── 为什么 A3 需要它 ──
-     *
-     * 任务书要求"真实使用路径必须到达 /practice/courses，并能打开新课程的
-     * Course Companion"，且"不能只验证数据库里有一条记录"。
-     *
-     * A3 工作台是一个回环 Node 服务，它不是产品界面。因此必须有一个真实的
-     * Next.js 实例读**同一份**数据库与内容根 —— 于是"工作台写下的东西，
-     * 产品界面真的看得到"是一条跨进程被检验的性质。
-     *
-     * 它由**独立的启动器** `scripts/e2e-server-a3-companion.ts` 提供
-     * （而不是这里写一行 `next start`）：那样才会走 `spawnNext`
-     * （统一遥测设置与回环绑定），也才会被隐私门禁的启动器清单覆盖。
-     *
-     * 此时库里还没有课程（课程由 A3 工作台在 spec 中写入）。
-     * 这恰好是真实顺序：先有产品，再有接入。
-     */
     command: `node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/e2e-server-a3-companion.ts`,
     url: E2E_A3_COMPANION_BASE_URL,
     reuseExistingServer: false,

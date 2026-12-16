@@ -1,8 +1,8 @@
 import { contentRepository, type ContentItem } from "@/content";
-import { getGradingProvider } from "@/ai";
-import { gradeWithRubric } from "@/domain/scoring";
-import type { Skill } from "@/domain/types";
-import type { StudyTask } from "@/domain/models";
+import { isReviewDeckTask, reviewDeckIdsOf, REVIEW_MINUTES_PER_ITEM } from "@/domain/review-deck";
+import { countEnglishWords, describeWordCount, type TextSelfCheck } from "@/domain/text-self-check";
+import type { ISODate, Skill } from "@/domain/types";
+import type { ReviewItem, StudyTask } from "@/domain/models";
 import type { Repositories } from "@/repositories/ports";
 import { addDays, nowISO, todayISO } from "@/lib/date";
 import { taskSubmissionSchema, type TaskSubmission } from "@/lib/validation";
@@ -18,16 +18,18 @@ import { isReadingTargetRef, projectReadingTask } from "./reading-plan";
 
 export interface SubmissionFeedback {
   taskId: string;
+  /** 只有 totalCount > 0 的客观题才有正确率。自查练习和复习没有成绩。 */
   score: number;
+  selfCheck?: TextSelfCheck;
+  unanswered?: number;
   correctCount: number;
   totalCount: number;
   summary: string;
   details: Array<{ questionId: string; prompt: string; correct: boolean; correctAnswer: string; explanation: string }>;
   errorTags: string[];
-  /** 由谁给出的反馈。UI 必须如实展示，禁止把本地规则标成 AI。 */
-  gradedBy: "local-rubric" | "ai";
+  /** 由谁给出的反馈。UI 必须如实展示。 */
+  gradedBy: "local-rubric" | "self-reported";
   disclaimer: string | null;
-  aiMessage: string | null;
   reviewItemsCreated: number;
   newWeaknesses: string[];
   durationMinutes: number;
@@ -47,7 +49,8 @@ export function getTaskDetail(repos: Repositories, taskId: string): TaskDetail |
   if (!task.contentRef) {
     return { task, content: null, unavailableReason: null };
   }
-  if (task.contentRef.contentType === "review_deck") {
+  if (task.contentRef.contentType === "review_deck" || task.contentRef.contentType === "reading_retest" ||
+      task.contentRef.contentType === "guided_drill") {
     return { task, content: null, unavailableReason: null };
   }
   /**
@@ -70,6 +73,84 @@ export function getTaskDetail(repos: Repositories, taskId: string): TaskDetail |
 export type SubmitTaskResult =
   | { ok: true; feedback: SubmissionFeedback }
   | { ok: false; error: string };
+
+export function getTaskReviewItems(
+  repos: Repositories, profileId: string, task: StudyTask, date: ISODate,
+): ReviewItem[] {
+  if (!isReviewDeckTask(task)) return [];
+  const limit = Math.floor(task.estimatedMinutes / REVIEW_MINUTES_PER_ITEM);
+  if (limit <= 0) return [];
+  const ids = reviewDeckIdsOf(task.contentRef);
+  if (ids?.length === 0) return [];
+  const due = repos.review.getDueItems(profileId, date);
+  if (ids === null) return due.slice(0, limit);
+
+  const byId = new Map(due.map((item) => [item.id, item]));
+  return ids.slice(0, limit).flatMap((id) => {
+    const item = byId.get(id);
+    return item ? [item] : [];
+  });
+}
+
+function submitReviewDeck(
+  repos: Repositories, profileId: string, task: StudyTask, input: TaskSubmission,
+): SubmitTaskResult {
+  return repos.transaction(() => {
+    if (task.status === "skipped") return { ok: false, error: "这项复习已顺延。请返回今日计划。" };
+    const date = todayISO();
+    const items = getTaskReviewItems(repos, profileId, task, date);
+    const selected = [...new Set(input.reviewedItemIds)];
+    if (selected.length === 0) return { ok: false, error: "请先勾选已经复习的项目。" };
+    const itemIds = new Set(items.map((item) => item.id));
+    if (selected.some((id) => !itemIds.has(id))) {
+      return { ok: false, error: "本次复习清单已变化，请刷新后查看还可以复习的项目。" };
+    }
+
+    const submittedAt = nowISO();
+    if (!repos.plan.completeTask(task.id, submittedAt)) {
+      return { ok: false, error: "本次复习已经保存。请返回今日计划。" };
+    }
+    const nextDueOn = addDays(date, 1);
+    for (const id of selected) repos.review.markReviewed(id, date, nextDueOn);
+
+    const remaining = items.length - selected.length;
+    const summary = `本次记录 ${selected.length} / ${items.length} 项。` +
+      (remaining > 0 ? `其余 ${remaining} 项保留在复习队列。` : "复习安排已更新。");
+    const durationMinutes = input.elapsedMinutes ?? task.estimatedMinutes;
+    // The checklist records review activity. Score and correctness stay empty for self-reports.
+    repos.records.saveSession({
+      profileId,
+      taskId: task.id,
+      kind: "review",
+      skill: task.skill,
+      startedAt: submittedAt,
+      finishedAt: submittedAt,
+      durationMinutes,
+      correctCount: 0,
+      totalCount: 0,
+      score: 0,
+      feedbackSummary: summary,
+    });
+
+    return {
+      ok: true,
+      feedback: {
+        taskId: task.id,
+        score: 0,
+        correctCount: 0,
+        totalCount: 0,
+        summary,
+        details: [],
+        errorTags: [],
+        gradedBy: "self-reported",
+        disclaimer: null,
+        reviewItemsCreated: 0,
+        newWeaknesses: [],
+        durationMinutes,
+      },
+    };
+  });
+}
 
 export type LegacyReadingRedirect = { kind: "redirect"; href: string };
 export type LegacyReadingBlocked = { kind: "blocked"; reason: string };
@@ -133,12 +214,19 @@ export async function submitTask(
   const input = parsed.data;
 
   const task = repos.plan.getTask(input.taskId);
-  if (!task) {
+  if (!task || repos.plan.getPlanById(task.planId)?.profileId !== profileId) {
     return { ok: false, error: "任务不存在。请返回 Today 重新进入。" };
   }
   if (task.status === "completed") {
     return { ok: false, error: "这个任务已经完成了。" };
   }
+  if (task.kind === "guided_drill" || task.contentRef?.contentType === "guided_drill") {
+    return { ok: false, error: "请从今日计划打开自备材料的训练，按页面指引记录实际练习。" };
+  }
+  if (task.contentRef?.contentType === "reading_retest") {
+    return { ok: false, error: "请从今日计划打开阅读错题复做，逐题提交答案。" };
+  }
+  if (isReviewDeckTask(task)) return submitReviewDeck(repos, profileId, task, input);
 
   const detail = getTaskDetail(repos, task.id);
   if (!detail) {
@@ -162,18 +250,17 @@ export async function submitTask(
     };
   }
 
-  const graded = await gradeTaskContent(repos, profileId, task, content, input);
+  const graded = gradeTaskContent(content, input);
+  if ("error" in graded) return { ok: false, error: graded.error };
 
   const finishedAt = nowISO();
   const correctCount = graded.details.filter((d) => d.correct).length;
 
-  // 一次提交的所有持久化效果必须全有或全无。
-  //
-  // 为什么需要显式事务：这段包含 6 类写入（session → attempts → task 状态 →
-  // 画像 → 弱点 → 复习队列）。中途失败会留下矛盾状态，例如"有学习记录但任务仍可提交"，
-  // 导致重复计入。事务通过 repositories 的原子执行入口获得，
-  // repository 内部各自的事务会用 SAVEPOINT 嵌套（见 db/client.ts 的可重入实现）。
+  // 评分期间可能已有另一次提交完成任务。用数据库条件更新取得写入资格，
+  // 并和记录、画像、复习写入一起提交；任一步失败后仍可重试。
   const outcome = repos.transaction(() => {
+    if (!repos.plan.completeTask(task.id, finishedAt)) return null;
+
     repos.records.saveSession({
       profileId,
       taskId: task.id,
@@ -187,6 +274,9 @@ export async function submitTask(
       score: graded.score,
       feedbackSummary: graded.summary,
     });
+
+    // 写译仅记录练习和用时。没有客观题就不写答题、能力或复习证据。
+    if (!graded.details.length) return { newWeaknesses: [], reviewItemsCreated: 0 };
 
     repos.records.saveAttempts(
       graded.details.map((detail) => ({
@@ -203,14 +293,10 @@ export async function submitTask(
       })),
     );
 
-    repos.plan.updateTaskStatus(task.id, "completed", finishedAt);
-
     // 画像更新：训练证据回写
-    if (graded.details.length > 0) {
-      applyPracticeEvidence(repos, profileId, [
-        { skill: task.skill, correct: correctCount, total: graded.details.length },
-      ]);
-    }
+    applyPracticeEvidence(repos, profileId, [
+      { skill: task.skill, correct: correctCount, total: graded.details.length },
+    ]);
 
     // 错因 → 弱点 → 后续训练权重
     const addedWeaknesses = recordPracticeWeaknesses(repos, profileId, task.skill, graded.errorTags);
@@ -228,25 +314,22 @@ export async function submitTask(
       created += 1;
     }
 
-    // 复习任务本身：把勾选的项目顺延到明天
-    if (task.kind === "review" && input.reviewedItemIds.length > 0) {
-      const reviewedOn = todayISO();
-      const nextDue = addDays(reviewedOn, 1);
-      for (const id of input.reviewedItemIds) {
-        repos.review.markReviewed(id, reviewedOn, nextDue);
-      }
-    }
-
     return { newWeaknesses: addedWeaknesses, reviewItemsCreated: created };
   });
 
+  if (!outcome) {
+    return { ok: false, error: "这个任务已经完成或已不在当前计划中。请返回 Today 查看。" };
+  }
   const { newWeaknesses, reviewItemsCreated } = outcome;
 
   return {
     ok: true,
     feedback: {
       taskId: task.id,
-      score: graded.score,
+      // 旧调用方读取此字段核对参考译文是否逐字一致。这个标记不写库、不用于评分。
+      score: graded.selfCheck?.kind === "translation" ? Number(graded.selfCheck.identical) : graded.score,
+      selfCheck: graded.selfCheck,
+      unanswered: graded.unanswered,
       correctCount,
       totalCount: graded.details.length,
       summary: graded.summary,
@@ -254,7 +337,6 @@ export async function submitTask(
       errorTags: graded.errorTags,
       gradedBy: graded.gradedBy,
       disclaimer: graded.disclaimer,
-      aiMessage: graded.aiMessage,
       reviewItemsCreated,
       newWeaknesses: newWeaknesses.map((w) => w.label),
       durationMinutes: input.elapsedMinutes ?? task.estimatedMinutes,
@@ -276,173 +358,78 @@ interface GradedTask {
   summary: string;
   details: GradedDetail[];
   errorTags: string[];
-  gradedBy: "local-rubric" | "ai";
+  selfCheck?: TextSelfCheck;
+  unanswered?: number;
+  gradedBy: "local-rubric";
   disclaimer: string | null;
-  aiMessage: string | null;
 }
 
-async function gradeTaskContent(
-  repos: Repositories,
-  profileId: string,
-  task: StudyTask,
+function gradeTaskContent(
   content: ContentItem | null,
   input: TaskSubmission,
-): Promise<GradedTask> {
-  const answerMap = new Map(input.answers.map((a) => [a.questionId, a.choiceId]));
-
-  if (content?.type === "reading_passage") {
-    const details: GradedDetail[] = content.questions.map((question) => {
-      const choiceId = answerMap.get(question.id) ?? null;
-      return {
-        questionId: question.id,
-        prompt: question.prompt,
-        correct: choiceId !== null && choiceId === question.correctChoiceId,
-        correctAnswer:
-          question.choices.find((c) => c.id === question.correctChoiceId)?.label ?? question.correctChoiceId,
-        explanation: question.explanation,
-        errorTag: question.errorTag,
-      };
-    });
-    const correct = details.filter((d) => d.correct).length;
-    return {
-      score: details.length === 0 ? 0 : correct / details.length,
-      summary: `阅读 ${correct}/${details.length} 题正确。错误题目已加入复习队列，明天会再次出现。`,
-      details,
-      errorTags: details.filter((d) => !d.correct).map((d) => d.errorTag),
-      gradedBy: "local-rubric",
-      disclaimer: null,
-      aiMessage: null,
-    };
-  }
-
+): GradedTask | { error: string } {
   if (content?.type === "vocabulary_set") {
-    const details: GradedDetail[] = content.entries.map((entry) => {
-      const choiceId = answerMap.get(entry.id) ?? null;
-      return {
+    const choices = new Map(input.answers.map((answer) => [answer.questionId, answer.choiceId]));
+    if (choices.size !== input.answers.length || input.answers.some(({ questionId, choiceId }) => {
+      const entry = content.entries.find((item) => item.id === questionId);
+      return !entry || (choiceId !== null && !entry.choices.some((option) => option.id === choiceId));
+    })) {
+      return { error: "题目或选项与本次练习不一致，请刷新后核对。" };
+    }
+    const details: GradedDetail[] = content.entries.flatMap((entry) => {
+      const choice = choices.get(entry.id);
+      if (choice == null) return [];
+      return [{
         questionId: entry.id,
-        prompt: `${entry.word} — ${entry.sentence.replace("______", "______")}`,
-        correct: choiceId !== null && choiceId === entry.correctChoiceId,
+        prompt: entry.sentence,
+        correct: choice === entry.correctChoiceId,
         correctAnswer: entry.choices.find((c) => c.id === entry.correctChoiceId)?.label ?? entry.correctChoiceId,
-        explanation: `${entry.phonetic} ${entry.definition}`,
+        explanation: `${entry.word} ${entry.phonetic} ${entry.definition}`,
         errorTag: entry.errorTag,
-      };
+      }];
     });
-    const correct = details.filter((d) => d.correct).length;
+    if (!details.length) return { error: "请至少完成一道词汇题再提交。" };
+    const correct = details.filter((detail) => detail.correct).length;
+    const unanswered = content.entries.length - details.length;
     return {
-      score: details.length === 0 ? 0 : correct / details.length,
-      summary: `词汇 ${correct}/${details.length} 题正确。`,
-      details,
+      score: correct / details.length,
+      summary: `实际作答 ${details.length} 题，答对 ${correct} 题。` +
+        (unanswered ? `另有 ${unanswered} 题未作答，未计分，也未加入错题。` : ""),
+      details, unanswered,
       errorTags: details.filter((d) => !d.correct).map((d) => d.errorTag),
-      gradedBy: "local-rubric",
-      disclaimer: null,
-      aiMessage: null,
+      gradedBy: "local-rubric", disclaimer: null,
     };
   }
 
-  if (content?.type === "translation_prompt") {
-    const provider = getGradingProvider();
-    const result = await provider.gradeTranslation({
-      sourceText: content.sourceText,
-      referenceTranslation: content.referenceTranslation,
-      userTranslation: input.writing,
-    });
-    const data = result.data;
-    const matched = content.keyPoints.filter((point) =>
-      input.writing.toLowerCase().includes(firstKeyword(point)),
-    );
-    const details: GradedDetail[] = content.keyPoints.map((point) => ({
-      questionId: point,
-      prompt: point,
-      correct: matched.includes(point),
-      correctAnswer: "参考译文包含该信息点",
-      explanation: `参考译文：${content.referenceTranslation}`,
-      errorTag: "translation.missing_point",
-    }));
-    return {
-      score: data?.score ?? 0,
-      summary:
-        data?.summary ??
-        `关键信息点覆盖 ${matched.length}/${content.keyPoints.length}。本地规则只做结构匹配，未评估表达质量。`,
-      details,
-      errorTags: details.filter((d) => !d.correct).map((d) => d.errorTag),
-      gradedBy: result.source === "ai" ? "ai" : "local-rubric",
-      disclaimer: data?.disclaimer ?? (result.source === "ai" ? null : result.message),
-      aiMessage: result.source === "ai" ? null : result.message,
-    };
+  if (content?.type !== "translation_prompt" && content?.type !== "writing_prompt") {
+    return { error: "本页无法核对这项任务，请返回今日计划，从对应的练习入口作答。" };
   }
-
-  if (content?.type === "writing_prompt") {
-    const provider = getGradingProvider();
-    const result = await provider.gradeWriting({
-      prompt: content.prompt,
-      essay: input.writing,
-      minWords: content.minWords,
-      maxWords: content.maxWords,
-    });
-    const data = result.data;
-    const localRubric = gradeWithRubric(input.writing, content.rubricPoints);
-    const details: GradedDetail[] = content.rubricPoints.map((point) => ({
-      questionId: point,
-      prompt: point,
-      correct: localRubric.matched.includes(point),
-      correctAnswer: "作文中应体现该要点",
-      explanation: localRubric.matched.includes(point) ? "已检测到该要点。" : "未检测到该要点的典型表达。",
-      errorTag: "writing.rubric_missing",
-    }));
-    const issues = data?.issues.map((i) => `· ${i.label}：${i.detail}`).join("\n") ?? "";
-    return {
-      score: data?.score ?? localRubric.score,
-      summary: `${data?.summary ?? "本地规则评分"}${issues ? `\n\n${issues}` : ""}`,
-      details,
-      errorTags: data?.issues.map((i) => i.errorTag) ?? [],
-      gradedBy: result.source === "ai" ? "ai" : "local-rubric",
-      disclaimer: data?.disclaimer ?? (result.source === "ai" ? null : result.message),
-      aiMessage: result.source === "ai" ? null : result.message,
-    };
-  }
-
-  if (task.kind === "review" || task.contentRef?.contentType === "review_deck") {
-    const items = repos.review.getDueItems(profileId, todayISO());
-    const reviewed = new Set(input.reviewedItemIds);
-    const details: GradedDetail[] = items.map((item) => ({
-      questionId: item.id,
-      prompt: item.prompt,
-      correct: reviewed.has(item.id),
-      correctAnswer: "标记为已复习",
-      explanation: reviewed.has(item.id)
-        ? "已标记复习完成，将顺延到明天再次出现。"
-        : "未标记复习完成，该项会留在队列中。",
-      errorTag: reviewed.has(item.id) ? "" : "review.skipped",
-    }));
-    const done = details.filter((d) => d.correct).length;
-    return {
-      score: details.length === 0 ? 1 : done / details.length,
-      summary:
-        details.length === 0
-          ? "复习队列当前为空，本次任务记为完成。"
-          : `复习完成 ${done}/${details.length} 项。`,
-      details,
-      errorTags: details.filter((d) => !d.correct).map((d) => d.errorTag),
-      gradedBy: "local-rubric",
-      disclaimer: null,
-      aiMessage: null,
-    };
-  }
-
-  return {
-    score: 0,
-    summary: "该任务类型在 Phase 1 还没有可执行的作答方式。",
-    details: [],
-    errorTags: [],
-    gradedBy: "local-rubric",
-    disclaimer: null,
-    aiMessage: null,
+  const words = countEnglishWords(input.writing);
+  if (!words) return { error: "请写下你的英文作答再提交。" };
+  const common = {
+    // 数据库要求数值占位，totalCount 为 0 表示没有可自动评分的题目。
+    score: 0, details: [], errorTags: [], gradedBy: "local-rubric" as const,
+    disclaimer: "本地规则评分仅用于客观题。写译请对照示例自查，再根据批改意见修改。",
   };
-}
-
-function firstKeyword(point: string): string {
-  const tokens = point.toLowerCase().split(/\s+/).filter((t) => t.length >= 4);
-  return tokens[0] ?? point.toLowerCase();
+  if (content.type === "translation_prompt") {
+    const identical = input.writing.trim() === content.referenceTranslation.trim();
+    return {
+      ...common,
+      selfCheck: {
+        kind: "translation", words, source: content.sourceText, points: content.keyPoints,
+        reference: content.referenceTranslation, identical,
+      },
+      summary: `译文约 ${words} 词。` + (identical
+        ? "与参考译文逐字一致。换一段没看过的原文，独立翻译后再请人核对。"
+        : "参考译文只是一种写法。先按原文分句，逐一核对人物、动作、范围和逻辑关系，再遮住参考译文重译最难的一句。"),
+    };
+  }
+  return {
+    ...common,
+    selfCheck: { kind: "writing", words, source: content.prompt, points: content.rubricPoints },
+    summary: describeWordCount(words, content.minWords, content.maxWords) +
+      "先找出回应题意的句子，再核对每个理由是否有具体事例支持。选一处论证最弱的地方，补充细节后再读一遍。",
+  };
 }
 
 export function skillOfTask(repos: Repositories, taskId: string): Skill | null {

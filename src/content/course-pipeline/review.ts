@@ -1,29 +1,3 @@
-/**
- * 复核与晋升门禁（review + promotion gate）。
- *
- * ── 这个模块的全部价值在于**拒绝** ──
- *
- * 它站在"机器抽取的候选"与"运行时课程包"之间，是唯一允许把候选变成
- * 规范化课程包的通道。因此它的每一条判据都是失败关闭的。
- *
- * ── 三条不可动摇的边界 ──
- *
- * 1. **复核绑定候选校验和。** `review.json` 的裁决只对它复核过的那一份候选有效。
- *    源字节、课程包、分组、分段、**canonical 库**任一变化 ⇒ 校验和变化 ⇒
- *    复核立即陈旧 ⇒ 晋升被拒。**绝不自动刷新人的决定。**
- * 2. **`accepted_suggestion` 不是 `verified`。** 它只表示"这条候选映射已准备好
- *    让人显式建链"。本模块**不调用** `verifyCanonicalLink`，**不写**任何链接，
- *    也**不提供**任何"顺带建链"的开关。
- * 3. **晋升不写任何运行时状态。** 不写课程曝光、不写 Expert 台账、
- *    不建 canonical 链接、不改 planner / mock_reserve。它只做一件事：
- *    把一个通过门禁的规范化课程包**复制**到 `courses/<id>/`。
- *
- * ── 为什么"canonical 匹配未被接受"不阻断晋升 ──
- *
- * 课程材料按题型重组，大量内容（方法说明、模板、老师讲解）本来就不对应单道真题。
- * 因此"一个所有段都未匹配的课程包"完全可以晋升 —— 这不是警告也不是失败。
- * 若晋升要求全匹配，课程层在原理上就不可用（见 `docs/course-package.md` §0）。
- */
 
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -208,17 +182,6 @@ export class CourseCandidateMissingError extends Error {
   }
 }
 
-/**
- * 读取候选包（**只读**）。
- *
- * ── 路径容纳在这里强制（F-B）──
- *
- * 早先这里用 `join(candidatesDir, courseId)`。`join` **会解析** `..`
- * 但**不证明容纳**，因此实测 `readStoredCandidate("../ESCAPE")` 可以读到
- * 候选根**之外**的目录。现在一律经 `resolveCandidateDir`（组合既有
- * `normalizeRelativePath` + `resolveWithinRoot` + `isWithin`）解析，
- * 越界即抛错 —— **service 边界自身拒绝**，不依赖 CLI 先校验。
- */
 export function readStoredCandidate(courseId: string, candidatesDir = getCourseCandidatesDir()): StoredCandidate {
   const candidateDir = resolveCandidateDir(courseId, candidatesDir);
   const metadataPath = join(candidateDir, COURSE_CANDIDATE_FILENAME);
@@ -469,7 +432,7 @@ export function evaluatePromotionGate(input: EvaluatePromotionInput): PromotionG
         : `**复核已陈旧**：复核绑定的是 ${boundChecksum.slice(0, 16)}…，` +
           `而当前候选是 ${recomputed.candidateChecksum.slice(0, 16)}…。` +
           `源内容 / course.json / 分组 / 分段 / 匹配证据 / canonical 库**任一**变化都会导致这个结果。` +
-          `必须**重新复核**；系统绝不自动把旧决定套到新候选上。`,
+          `必须**重新复核**；原有决定保留在旧版本中。`,
   });
 
   // ---- canonical 库陈旧 ----
@@ -540,7 +503,6 @@ export function evaluatePromotionGate(input: EvaluatePromotionInput): PromotionG
           `说明复核记录与候选不匹配。`,
   });
 
-  // ---- 段裁决（excluded 的段必须真的被移除）----
   const segmentIds = new Set(candidate.segmentation.materials.flatMap((material) => material.segments.map((s) => s.id)));
   const unknownSegments = (review?.segments ?? []).filter((entry) => !segmentIds.has(entry.segmentId));
   checks.push({
@@ -814,48 +776,6 @@ function buildSummary(status: PromotionStatus, failed: PromotionCheck[], stored:
 // 裁决索引（**按事项类型分派，不是一张扁平的 where 集合**）
 // ---------------------------------------------------------------------------
 
-/**
- * 复核裁决索引。
- *
- * ── 为什么不能是一张扁平的 `resolvedWhere` 集合（F8 的根因）──
- *
- * 阻断事项的 `where` 是**异构的**：分组事项用 proposalId，段事项用 segmentId，
- * 源件异常用 `segmentId@q46`。而裁决也是异构的：分组裁决、段裁决、匹配裁决。
- *
- * 若把它们都塞进一个 `Set<string>` 再按 `where` 查，就会出现语义串台：
- *
- * > 一条 `segment_requires_review@seg-1` 会因为 review.matches 里
- * > **存在任意一条针对 seg-1 的匹配裁决**而被判"已解决"。
- *
- * 那是错的：
- *
- * - **"我决定它对应哪道真题"**
- *   ≠ **"我确认这段的边界/类别是正确的"**。
- * - 同样，抽取失败 / 无文本层 / 空资产这类**抽取层**问题，
- *   也绝不能被一条匹配裁决消掉。
- *
- * 因此这里按**事项 code** 分派到它**真正需要的那一种裁决**：
- *
- * | 阻断事项 code | 唯一可化解它的裁决 |
- * | --- | --- |
- * | `material_grouping_ambiguous` / `material_grouping_requires_review` | 该 proposalId 的**分组**裁决 |
- * | `segment_requires_review` | 该 segmentId 的**段**裁决 |
- * | `source_anomaly`（段级，where=`seg@x`） | 该段的**段**裁决 |
- * | `match_ambiguous` | 该 segmentId 的**匹配**裁决（它本来就是匹配层事项） |
- * | `extraction_failed` / `page_without_text_layer` / `empty_asset` | **不可被裁决消掉**（见下） |
- * | 其余未知 code | 保守：**必须**有段裁决或分组裁决明确覆盖，否则视为未解决 |
- *
- * ── 哪些事项**根本无法**被"裁决"消掉 ──
- *
- * `extraction_failed`、`page_without_text_layer`、`empty_asset` 与分组不变量违反
- * 描述的是**候选本身的事实缺陷**（文件坏了 / 页没有文本层 / 空文件）。
- * 人写一段说明**不能**让它们消失 —— 那需要修正源件并**重新生成候选**。
- *
- * 让它们"可被裁决消掉"会制造一条绕过门禁的通道：
- * 只要在 review.json 里写一句话，就能把一份抽取不完整的包推出去。
- * 因此它们**始终**未解决（`alwaysBlocking`），门禁会明确告诉操作者
- * "这需要重新生成候选，而不是写复核记录"。
- */
 interface DecisionIndex {
   /** 已被**分组**裁决明确覆盖的 proposalId。 */
   decidedGroupings: Set<string>;
@@ -1028,7 +948,6 @@ export function checkCandidateAssets(
       issues.push("course.json 里有资产缺少 path");
       continue;
     }
-    // 路径必须在候选目录内 —— 库外的路径绝不允许（同一套两级防线）
     if (asset.relativePath.includes("..") || asset.relativePath.startsWith("/") || /^[a-zA-Z]:/.test(asset.relativePath)) {
       issues.push(`资产路径不安全：${asset.relativePath}`);
       continue;
@@ -1246,7 +1165,6 @@ export function promoteCourseCandidate(input: PromoteInput): PromoteResult {
       copied.push(`${COURSE_CANDIDATE_ASSETS_DIR}/`);
     }
   } catch (error) {
-    // 复制失败即回滚已部分写入的目标目录 —— 绝不留下半成品课程包
     try {
       rmSync(targetDir, { recursive: true, force: true });
     } catch {
@@ -1295,30 +1213,6 @@ export function promoteCourseCandidate(input: PromoteInput): PromoteResult {
 // 源当前性（F10）
 // ---------------------------------------------------------------------------
 
-/**
- * 重新清点**当前**源并与候选记录比对（F10 的判据实现）。
- *
- * ── 它解决的是什么 ──
- *
- * `recomputeDigests` 只能从候选**记录的**资产清单重算 `sourceDigest` ——
- * 那证明的是"候选自洽"，**证明不了**"当前源还是那一份"。
- * 于是"抽取之后 使用者 换了 PDF、但没重跑抽取"完全不可见。
- *
- * 本函数做的是真正的第二次测量：**用同一套清点实现**重新扫一遍当前源，
- * 重算摘要，再比对。
- *
- * ── 源根从哪里来 ──
- *
- * 1. 候选记录了 `standard` 定位符 ⇒ 自动解析到
- *    `standardSourcesRoot/<locator>`，**不需要**人再给路径。
- * 2. 候选记录的是 `external`（或调用方显式提供了 `sourceRootOverride`）
- *    ⇒ 必须由调用方提供当前源根。
- * 3. 都拿不到 ⇒ `unavailable` ⇒ 门禁**失败关闭**。
- *
- * ── 它绝不写任何东西 ──
- *
- * 只读清点。漂移**不会**自动更新候选 —— 必须重新生成候选。
- */
 export function checkSourceCurrentness(input: {
   stored: StoredCandidate;
   /** 标准源树根（`private-content/course-sources`）。 */
@@ -1339,7 +1233,6 @@ export function checkSourceCurrentness(input: {
     locatorKind: kind,
   });
 
-  // ── 解析当前源根（**绝不**从候选里读绝对路径 —— 那里根本没有）──
   let currentRoot: string | null = null;
   let locatorKind: SourceLocator["kind"] | null = null;
 
@@ -1427,51 +1320,8 @@ export function checkSourceCurrentness(input: {
 }
 
 // ---------------------------------------------------------------------------
-// 已复核链接交接计划（**只打印，绝不执行**）
 // ---------------------------------------------------------------------------
 
-/**
- * 从**已接受的匹配决定**生成确定性的链接计划。
- *
- * ── 这是本流水线里最需要说清楚的一条边界 ──
- *
- * 它产出的每一条都是一句 `pnpm course:link ... --status verified --ref <safe-ref>`。
- * 它：
- *
- * - **不执行**任何命令；
- * - **不**把 `--status verified` 写进任何运行时真相；
- * - **不**调用 `verifyCanonicalLink`。
- *
- * 理由：`accepted_suggestion` 是"人认为这条候选映射是对的"，
- * 而 `verified` 链接是一条**绑定到具体课程/真题内容版本**的运行时真相。
- * 两者之间隔着一次**显式的建链动作**，那必须由维护者另行授权。
- * 把两者合并会让"复核过候选"悄悄变成"创造了运行时真相"。
- *
- * ── `--ref` 为什么是受控标识符而不是原文（F11）──
- *
- * 复核依据是人写的散文，可能含引号、反引号、`$(...)`、分号、换行。
- * 本项目运行在 Windows/PowerShell 上，而**反斜杠不是 PowerShell 的转义字符** ——
- * 任何自写的转义函数都会产出既不可移植、又能被解释成 shell 语法的字符串。
- * 生成一条"复制粘贴就可能执行任意命令"的文本是不可接受的。
- *
- * 因此命令里只放 `course-review:<courseId>:<checksumPrefix>:<segmentId>:<reviewedAt>`，
- * 每一段都来自**已被校验的字段**（slug / 十六进制摘要 / `YYYY-MM-DD`），
- * 字符集限制为 `[a-z0-9._:-]`。人写的证据留在 `review.json` 里，由它**指向**。
- *
- * ── 为什么必须传 `gate`（F12）──
- *
- * 早先这个函数只读 `review.matches`，因此它**看不见**任何门禁状态：
- * 候选校验和已陈旧、源已漂移、canonical 库不完整、存在被否决的分组或段 ——
- * 这些全部不可见。后果是 CLI 可以一边打印"库不完整，不得据此交接建链"，
- * 一边照样输出 `pnpm course:link ... --status verified`。
- *
- * 省略 `--commit` 只降低了**立即写入**的风险，**不满足产品契约**：
- * 一份失效 / 陈旧 / 不可信的复核**不得**产出"已复核链接交接计划"。
- *
- * 因此 `gate` 是**必需参数**（不是可选开关），且只有 `PROMOTABLE` 才放行。
- * 把它做成必需参数而不是"记得先判断 status"：后者要求每个调用方各自记得，
- * 而漏掉一次就会重新打开这条通道。类型系统在这里比注释可靠。
- */
 export function buildLinkPlan(input: {
   stored: StoredCandidate;
   review: CourseReviewFile | null;
@@ -1549,7 +1399,6 @@ export function buildLinkPlan(input: {
       sectionId: entry.sectionId,
       groupId: entry.groupId,
       questionId: entry.questionId,
-      // 自由文本**只**留在这里供人阅读；它绝不进入 command
       reviewEvidence: entry.evidence,
       ref,
       // 刻意**不加** `--commit`：这条命令默认是 dry-run，

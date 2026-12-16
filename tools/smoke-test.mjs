@@ -1,36 +1,8 @@
 #!/usr/bin/env node
-/**
- * Installation and local-use smoke test.
- *
- * ── What this proves that the unit suite does not ──
- *
- * The unit suite exercises services against in-memory databases. It cannot show
- * that a *fresh install* boots, serves pages, honours the onboarding redirect and
- * behaves honestly when the content library is empty. Those are installation
- * properties, and they are exactly what a new user meets first.
- *
- * This script therefore drives the real production server over HTTP:
- *
- *   1. `GET /` redirects to onboarding in a fresh database (not a 500, not a
- *      blank page);
- *   2. `/onboarding` renders the form and mentions nothing about private paths;
- *   3. `/practice/papers` shows the honest empty state rather than inventing
- *      content;
- *   4. `/api/course/reveal` refuses a cross-site POST (the reveal endpoint is the
- *      one place content could leave the server, so its negative path matters);
- *   5. no response body contains a filesystem path or an internal directory name.
- *
- * It starts and stops the server itself so it can run unattended in CI.
- *
- * Usage:
- *   node tools/smoke-test.mjs [--port 3199]
- *
- * Exit 0 = smoke passed. Exit 1 = a check failed. Exit 2 = could not run.
- */
 
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { spawnNextProcess } from "../scripts/next.mjs";
 import { createTempDir } from "./temp-workspace.mjs";
 
 function flag(name) {
@@ -44,8 +16,8 @@ const PORT = Number.parseInt(flag("port") ?? "3199", 10);
 const BASE = `http://127.0.0.1:${PORT}`;
 
 // Isolated state: a temporary database and content root, removed afterwards.
-const scratch = createTempDir("cet6-smoke-").path;
-const dbPath = join(scratch, "cet6.db");
+const scratch = createTempDir("cet6-smoke-");
+const dbPath = join(scratch.path, "cet6.db");
 /*
  * A deliberately non-default, recognisable content root.
  *
@@ -54,7 +26,7 @@ const dbPath = join(scratch, "cet6.db");
  * a unique marker and asserts that marker never appears in any response. This
  * turns "we could not check" into a real, failing check.
  */
-const contentRoot = join(scratch, "synthetic-content-root");
+const contentRoot = join(scratch.path, "synthetic-content-root");
 const CONTENT_ROOT_MARKER = "synthetic-content-root";
 mkdirSync(contentRoot, { recursive: true });
 
@@ -74,17 +46,23 @@ if (!existsSync(join("scripts", "next.mjs"))) {
 }
 
 let server;
+let serverClosed;
+let startupError;
 let serverOutput = "";
 
-/** Wait until the server answers, or give up. */
+/** Wait for our own child to listen before testing the port. */
 async function waitForServer(timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${BASE}/`, { redirect: "manual" });
-      if (response.status > 0) return true;
-    } catch {
-      // Not listening yet.
+    if (startupError || server.exitCode !== null || server.signalCode !== null) return false;
+    if (serverOutput.includes("Ready in")) {
+      try {
+        const response = await fetch(`${BASE}/`, { redirect: "manual", signal: AbortSignal.timeout(2_000) });
+        await response.body?.cancel();
+        return true;
+      } catch {
+        // Next has announced readiness but has not answered a request yet.
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 400));
   }
@@ -92,21 +70,24 @@ async function waitForServer(timeoutMs = 60_000) {
 }
 
 try {
-  server = spawn(process.execPath, ["scripts/next.mjs", "start", "-H", "127.0.0.1", "-p", String(PORT)], {
-    env: { ...process.env, CET6_DB_PATH: dbPath, CET6_CONTENT_ROOT: contentRoot, PORT: String(PORT) },
+  server = spawnNextProcess(["start", "-H", "127.0.0.1", "-p", String(PORT)], {
+    env: { CET6_DB_PATH: dbPath, CET6_CONTENT_ROOT: contentRoot, CET6_LOCAL_ORIGIN: BASE, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  serverClosed = new Promise((resolve) => server.once("close", resolve));
+  server.once("error", (error) => {
+    startupError = error;
+  });
   server.stdout.on("data", (chunk) => {
-    serverOutput += chunk.toString();
+    serverOutput = (serverOutput + chunk.toString()).slice(-4000);
   });
   server.stderr.on("data", (chunk) => {
-    serverOutput += chunk.toString();
+    serverOutput = (serverOutput + chunk.toString()).slice(-4000);
   });
 
   if (!(await waitForServer())) {
-    console.error("FAIL  the server did not become reachable");
     console.error(serverOutput.slice(-2000));
-    process.exit(1);
+    throw startupError ?? new Error("the server did not become reachable");
   }
   console.log("ok    server reachable");
 
@@ -126,7 +107,6 @@ try {
   check("GET /onboarding succeeds", onboarding.status === 200, `status ${onboarding.status}`);
   check("onboarding page is real HTML", onboardingBody.includes("<form"), `${onboardingBody.length} bytes`);
 
-  // ── 3. Empty content library is honest, not fabricated ──
   const papers = await fetch(`${BASE}/practice/papers`, { redirect: "manual" });
   const papersBody = await papers.text();
   check(
@@ -166,7 +146,7 @@ try {
   const BACKSLASH = String.fromCharCode(92);
   const FORBIDDEN = [
     CONTENT_ROOT_MARKER,
-    BACKSLASH + "OPC" + BACKSLASH, // a Windows path fragment
+    /\\[A-Z]{3}\\/, // Short uppercase workstation path
     ["private", "-content"].join(""),
     ["companion", "-content"].join(""),
     ["cet6", "-real"].join(""),
@@ -233,13 +213,19 @@ try {
   }
   check("manifest.webmanifest is valid JSON", parsed !== null, `status ${manifest.status}`);
   check("manifest declares a name", typeof parsed?.name === "string" && parsed.name.length > 0);
+} catch (error) {
+  check("smoke run completed", false, error.message);
 } finally {
   if (server !== undefined) {
     server.kill();
-    // Give the child a moment to release the port before removing its files.
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    const forceStop = setTimeout(() => server.kill("SIGKILL"), 5_000);
+    try {
+      await serverClosed;
+    } finally {
+      clearTimeout(forceStop);
+    }
   }
-  rmSync(scratch, { recursive: true, force: true });
+  scratch.dispose();
 }
 
 if (failures > 0) {

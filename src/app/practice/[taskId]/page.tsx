@@ -1,37 +1,22 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
+import { taskHrefOf } from "@/domain/reading-target";
+import { todayISO } from "@/lib/date";
 import { getRepositories } from "@/repositories/sqlite";
+import { getPaperGuidance } from "@/services/paper-practice";
 import { getOnboardingState } from "@/services/onboarding";
-import { getTaskDetail, resolveLegacyReadingTask } from "@/services/practice";
+import { newNoteLimit } from "@/services/drill-reminders";
+import { drillReminders, getActiveGuidedDrill } from "@/services/guided-drill";
+import { getTaskDetail, getTaskReviewItems, resolveLegacyReadingTask } from "@/services/practice";
 import { Notice } from "@/components/ui/states";
+import { GuidedDrill, GuidedRecap } from "./guided-drill";
 import { getContentView } from "./content-view";
 import { TaskRunner } from "./task-runner";
 
 export const metadata = { title: "训练" };
 export const dynamic = "force-dynamic";
 
-/**
- * 旧任务执行器路由。
- *
- * ── 它在本次收敛中的角色 ──
- *
- * 这个路由仍然服务**写作 / 翻译 / 复习 / 词汇**任务：它们依赖内容库里各自的
- * 素材（原创 prompt 与词表），与真实真题无关，因此本次不改动它们的行为。
- *
- * **阅读训练不再走这里。** 产品规则要求面向学习者的 CET-6 阅读训练只有一条
- * 规范路径（真实历年真题 → Expert Training 工作面 → 不可变台账）。
- * 因此本页对阅读类任务做两件事之一：
- *
- * 1. 能解析到可用的真实真题阅读大题 → **重定向**到 Expert Training。
- *    这是最诚实的兑现方式：用户点的是"练阅读"，就把他送到规范工作面。
- * 2. 解析不到（真题库为空 / 该卷被设为模考保留 / 内容包不可用）→
- *    **如实说明不可用**，并给出恢复路径。
- *
- * 关键约束：**第 2 条绝不回退到合成阅读篇章。** 旧实现会在这种情况下
- * 把 `practice-library.ts` 的原创篇章渲染成一个看起来正常的训练页 ——
- * 那正是产品决定淘汰的行为（自造材料冒充 CET-6 阅读训练）。
- */
 export default async function PracticeTaskPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
   const repos = getRepositories();
@@ -39,9 +24,37 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
   const detail = getTaskDetail(repos, taskId);
-  if (!detail) notFound();
+  if (!detail || repos.plan.getPlanById(detail.task.planId)?.profileId !== state.profile.id) notFound();
 
   const profileId = state.profile.id;
+  if (detail.task.kind === "guided_drill" || detail.task.contentRef?.contentType === "guided_drill") {
+    if (detail.task.status === "completed") {
+      return (
+        <GuidedRecap
+          task={detail.task}
+          session={repos.records.getSessionForTask(profileId, taskId)}
+        />
+      );
+    }
+    const today = todayISO();
+    const active = getActiveGuidedDrill(repos, profileId, taskId, today);
+    if (!active) redirect("/today");
+    const { task, kind, cycle } = active;
+    const mock = kind === "mock" ? {
+      today, cycleId: cycle.id, startOn: cycle.startOn, endOn: cycle.endOn,
+      results: repos.studyCycles.listMocks(profileId).filter((item) => item.cycleId === cycle.id),
+    } : undefined;
+    const reminders = kind === "recall" ? drillReminders(repos, profileId, today) : [];
+    const focus = kind === "mock" || kind === "recall" || kind === "correction"
+      ? null : getPaperGuidance(repos, profileId, today, kind);
+    const guidance = focus ? {
+      title: focus.title, evidence: focus.evidence, action: focus.action, lessonId: focus.lessonId,
+    } : undefined;
+    return <GuidedDrill key={task.id} noteLimit={kind === "mock" || kind === "recall" ? undefined : newNoteLimit(repos, profileId, today)} task={task} kind={kind} mock={mock} reminders={reminders} guidance={guidance} />;
+  }
+  if (detail.task.contentRef?.contentType === "reading_retest") {
+    redirect(taskHrefOf(taskId, detail.task.contentRef));
+  }
 
   /*
    * 阅读任务的收敛出口。
@@ -59,21 +72,17 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
   }
 
   const contentView = getContentView(detail);
-  const dueItems =
-    detail.task.kind === "review"
-      ? repos.review
-          .getDueItems(profileId, new Date().toISOString().slice(0, 10))
-          .map((item) => ({ id: item.id, prompt: item.prompt, skill: item.skill, dueOn: item.dueOn }))
-      : [];
+  const dueItems = getTaskReviewItems(repos, profileId, detail.task, todayISO())
+    .map((item) => ({ id: item.id, prompt: item.prompt, skill: item.skill, dueOn: item.dueOn }));
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-3xl">
       <Link
         href="/today"
-        className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-content-faint transition-colors hover:text-content"
+        className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-content-soft transition-colors hover:text-accent"
       >
         <ArrowLeft className="size-3.5" />
-        返回 Today
+        返回今日计划
       </Link>
 
       <TaskRunner
@@ -104,16 +113,16 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
  */
 function UnavailableReading({ reason }: { reason: string }) {
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="mx-auto max-w-2xl rounded-lg border border-edge bg-surface-raised p-5 sm:p-8">
       <Link
         href="/today"
-        className="mb-5 inline-flex items-center gap-1.5 text-[13px] text-content-faint transition-colors hover:text-content"
+        className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-content-soft transition-colors hover:text-accent"
       >
         <ArrowLeft className="size-3.5" />
-        返回 Today
+        返回今日计划
       </Link>
 
-      <p className="font-mono text-[10px] tracking-[0.16em] text-content-faint uppercase">Reading</p>
+      <p className="text-sm font-medium text-accent">阅读训练</p>
       <h1 className="mt-1.5 text-[24px] leading-tight font-semibold tracking-tight text-content">
         这条阅读训练当前不可用
       </h1>
@@ -138,7 +147,7 @@ function UnavailableReading({ reason }: { reason: string }) {
           href="/today"
           className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-edge-strong px-3.5 text-[13px] font-medium text-content transition-colors hover:border-content-faint"
         >
-          返回 Today
+          返回今日计划
           <ArrowRight className="size-3.5" />
         </Link>
       </div>

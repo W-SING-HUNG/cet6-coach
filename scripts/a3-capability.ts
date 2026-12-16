@@ -10,7 +10,7 @@
  *
  * 因此 A3 的能力**只有这一份**：`scripts/course-a3.ts`（生产）与
  * `scripts/e2e-server-a3.ts`（浏览器验收）都调用 `createA3Capability`。
- * 浏览器测试点到的按钮，走的就是 使用者 真实点到的同一段代码。
+ * 浏览器测试点到的按钮，走的就是 界面按钮调用的同一段代码。
  *
  * ── 它包含哪些能力 ──
  *
@@ -80,7 +80,6 @@ function labelOf(absolutePath: string): string {
   return parts[parts.length - 1] ?? "source";
 }
 
-/** **相对标签**：绝不把绝对路径回给浏览器。 */
 export function relativeLabelOf(absolutePath: string): string {
   return sanitizeForDisplay(absolutePath.split(/[\\/]/).slice(-3).join("/"), 80);
 }
@@ -358,11 +357,6 @@ export function createA3Capability(
       };
     },
 
-    /**
-     * A3-a 晋升（写 `courses/`）—— **第一个不可逆动作**。
-     *
-     * 门禁结论由服务端现场重算：绝不使用界面送来的 status。
-     */
     async promoteCandidate(payload: unknown) {
       const raw = payload as { courseId?: unknown; confirmed?: unknown };
       if (raw.confirmed !== true) {
@@ -399,7 +393,7 @@ export function createA3Capability(
     async importIndex(payload: unknown) {
       const raw = payload as { courseId?: unknown; confirmed?: unknown; only?: unknown };
       if (raw.confirmed !== true) {
-        return { ok: false, error: "缺少明确授权：导入索引需要显式确认（首次会执行 v8 → v9 迁移）。" };
+        return { ok: false, error: "缺少明确授权：导入索引需要显式确认，写入时可能升级数据库结构。" };
       }
       const id = requireCourseId(payload);
 
@@ -621,7 +615,6 @@ export function previewGateOf(courseId: string, sourceRootOverride: string | nul
   });
 }
 
-/** 供 E2E 与证明脚本复用：交接计划（只读，绝不执行）。 */
 export function linkPlanOf(courseId: string, sourceRootOverride: string | null) {
   const safeId = candidateDirNameOf(courseId);
   const stored = readStoredCandidate(safeId);

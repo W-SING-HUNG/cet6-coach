@@ -1,52 +1,69 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowUpRight, ChartNoAxesColumn } from "lucide-react";
 import { cn, formatShortDate } from "@/lib/client-utils";
+import { Panel } from "@/components/ui/panel";
 
-/** 近 7 天活动柱图。桌面与手机都保持同一信息密度，不做两套。 */
 export function WeekPulse({
   activity,
 }: {
   activity: Array<{ date: string; minutes: number; tasksCompleted: number }>;
 }) {
+  const [selectedDate, selectDate] = useState<string | null>(null);
+  const selected = activity.find((day) => day.date === selectedDate);
   const max = Math.max(...activity.map((a) => a.minutes), 60);
   const totalMinutes = activity.reduce((sum, a) => sum + a.minutes, 0);
-  const activeDays = activity.filter((a) => a.minutes > 0).length;
+  const activeDays = activity.filter((a) => a.minutes > 0 || a.tasksCompleted > 0).length;
 
   return (
-    <div className="rounded-md border border-edge bg-surface-raised p-6">
-      <div className="flex items-end justify-between gap-1.5">
-        {activity.map((day) => {
-          const height = day.minutes === 0 ? 3 : Math.max(6, Math.round((day.minutes / max) * 56));
+    <Panel as="div">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-content">
+          <ChartNoAxesColumn className="size-5 text-accent" aria-hidden />近 7 天
+        </h2>
+        <Link href="/progress" className="inline-flex min-h-9 items-center gap-1 text-[13px] font-medium text-accent hover:underline">
+          查看进度 <ArrowUpRight className="size-3.5" aria-hidden />
+        </Link>
+      </div>
+      <p className="mt-1 text-[13px] text-content-soft">
+        共记录 <strong className="tabular text-base text-content">{totalMinutes}</strong> 分钟，
+        <strong className="tabular text-base text-content">{activeDays}</strong> 天有学习记录
+      </p>
+
+      <div className="mt-4 grid grid-cols-7 gap-0.5">
+        {activity.map((day, index) => {
+          const height = day.minutes === 0 ? 0 : Math.max(5, Math.round((day.minutes / max) * 100));
+          const active = selectedDate === day.date;
           return (
-            <div key={day.date} className="flex flex-1 flex-col items-center gap-2">
-              <span className="tabular font-mono text-[10px] text-content-faint">
-                {day.minutes > 0 ? day.minutes : ""}
-              </span>
-              <div
-                className="w-full max-w-9 rounded-sm bg-surface-sunken"
-                style={{ height: 56 }}
-                title={`${day.date}：${day.minutes} 分钟 · ${day.tasksCompleted} 个任务`}
-              >
-                <div
-                  className={cn(
-                    "mt-auto w-full rounded-sm transition-[height] duration-500",
-                    day.minutes === 0 ? "bg-edge-strong" : "bg-accent/75",
-                  )}
-                  style={{ height, marginTop: 56 - height }}
+            <button
+              key={day.date}
+              type="button"
+              aria-label={`${day.date}，${day.minutes} 分钟，完成 ${day.tasksCompleted} 项任务`}
+              aria-pressed={active}
+              onClick={() => selectDate(active ? null : day.date)}
+              className="group flex min-w-0 flex-col items-center gap-2 rounded-sm py-2 text-content-soft transition-colors hover:bg-surface aria-pressed:bg-accent-soft aria-pressed:text-accent"
+            >
+              <span className="tabular text-xs">{day.minutes || "–"}</span>
+              <span className="flex h-16 w-4 items-end overflow-hidden rounded-full bg-surface-sunken group-hover:bg-accent/15">
+                <span
+                  className={cn("block w-full rounded-full transition-[height] duration-500", active ? "bg-accent" : "bg-accent/75")}
+                  style={{ height: `${height}%` }}
                 />
-              </div>
-              <span className="font-mono text-[10px] text-content-faint">{formatShortDate(day.date)}</span>
-            </div>
+              </span>
+              <span className="tabular text-[11px]">
+                {index === activity.length - 1 ? "今天" : formatShortDate(day.date)}
+              </span>
+            </button>
           );
         })}
       </div>
-
-      <p className="mt-3.5 border-t border-edge pt-3 text-[12px] leading-relaxed text-content-faint">
-        7 天共 {totalMinutes} 分钟，{activeDays} 天有学习记录。
-        {activeDays < 7
-          ? " 有空白的天完全正常 —— 计划会重排，不需要补打卡。"
-          : " 保持了稳定节奏。"}
+      <p role="status" className="mt-2 border-t border-edge pt-3 text-xs leading-relaxed text-content-faint">
+        {selected
+          ? `${formatShortDate(selected.date)} · ${selected.minutes} 分钟，完成 ${selected.tasksCompleted} 项任务`
+          : "点选日期，查看当天的时长和任务完成情况。"}
       </p>
-    </div>
+    </Panel>
   );
 }

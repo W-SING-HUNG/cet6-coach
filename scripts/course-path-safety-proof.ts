@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * 路径容纳与展示安全的**显式证明**（对应评审项 F-B / F-C）。
- *
- * 它在**真实磁盘**与**真实 CLI** 边界上逐条证明：
- *
- * PATH（F-B）
- *   - 各种逃逸形态被 **service 边界**拒绝（不依赖 CLI）
- *   - 各类 CLI 调用被拒绝且非零退出
- *   - 晋升即使收到手工构造的恶意 StoredCandidate 也不写出 courses/
- *
- * SHELL / DISPLAY（F-C）
- *   - 展示文本被消毒（控制字符 + shell 元字符）
- *   - 生成的 source-root 指引是**模板**，不含任何真实路径
- *
- * 全程临时内容根 + 合成夹具；绝不触碰 使用者 真实库或真实 private-content。
- *
- * 用法：node --experimental-transform-types --import ./scripts/alias-loader.mjs scripts/course-path-safety-proof.ts
- */
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
@@ -337,7 +319,6 @@ async function main(): Promise<void> {
     }
 
     check("extract 成功退出", extractRun.code === 0, `exit=${extractRun.code}`);
-    // 关键：原始目录名**绝不以原样**出现在输出里（会被消毒为全角形式）
     check("CLI 输出不含原始的 $() 注入形态", !extractRun.out.includes("$(id)"));
     check("CLI 输出不含原始的反引号序列", !extractRun.out.includes("`x`"));
     check("CLI 输出不含原始的分号/&/引号序列", !extractRun.out.includes(";y&z 'q'"));

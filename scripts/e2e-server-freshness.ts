@@ -291,7 +291,6 @@ if (
 // ------------------------------------------------------------------ 启动
 console.log(`[freshness-server] PORT: ${E2E_FRESHNESS_PORT}`);
 
-// 只绑定回环：合成实例绝不对局域网开放（集中边界见 src/proxy.ts）
 // CET6_LOCAL_ORIGIN 让"精确同一来源"守卫知道本实例的可信来源
 const result = spawnNext("start", E2E_FRESHNESS_PORT, {
   stdio: "inherit",

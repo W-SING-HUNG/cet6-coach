@@ -1,56 +1,3 @@
-/**
- * A3 **离线数据库替换**（Offline SQLite file replacement）。
- *
- * ── 这个模块解决的真实缺陷 ──
- *
- * 恢复要把快照复制到主库路径上。早先的实现是：
- *
- *     1. 删掉 `<db>-wal` / `<db>-shm`
- *     2. rename 快照 → `<db>`
- *
- * 第 1 步是**错的，而且是数据丢失级**的错误。SQLite 官方
- * [WAL 文档](https://www.sqlite.org/wal.html) 明确写：
- *
- * > The WAL file is part of the persistent state of the database and should be
- * > kept with the database if the database is copied or moved. **If a database
- * > file is separated from its WAL file, then transactions that were previously
- * > committed to the database might be lost, or the database file might become
- * > corrupted.** The only safe way to remove a WAL file is to open the database
- * > file using one of the sqlite3_open() interfaces then immediately close the
- * > database using sqlite3_close().
- *
- * 同一页还说明：正常情况下 WAL 会在最后一个连接关闭时被删除；但**如果最后一个
- * 进程没有干净地关闭连接**（崩溃、被杀、断电），WAL 会被留在盘上 —— 而它里面
- * 可能含有**已提交**的事务。
- *
- * 本机实测（合成库、隔离临时目录）：
- *
- * | 做法 | 结果 |
- * | --- | --- |
- * | 带 `-wal` 打开（崩溃现场完整保留） | `base` + `committed-only-in-wal`（2 行） |
- * | 只留主库、WAL 被删 | **只有 `base`**（1 行）—— 已提交事务静默消失 |
- *
- * 也就是说，"先删 WAL 再换主库"会**静默丢掉已提交数据**，而且不报错。
- *
- * ── 采用的安全流程（顺序即判据）──
- *
- * 1. **打开**当前主库（普通读写连接）并**干净关闭**。
- *    这一步让 SQLite 自己完成 WAL 恢复 + checkpoint，并按官方说法在最后一个
- *    连接关闭时删除/回收 WAL。**我们绝不自己删 WAL。**
- * 2. **断言边车已消失**。若打开-关闭之后 `-wal`/`-shm` 仍然存在，说明还有别的
- *    连接持有该库，或者恢复没能完成 ⇒ **中止**（绝不继续替换）。
- * 3. 用 `VACUUM INTO` 把"当前状态"再快照一次（此时它已包含 WAL 里的事务），
- *    作为**还原前恢复点** —— 这一步必须在第 1 步之后，否则快照会漏掉 WAL 内容。
- * 4. 把目标库文件复制到**同目录**临时文件（同卷），`rename` 原子覆盖。
- * 5. 快照本身也用同样纪律处理：若快照旁边**意外**带有 `-wal`，说明这份快照
- *    不是一个自洽的库（它是从崩溃现场原样拷来的），此时**拒绝**使用它。
- *
- * ── 它**不**声称什么 ──
- *
- * - 不声称跨资源原子性（数据库与 `courses/` 目录之间没有共同事务）；
- * - 不声称能处理"别的进程正持有该库"——那种情况本模块**失败关闭**并说明原因；
- * - 不声称 `rename` 在所有文件系统上都原子（同卷前提下才成立）。
- */
 
 import { DatabaseSync } from "node:sqlite";
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
@@ -59,36 +6,6 @@ import { dirname } from "node:path";
 /** SQLite 的 WAL 边车后缀（顺序即删除/检查顺序）。 */
 const SIDECAR_SUFFIXES = ["-wal", "-shm"] as const;
 
-/**
- * **用 SQLite 自己的锁**判断"还有没有别的连接持有这个库"。
- *
- * ── 为什么不能依赖文件锁（本任务的核心要求）──
- *
- * 早先的实现把安全建立在"Windows `rename` 会在目标被占用时失败（EBUSY）"
- * 之上。那是一条**平台行为**，不是一条**语义判据**：
- *
- * - 在 POSIX 上 `rename` 对已被打开的文件**照常成功**（inode 语义）；
- * - 即使在同一台 Windows 上，`copy`/`read` 对被占用的主库**也能成功**
- *   （本机实测：`copyFileSync` 通过，只有 `rename` 报 EBUSY）；
- * - 于是"替换是否安全"取决于我们跑在哪、以及恰好执行了哪个系统调用。
- *
- * 判据必须落在**数据库自己的并发语义**上。`BEGIN EXCLUSIVE` 正是它：
- * 拿到排它锁 ⇒ 这一刻没有任何其它连接在读或写该库。
- *
- * 本机实测（合成库）：
- *
- * | 场景 | `BEGIN EXCLUSIVE` |
- * | --- | --- |
- * | 无连接 | 成功 |
- * | 有一个只读连接 | `database is locked` |
- * | 有一个写连接 | `database is locked` |
- *
- * ── 为什么用 `locking_mode=EXCLUSIVE` 再 `BEGIN EXCLUSIVE` ──
- *
- * 只发 `BEGIN EXCLUSIVE` 在 WAL 模式下拿到的是写锁，仍允许别的读者存在。
- * 先切到 `locking_mode=EXCLUSIVE` 才能要求"独占整个库文件"。两者合用
- * 才真正回答"现在有没有人跟我同时用这个库"。
- */
 export interface ExclusiveProbeResult {
   /** 是否成功取得排它锁（= 没有其它连接）。 */
   exclusive: boolean;
@@ -150,28 +67,6 @@ function inspectSidecars(dbPath: string): SidecarState {
   return { wal: read("-wal"), shm: read("-shm") };
 }
 
-/**
- * 判定边车是否**承载事务**（而不是一个空壳）。
- *
- * ── 为什么需要这条区分（本机实测确认的机制）──
- *
- * 对一个 WAL 模式的库做**只读打开**时，SQLite 仍会创建 `-shm` 与 `-wal`
- * （它需要一个 wal-index 来读）。关闭之后，那个 `-wal` 常常是 **0 字节**。
- *
- * 于是"边车存在"这一条判据会把**完全正常的库**判成"依赖 WAL 的危险状态" ——
- * 一个假阳性，而假阳性的后果是恢复被永久挡住。
- *
- * 因此判据必须落在"它是否承载事务"上：
- *
- * | 状态 | 含义 | 处置 |
- * | --- | --- | --- |
- * | 无 `-wal` | 自洽 | 可以替换 |
- * | `-wal` 存在且 **> 0 字节** | **可能含已提交事务** | 必须让 SQLite 收拢 |
- * | `-wal` 存在但 **0 字节** | 空壳（只读打开留下的痕迹） | 不承载事务，可安全忽略 |
- *
- * 这里刻意**不**因为 0 字节就自己去删它：删除动作仍然只由 SQLite 做
- * （见 `settleWalBeforeReplace`）。我们只是不再把它当成阻塞条件。
- */
 function sidecarsCarryTransactions(state: SidecarState): boolean {
   return state.wal.present && state.wal.bytes > 0;
 }
@@ -224,13 +119,6 @@ export function settleWalBeforeReplace(dbPath: string): SettleResult {
      * 只读可读性，不是恢复）。恢复语义必须是读写。
      */
     db = new DatabaseSync(dbPath);
-    /*
-     * 强制一次 checkpoint 并等待它完成（TRUNCATE 会尽力跑到完成）。
-     *
-     * 返回值 `(busy, log, checkpointed)` 记录在报告里，但它**不是**主判据 ——
-     * 本机实测：即使有活动的读/写连接，`wal_checkpoint(TRUNCATE)` 也可能
-     * 返回 `busy=0`。真正的判据是关闭之后的排它探测（见下）。
-     */
     const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as
       | { busy?: number | bigint; log?: number | bigint; checkpointed?: number | bigint }
       | undefined;
@@ -286,13 +174,6 @@ export function settleWalBeforeReplace(dbPath: string): SettleResult {
   }
 
   const after = inspectSidecars(dbPath);
-  /*
-   * ── 次判据：非空 WAL 必须已消失 ──
-   *
-   * 允许残留 0 字节 `-wal` 与 `-shm`：本机实测确认，对 WAL 模式库做**只读
-   * 打开**就会创建这两个文件（`-wal` 常常 0 字节），它们不含任何事务。
-   * 把"存在"当成阻塞条件会让恢复在完全正常的库上永久失败 —— 一个假阳性。
-   */
   if (after.wal.present && after.wal.bytes > 0) {
     return {
       ok: false,
@@ -375,18 +256,6 @@ export function replaceDatabaseFile(targetPath: string, snapshotPath: string): R
     return { ok: false, oldDbBackup: null, detail: "快照不存在。", error: "快照不存在。" };
   }
 
-  /*
-   * ── 前置条件 3：目标此刻必须**没有**其它连接 ──
-   *
-   * 这一条是**主动**判据，而不是等 `rename` 去失败。
-   *
-   * 早先的安全依赖"Windows 上被占用的文件 rename 会 EBUSY"。那是平台行为：
-   * POSIX 上 rename 对被打开的文件照常成功，而 Windows 上连**复制**主库都能
-   * 成功（本机实测）。把安全性建立在"某个系统调用恰好会失败"之上，等于把
-   * 数据完整性交给运行环境。
-   *
-   * `BEGIN EXCLUSIVE` 问的是数据库自己的并发语义，因此在任何平台都成立。
-   */
   if (existsSync(/* turbopackIgnore: true */ targetPath)) {
     const exclusive = probeExclusiveAccess(targetPath);
     if (!exclusive.exclusive) {

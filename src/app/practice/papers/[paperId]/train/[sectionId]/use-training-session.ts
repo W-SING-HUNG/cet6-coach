@@ -259,7 +259,7 @@ export function useTrainingSession(runId: string): TrainingSessionApi {
    *
    * ── 为什么必须是"一次 updateState 里的多字段事务" ──
    *
-   * 反例（被独立评审证明的真实缺陷）：学习者把 `X` 填进第 1 空，
+   * 反例：学习者把 `X` 填进第 1 空，
    * 翻到第 2 空再点同一个 `X` —— 结果是 `values = { A: X, B: X }`，
    * 两个空同时持有同一个词。这违反界面自己写下的规则
    * "每个词至多使用一次"，并把一个**不可能的状态**送进提交载荷。

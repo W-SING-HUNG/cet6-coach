@@ -1,29 +1,3 @@
-/**
- * A1 → A2 断点：**在界面里生成课程候选**。
- *
- * ── 这个模块解决的具体断点 ──
- *
- * A1 只读检查能告诉 使用者 "我有什么"，A2 能让人签出裁决 —— 但候选生成
- * **此前只有命令行入口**（`pnpm course:extract`）。而 A2 的保存会严格校验
- * "客户端摘要必须等于服务端现场重算的候选校验和"：候选不存在 ⇒ 校验和
- * 对不上 ⇒ **保存必然失败**。于是整条用户路径在中间断掉了。
- *
- * 本模块把那条路径接上，并刻意遵守三条纪律：
- *
- * 1. **预演与生成分开，且预演零写入。** 预演跑的是**同一段编排**
- *    （`runCourseIntake`），只是不落盘 —— 因此"预演说 3 个段、真生成 5 个段"
- *    在结构上不可能。代价是预演也要真的抽一遍 PDF，而那正是"看清后果"的成本。
- * 2. **授权是必需参数。** 生成会替换已有候选目录（旧候选备份为 `.prev-*`），
- *    从而让已签署的 `review.json` **立即失效**。省略授权字段的请求一律被拒。
- * 3. **绝不静默覆盖。** 替换前先 `rename` 旧候选；旧候选的目录名回传给界面，
- *    让它能如实告诉人"旧的那一份被存到哪了"。
- *
- * ── 它**不**做什么 ──
- *
- * - 不写 `courses/`、不打开数据库、不晋升、不建链（那是 A3 的事）；
- * - 不自动批准任何裁决；
- * - 不把绝对路径回给调用方（只有源根**目录名**）。
- */
 
 import { existsSync, renameSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -69,7 +43,6 @@ export interface CandidateRequest {
 
 export interface CandidatePreviewSummary {
   courseId: string;
-  /** 源根**目录名**（绝不含路径）。 */
   sourceLabel: string;
   /**
    * 本次预演**实际生效**的选择范围摘要。
@@ -184,7 +157,6 @@ function normalizeSelection(raw: unknown): CandidateSelectionInput | null {
   };
 }
 
-/** 源根目录名（绝不含路径）。 */
 export function sourceLabelOf(absolutePath: string): string {
   const parts = absolutePath.split(/[\\/]/).filter((part) => part !== "");
   return parts[parts.length - 1] ?? "source";
@@ -275,7 +247,7 @@ export async function generateCandidate(
       "课程候选已生成。" +
       (previousLabel !== null
         ? `旧候选已备份为 ${previousLabel}。候选校验和已变化 ⇒ 已签署的审核记录**立即失效**，` +
-          "需要重新审核（系统绝不自动沿用旧决定）。"
+          "需要重新审核（请核对新内容）。"
         : "接下来请在第 ⑤ 步逐条裁决并保存审核记录。"),
   };
 }
@@ -307,7 +279,6 @@ function intakeInputOf(request: CandidateRequest, sourceRoot: string) {
   };
 }
 
-/** 候选目录的绝对路径（供需要它的调用方；**绝不回给浏览器**）。 */
 export function candidateDirOf(courseId: string): string {
   return join(getCourseCandidatesDir(), candidateDirNameOf(courseId));
 }

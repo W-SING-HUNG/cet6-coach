@@ -22,27 +22,6 @@ import {
   FIXTURE_TRANSLATION_REFERENCE,
 } from "../scripts/course-source-fixture";
 
-/**
- * RSVP Intake Readiness —— 合成课程场景演练。
- *
- * ── 它验的是什么 ──
- *
- * 任务书 B 节列出的十类场景。每一条都跑**真实代码路径**
- * （`runCourseIntake` → 候选 → 复核门禁），而不是 mock。
- *
- * ── 隔离（硬约束）──
- *
- * 每个用例在 `os.tmpdir()` 下的独立临时目录里建源目录、候选目录、
- * canonical 库与课程根。**不触碰** `private-content/`、`data/cet6.db`
- * 或 `.e2e/`：`CET6_CONTENT_ROOT` 在本文件里**从未**被设置，
- * 而所有路径都由测试自己构造。
- *
- * ── 内容策略 ──
- *
- * 全部内容是合成夹具（`scripts/course-source-fixture.ts` 的通用说明文
- * 与虚构对话）。它**不是**任何真实 CET 材料，也**不冒充**真实课程。
- * 本文件**不新增**任何面向学习者的内容。
- */
 
 interface TempEnv {
   root: string;
@@ -332,7 +311,6 @@ describe("场景 2 · 同一逻辑材料的 PDF + DOCX", () => {
       expect(proposal.evidence.contentComparable).toBe(false);
       expect(proposal.reviewRequired).toBe(true);
       expect(result.archive.review.some((item) => item.code === "material_grouping_requires_review")).toBe(true);
-      // DOCX 绝不假装抽到文本
       const docxDoc = result.documents.find((doc) => doc.deferredMarker === "TEXT_EXTRACTION_DEFERRED");
       expect(docxDoc).toBeDefined();
       expect(docxDoc?.pages).toHaveLength(0);
@@ -896,17 +874,6 @@ describe("场景 8 · 模考保留卷的风险告知", () => {
 
 describe("场景 9 · 同卷多目标的呈现与指纹", () => {
   it("多个语义目标全部进入展示与指纹（缩小确认范围是缺陷）", async () => {
-    /*
-     * 这条走**真实数据库 + 真实服务层投影**：链接经 `verifyCanonicalLink`
-     * 写入，展示由 `computeRevealRisk` → `projectLinkedPapers` 现算，
-     * 指纹由 `computeRevealRisk` 现算。刻意**不**在内存里手工构造链接记录 ——
-     * 那样测到的是手工数据的形状，而不是"运行时真相会列出每一个目标"。
-     *
-     * 覆盖两条既有审查守护的语义（`course-companion-reveal.test.ts` 的 P1-M
-     * 用 3 个目标守护；这里补的是**较长目标列表**：8 个不同题组）：
-     *   1. 每一个语义目标都必须出现在展示里（含诚实条数）；
-     *   2. 多一个目标必须改变指纹（显示修好不放宽判定）。
-     */
     const { createTestDb } = await import("@/db/client");
     const { createSqliteRepositories } = await import("@/repositories/sqlite");
     const { commitCourseImport, planCourseImport } = await import("@/services/course-import");
@@ -979,7 +946,6 @@ describe("场景 9 · 同卷多目标的呈现与指纹", () => {
         expect(label, `必须出现第 ${index} 组`).toContain(`第 ${index} 组`);
       }
       expect(label, "必须出现整个大题").toContain("整个大题");
-      // 诚实条数，而不是含糊的"多个"
       const expectedCount = groupCount + 1;
       expect(label, "必须给出诚实条数").toContain(`共 ${expectedCount} 个目标`);
       seenLabels.push(label);

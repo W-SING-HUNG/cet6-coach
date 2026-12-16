@@ -1,39 +1,4 @@
 #!/usr/bin/env node
-/**
- * A2 Review Fix · 受控红/绿变异证明（`pnpm course:a2-mutation`）。
- *
- * ── 它证明什么 ──
- *
- * 任务书要求："尤其要证明关闭 staleness guard、传入假摘要、跳过候选生成等
- * 缺陷会导致相关测试失败。"
- *
- * 本脚本对**真实源码**做逐字节可控变异，每轮：
- *   1. 记录原字节与 sha256；
- *   2. 写入变异；
- *   3. 跑指定的 vitest 用例；
- *   4. 还原并逐字节核对（sha256 必须一致）；
- *   5. 复跑确认恢复。
- *
- * 变异清单（每个都对应一种真实缺陷形态；刻意**只选非冗余**的守卫）：
- *
- * | # | 缺陷形态 | 变异 | 期望 |
- * | --- | --- | --- | --- |
- * | M1 | 关掉陈旧防线 | 删掉"客户端摘要必须等于现场重算值"的判据 | A2 用例变红 |
- * | M2 | 跳过源新鲜度检查 | 删掉"重新清点源目录并与候选记录比对"的判据 | A2 用例变红 |
- * | M3 | 绕过整个保存前校验 | `saveAdjudicationReview` 直接用 draft 而不经 `prepareReviewForSave` | A2 用例变红 |
- * | M4 | 允许重复裁决 | 删掉重复 proposalId 去重判据 | A2 用例变红 |
- * | M5 | 计划绑定取自客户端 | 注入计划 binding 时改用客户端提交的 sourceDigest 而非现算值 | A2 计划用例变红 |
- *
- * ── 两条**刻意不做**变异的守卫（如实登记，不伪装覆盖）──
- *
- * - 「摘要必须是 64 位十六进制」的形态判据：它与 M1 的相等性判据**冗余**
- *   （全零串永远对不上现场重算值）。对它做变异不会变红 —— 那不是门禁失效，
- *   而是纵深防御。故不纳入清单，只在此说明。
- * - 「落盘写重算值而非 draft 值」：经 M1 之后二者必然相等，写哪个字节相同。
- *   同理属于冗余层。
- *
- * 全程只跑 vitest 入口，不起 HTTP 服务器，不读任何真实材料。
- */
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -202,7 +167,7 @@ function restore(path: string, original: string): boolean {
 }
 
 async function main(): Promise<void> {
-  console.log("A2 Review Fix · 受控红/绿变异证明");
+  console.log("A2 · 受控红/绿变异证明");
   console.log("（全程只跑 vitest；不起 HTTP 服务器；不读任何真实材料）");
   console.log("");
 

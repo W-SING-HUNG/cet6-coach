@@ -1,5 +1,7 @@
 "use client";
 
+import styles from "@/app/practice/exercise.module.css";
+
 import {
   useCallback,
   useEffect,
@@ -12,8 +14,12 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  BookOpen,
+  PencilLine,
   Bookmark,
   CheckCircle2,
   ChevronLeft,
@@ -28,6 +34,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/states";
 import { cn, minutesLabel } from "@/lib/client-utils";
+import { ReadingClues } from "@/components/reading-clues";
+import { readingMethods } from "@/domain/coach";
+import { readingTrainingHref } from "@/domain/reading-target";
 import {
   startReadingRunAction,
   submitReadingRunAction,
@@ -79,10 +88,12 @@ export function Reader({
   paperId,
   sectionId,
   session,
+  taskId,
 }: {
   paperId: string;
   sectionId: string;
   session: ReadingTrainingSession;
+  taskId?: string;
 }) {
   const router = useRouter();
 
@@ -116,7 +127,7 @@ export function Reader({
    *
    * 于是把材料面 `display:none` 时文档高度**塌缩到视口高度**，
    * 浏览器立刻把 `window.scrollY` 钳制为 0 —— 切回来时阅读位置就丢了。
-   * 这不是 F-2 引入的回归，而是移动端切换一直存在的缺陷。
+   * 移动端切换时需要同步选题与滚动位置。
    *
    * ── 修法 ──
    * 在**改变 `mobilePane` 之前**记录当前面的 `window.scrollY`；
@@ -134,18 +145,6 @@ export function Reader({
   /** 待恢复的目标位置；`null` 表示当前不需要恢复。 */
   const paneRestore = useRef<number | null>(null);
 
-  /**
-   * 切换移动端工作面（**唯一入口**）。
-   *
-   * 所有切换点（分段控件、题目导航器、未答题跳转、查看原文按钮）
-   * 都必须走这里，否则会出现"某条路径记得保存位置、另一条不记得"的漂移。
-   *
-   * ── 为什么副作用放在 updater **外面** ──
-   * 早先把"记录滚动位置"写在 `setMobilePane(current => ...)` 的 updater 内部。
-   * 那是错的：React 要求 state updater 是**纯函数**，
-   * 在并发/严格模式下它可能被调用多次，重复写 ref 会产生不可预测的结果。
-   * 现在先读当前值、记录、再 `setState`，updater 不承担任何副作用。
-   */
   const switchMobilePane = useCallback(
     (next: "material" | "question") => {
       if (mobilePane === next) return;
@@ -158,27 +157,10 @@ export function Reader({
     [mobilePane],
   );
 
-  /*
-   * 恢复滚动位置。
-   *
-   * ── 为什么用 `useLayoutEffect` 而不是 effect + rAF ──
-   * 这是实测踩到的缺陷：早先用"下一帧再 scrollTo"，结果**首个切换**
-   * 会把 `paneRestore` 设为 0（该面还没被滚过），那个延迟的 `scrollTo(0)`
-   * 竟落到用户随后的滚动**之后**执行，把刚滚下去的位置又拽回顶部 ——
-   * 修复反而制造了"总是回到 0"的假象（实测 `windowScrollY` 
-   * 在滚动后读数为 0）。
-   *
-   * `useLayoutEffect` 在 DOM 变更后、浏览器**绘制前**同步执行：
-   * 此时目标面已经拿到 `display`，文档高度也已恢复，因此可以直接写 `scrollY`，
-   * 且不会与之后的用户滚动竞争。
-   *
-   * `target > 0` 才动：0 表示"这个面本来就在顶部"，无需干预 ——
-   * 对它执行 `scrollTo` 只会在首次进入时制造一次无意义的写入。
-   */
   useLayoutEffect(() => {
     const target = paneRestore.current;
     paneRestore.current = null;
-    if (target === null || target <= 0) return;
+    if (target === null) return;
     window.scrollTo({ top: target, behavior: "instant" as ScrollBehavior });
   }, [mobilePane]);
 
@@ -271,7 +253,8 @@ export function Reader({
       if (submitOpen || isDone) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable ||
+          target?.closest('[role="dialog"]') || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === "ArrowLeft") {
         event.preventDefault();
         goTo(index - 1);
@@ -298,6 +281,7 @@ export function Reader({
         paperId,
         sectionId,
         runId: session.run.id,
+        taskId,
         responses: allQuestions.map((question) => ({
           questionId: question.id,
           value: api.state.values[question.id] ?? null,
@@ -313,10 +297,14 @@ export function Reader({
         return;
       }
 
-      // 作答已成为不可变事实：清掉本地草稿，否则"重做"会看起来带着上一轮答案
       api.reset();
       setPhase("answering");
-      router.refresh();
+      if (taskId) {
+        // 交卷后回到结果地址。整组留空时，计划任务仍可从 Today 重新开始。
+        router.replace(readingTrainingHref(paperId, sectionId), { scroll: false });
+      } else {
+        router.refresh();
+      }
     });
   }
 
@@ -331,20 +319,6 @@ export function Reader({
   }
 
   return (
-    /*
-     * `--workspace-header-height` 定义在**这个共同祖先**上，而不是训练头内部。
-     *
-     * ── 为什么必须在这里（独立评审 F-2 的根因）──
-     * CSS 自定义属性**不跨兄弟节点继承**，只沿祖先链向下继承。
-     * 早先它写在 `<TrainingHeader>` 的 style 上，而移动端分段控件是它的
-     * **兄弟**，于是 `top-[var(--workspace-header-height)]` 里的变量为空，
-     * 整条声明退化为 `top: auto` —— 粘性定位失效，
-     * 长文滚动约 800–1200px 后分段控件直接滚出屏幕（实测复现）。
-     *
-     * 定义在这个包裹层后，训练头、分段控件、材料/作答栏都能读到同一个值，
-     * 因此"分段控件紧贴头部下沿"这件事由**一个来源**保证，
-     * 不依赖任何硬编码几何。
-     */
     <div
       className="flex min-h-dvh flex-col bg-surface"
       style={{ ["--workspace-header-height" as string]: "3.25rem" }}
@@ -353,7 +327,7 @@ export function Reader({
         session={session}
         result={result}
         total={questionCount}
-        answered={api.answeredCount}
+        answered={result ? result.summary.correct + result.summary.incorrect : api.answeredCount}
         paperId={paperId}
         navigatorSlot={
           <QuestionNavigator
@@ -389,6 +363,13 @@ export function Reader({
             <div
               role="tablist"
               aria-label="材料与题目"
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                const next = mobilePane === "question" ? "material" : "question";
+                switchMobilePane(next);
+                event.currentTarget.querySelectorAll("button")[next === "material" ? 0 : 1]?.focus();
+              }}
               /* 两个 tab 各占一半；`p-1` 内边距 + 44px 的 tab 高度 = 52px 整体 */
               className="grid grid-cols-2 gap-1 rounded-md bg-surface-sunken p-1"
             >
@@ -396,31 +377,35 @@ export function Reader({
                 type="button"
                 role="tab"
                 aria-selected={mobilePane === "material"}
+                aria-controls="pane-material"
+                tabIndex={mobilePane === "material" ? 0 : -1}
                 onClick={() => switchMobilePane("material")}
                 /* 触摸目标 ≥44px（F-4）：`min-h-11` = 2.75rem */
                 className={cn(
-                  "min-h-11 rounded-sm text-[13px] font-medium transition-colors",
+                  "flex min-h-11 items-center justify-center gap-1.5 rounded-sm text-sm font-medium transition-colors",
                   mobilePane === "material"
-                    ? "bg-surface-raised text-content shadow-sm"
+                    ? "bg-surface-raised text-accent shadow-sm"
                     : "text-content-soft",
                 )}
               >
-                查看原文
+                <BookOpen className="size-4" aria-hidden /> 查看原文
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={mobilePane === "question"}
+                aria-controls="pane-question"
+                tabIndex={mobilePane === "question" ? 0 : -1}
                 onClick={() => switchMobilePane("question")}
                 className={cn(
-                  "min-h-11 rounded-sm text-[13px] font-medium transition-colors",
+                  "flex min-h-11 items-center justify-center gap-1.5 rounded-sm text-sm font-medium transition-colors",
                   mobilePane === "question"
-                    ? "bg-surface-raised text-content shadow-sm"
+                    ? "bg-surface-raised text-accent shadow-sm"
                     : "text-content-soft",
                 )}
               >
-                作答
-                <span className="tabular ml-1.5 text-[11px] text-content-faint">
+                <PencilLine className="size-4" aria-hidden /> 作答
+                <span className="tabular text-xs text-content-soft">
                   {index + 1}/{questionCount}
                 </span>
               </button>
@@ -432,13 +417,14 @@ export function Reader({
                 桌面：独立滚动区，占 55–60%。
                 移动：整屏切换，与题目互斥显示。 */}
             <section
+              id="pane-material"
               aria-label="阅读材料"
               className={cn(
-                "min-w-0 lg:block lg:w-[56%] lg:shrink-0 lg:border-r lg:border-edge",
+                "min-w-0 bg-surface-raised lg:block lg:w-[56%] lg:shrink-0 lg:border-r lg:border-edge",
                 mobilePane === "material" ? "block" : "hidden",
               )}
             >
-              <div className="lg:workspace-height scroll-region lg:px-8 lg:py-6">
+              <div data-material-scroll className="lg:workspace-height px-4 py-4 sm:px-6 lg:scroll-region lg:px-8 lg:py-6">
                 <StimulusPane session={session} activeQuestion={current} />
               </div>
             </section>
@@ -446,6 +432,7 @@ export function Reader({
             {/* ── 作答栏 ──────────────────────────────────────────────
                 桌面占 44%，内部为"题干区（滚动）+ 导航条（固定）"。 */}
             <section
+              id="pane-question"
               aria-label="作答区"
               className={cn(
                 "flex min-w-0 flex-1 flex-col",
@@ -454,6 +441,7 @@ export function Reader({
             >
               <div className="lg:workspace-height scroll-region min-h-0 flex-1 px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-6">
                 <QuestionFocus
+                  key={current.id}
                   question={current}
                   index={index}
                   total={questionCount}
@@ -588,14 +576,15 @@ function TrainingHeader({
       <div className="flex h-full flex-nowrap items-center gap-2 px-2 sm:gap-3 sm:px-5 lg:px-8">
         <Link
           href={`/practice/papers/${paperId}`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-sm px-2 py-1.5 text-[13px] text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
+          aria-label="离开"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-[13px] text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
         >
           <ArrowLeft className="size-4" />
           <span className="hidden sm:inline">离开</span>
         </Link>
 
         <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-content">
+          <span className="truncate text-sm font-semibold text-content">
             {session.sectionLabel}
           </span>
           {/*
@@ -604,7 +593,7 @@ function TrainingHeader({
           */}
           <span
             className={cn(
-              "shrink-0 rounded-sm border px-1.5 py-px text-[11px] font-medium",
+              "shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-xs font-medium sm:px-2",
               "border-accent/30 bg-accent-soft text-accent",
             )}
           >
@@ -625,7 +614,8 @@ function TrainingHeader({
             与隐藏低优先级元数据来保证单行，而不是靠改文字。
           */}
           <span
-            className="tabular inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+            className="tabular inline-flex shrink-0 items-center gap-1.5 font-medium whitespace-nowrap text-accent"
+            aria-live="polite"
             aria-label={`已作答 ${answered} / ${total}`}
           >
             <CheckCircle2 className="size-3.5" />
@@ -703,9 +693,9 @@ function QuestionFocus({
   onShowMaterial: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className={cn(styles.enter, "mx-auto flex max-w-2xl flex-col gap-3 sm:gap-5")}>
       <div className="flex items-center gap-2">
-        <span className="tabular rounded-sm bg-surface-sunken px-2 py-0.5 text-[12px] font-medium text-content-soft">
+        <span aria-live="polite" className="tabular rounded-sm bg-accent-soft px-2.5 py-1.5 text-sm font-semibold text-accent">
           {question.number !== null ? `第 ${question.number} 题` : `第 ${index + 1} 题`}
         </span>
         <span className="text-[12px] text-content-faint">
@@ -717,13 +707,13 @@ function QuestionFocus({
           onClick={onToggleMark}
           aria-pressed={isMarked}
           className={cn(
-            "ml-auto inline-flex h-8 items-center gap-1.5 rounded-sm border px-2.5 text-[12px] font-medium transition-colors",
+            "ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium transition-colors",
             isMarked
               ? "border-warn/40 bg-warn-soft text-warn"
               : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:text-content",
           )}
         >
-          <Bookmark className={cn("size-3.5", isMarked && "fill-current")} />
+          <Bookmark className={cn("size-4", isMarked && ["fill-current", styles.enter])} />
           {isMarked ? "已标记" : "标记"}
         </button>
       </div>
@@ -813,14 +803,14 @@ function QuestionNavBar(
   const isReview = props.mode === "review";
 
   return (
-    <div className="sticky bottom-0 border-t border-edge bg-surface-raised pb-[env(safe-area-inset-bottom)]">
+    <div className="sticky bottom-0 z-10 border-t border-edge bg-surface-raised pb-[env(safe-area-inset-bottom)] shadow-[0_-3px_14px_rgba(23,55,115,0.04)]">
       <div className="flex items-center gap-2 px-3 py-2.5 sm:px-5 lg:px-8">
         <Button
           variant="secondary"
           onClick={onPrev}
           disabled={!hasPrev || (!isReview && props.submitting)}
           icon={<ChevronLeft className="size-4" />}
-          className="flex-1 sm:flex-none"
+          className="min-h-11 flex-1 gap-1 px-2 sm:flex-none sm:gap-2 sm:px-4"
         >
           上一题
         </Button>
@@ -829,19 +819,12 @@ function QuestionNavBar(
           variant="secondary"
           onClick={onNext}
           disabled={!hasNext || (!isReview && props.submitting)}
-          className="flex-1 sm:flex-none"
+          className="min-h-11 flex-1 gap-1 px-2 sm:flex-none sm:gap-2 sm:px-4"
         >
           下一题
           <ChevronRight className="size-4" />
         </Button>
 
-        {/*
-          这里**刻意不再重复**"已作答 N / 总"。
-          训练头已经常驻显示它；在导航条里再放一份会让同一个数字出现两次，
-          而且早先那份带 `hidden sm:inline`，于是在手机上进度只存在于
-          被隐藏的那个元素里 —— 测试与真实用户都会找不到它。
-          一个数字只在一个地方出现，且始终可见。
-        */}
 
         {!isReview ? (
           <Button
@@ -850,7 +833,7 @@ function QuestionNavBar(
             loading={props.submitting}
             loadingText="判分中…"
             icon={<Send className="size-4" />}
-            className="ml-auto"
+            className="ml-auto min-h-11 px-3 sm:px-4"
           >
             交卷
           </Button>
@@ -864,17 +847,6 @@ function QuestionNavBar(
 // 回看模式
 // ---------------------------------------------------------------------------
 
-/**
- * 交卷后的逐题回看。
- *
- * 关键产品决定：**保持同一个空间心智模型**。
- * 不把学习者丢到一个"结果网页"上，而是留在同一套分栏里 ——
- * 左边仍是那份原文，右边换成"这题的结果 + 正确答案 + 你的作答"。
- * 因此"回看第 7 题为什么错"不需要重新建立空间认知。
- *
- * 诚实边界：这里**不**编造解析。只呈现确定性事实：
- * 对/错/未作答、正确选项、你的选择。域层 `feedbackFor` 的措辞原样使用。
- */
 function ReviewWorkspace({
   result,
   session,
@@ -903,6 +875,8 @@ function ReviewWorkspace({
     );
   }
 
+  const group = session.groups.find((item) => item.id === graded.groupId);
+  const question = group?.questions.find((item) => item.id === graded.questionId);
   const filteredIndexes = result.questions
     .map((item, position) => ({ item, position }))
     .filter(({ item }) => (filter === "all" ? true : item.outcome === filter))
@@ -912,16 +886,29 @@ function ReviewWorkspace({
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <section
         aria-label="阅读材料"
-        className="min-w-0 border-b border-edge lg:w-[56%] lg:shrink-0 lg:border-r lg:border-b-0"
+        id="review-material"
+        tabIndex={-1}
+        className="order-last min-w-0 scroll-mt-14 border-t border-edge bg-surface-raised lg:order-first lg:w-[56%] lg:shrink-0 lg:border-t-0 lg:border-r"
       >
-        <div className="lg:workspace-height scroll-region px-4 py-5 lg:px-8 lg:py-6">
-          <StimulusPane session={session} activeQuestion={null} />
+        <a href="#review-question" className="sticky top-[var(--workspace-header-height)] z-10 flex min-h-11 items-center justify-end gap-1.5 border-b border-edge bg-surface-raised px-4 text-sm font-medium text-accent lg:hidden">
+          回到本题 <ArrowUp aria-hidden className="size-4" />
+        </a>
+        <div data-material-scroll className="lg:workspace-height px-4 py-5 lg:scroll-region lg:px-8 lg:py-6">
+          {group && question ? (
+            <StimulusPane session={session} activeQuestion={question} />
+          ) : <Notice tone="warn">没有找到本题对应的原文。</Notice>}
         </div>
       </section>
 
       <section aria-label="回看" className="flex min-w-0 flex-1 flex-col">
-        <div className="lg:workspace-height scroll-region min-h-0 flex-1 px-4 py-5 sm:px-6 lg:px-8">
+        <div className="lg:workspace-height min-h-0 flex-1 px-4 py-5 sm:px-6 lg:scroll-region lg:px-8">
           <ReviewSummary result={result} />
+          {result.summary.incorrect > 0 ? (
+            <Link prefetch={false} href={`/practice/coach/${readingMethods[session.sectionType].id}`}
+              className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">
+              可选原创短课 · {readingMethods[session.sectionType].name}<ArrowRight aria-hidden className="size-4" />
+            </Link>
+          ) : null}
 
           {/* 筛选：把注意力导向需要看的部分，而不是"全部重看一遍" */}
           <div className="mt-5 flex flex-wrap items-center gap-1.5">
@@ -937,9 +924,15 @@ function ReviewWorkspace({
                 key={option.key}
                 type="button"
                 aria-pressed={filter === option.key}
-                onClick={() => setFilter(option.key)}
+                onClick={() => {
+                  setFilter(option.key);
+                  if (option.key !== "all" && graded.outcome !== option.key) {
+                    const first = result.questions.findIndex((item) => item.outcome === option.key);
+                    if (first >= 0) onNavigate(first);
+                  }
+                }}
                 className={cn(
-                  "rounded-sm border px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                  "min-h-11 rounded-sm border px-2.5 py-1.5 text-[13px] font-medium transition-colors",
                   filter === option.key
                     ? "border-accent/35 bg-accent-soft text-accent"
                     : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:text-content",
@@ -952,7 +945,7 @@ function ReviewWorkspace({
               <button
                 type="button"
                 onClick={() => onNavigate(filteredIndexes[0])}
-                className="ml-auto inline-flex items-center gap-1 text-[12px] text-accent hover:underline"
+                className="ml-auto inline-flex min-h-11 items-center gap-1 text-[13px] text-accent hover:underline"
               >
                 跳到第一题
                 <ArrowRight className="size-3.5" />
@@ -971,13 +964,28 @@ function ReviewWorkspace({
             correctedAnswerIndex={filteredIndexes}
             onNavigate={onNavigate}
           />
+          {group && question ? (
+            <ReadingClues key={question.id} group={group} question={question}
+              answer={graded.correctAnswerValue} chosen={graded.responseValue} />
+          ) : null}
 
+          <a href="#review-material" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-accent lg:hidden">
+            查看本题原文 <ArrowDown aria-hidden className="size-4" />
+          </a>
           <div className="mt-6 flex flex-wrap gap-2 border-t border-edge pt-5">
-            <Link href="/today">
-              <Button icon={<ArrowRight className="size-4" />}>返回 Today</Button>
+            <Link href="/today" className="coach-button inline-flex min-h-10 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover">
+              返回今日计划 <ArrowRight className="size-4" aria-hidden />
             </Link>
-            <Link href={`/practice/papers/${paperId}`}>
-              <Button variant="secondary">返回试卷</Button>
+            {result.summary.incorrect > 0 ? (
+              <Link
+                href="/review"
+                className="inline-flex h-10 items-center rounded-sm border border-edge-strong bg-surface-raised px-4 text-sm font-medium text-content transition-colors hover:bg-surface"
+              >
+                查看复习队列
+              </Link>
+            ) : null}
+            <Link href={`/practice/papers/${paperId}`} className="inline-flex min-h-10 items-center rounded-sm border border-edge-strong px-4 text-sm hover:bg-surface">
+              返回试卷
             </Link>
             {/*
               "再练一次"必须真的开启新会话（服务层：已完成会话永不复用），
@@ -1018,12 +1026,12 @@ function ReviewSummary({ result }: { result: ReadingTrainingResult }) {
   return (
     <div
       className={cn(
-        "rounded-md border px-4 py-3.5",
-        allCorrect ? "border-succ/30 bg-accent-soft" : "border-edge bg-surface-raised",
+        "rounded-lg border px-5 py-4",
+        allCorrect ? "border-succ/30 bg-succ/10" : "border-accent/15 bg-accent-soft",
       )}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <p className={cn("text-[15px] font-semibold", allCorrect ? "text-accent" : "text-content")}>
+        <p className={cn("text-[15px] font-semibold", allCorrect ? "text-succ" : "text-content")}>
           {allCorrect ? "全部正确" : "本次结果已记录"}
         </p>
         <p className="tabular text-2xl font-semibold text-content">
@@ -1032,7 +1040,14 @@ function ReviewSummary({ result }: { result: ReadingTrainingResult }) {
         </p>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px]">
+      {summary.total > 0 ? (
+        <div className="mt-3 flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+          {summary.correct ? <span className="bg-succ" style={{ flex: summary.correct }} /> : null}
+          {summary.incorrect ? <span className="bg-danger" style={{ flex: summary.incorrect }} /> : null}
+          {summary.skipped ? <span className="bg-content-faint/30" style={{ flex: summary.skipped }} /> : null}
+        </div>
+      ) : null}
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px]">
         <span className="inline-flex items-center gap-1.5 text-succ">
           <CheckCircle2 className="size-3.5" />
           正确 {summary.correct}
@@ -1053,10 +1068,6 @@ function ReviewSummary({ result }: { result: ReadingTrainingResult }) {
         ) : null}
       </div>
 
-      {/*
-        诚实性边界：一次作答不足以支撑机制结论（LEARNING_MODEL 第 4 节）。
-        这里刻意不写"你词汇弱""定位不准"。
-      */}
       <div className="mt-2.5 border-t border-edge pt-2.5">
         <p className="text-[12px] font-medium text-content-soft">这份结果怎么读</p>
         <p className="mt-1 text-[12px] leading-relaxed text-content-soft">
@@ -1086,7 +1097,7 @@ function ReviewQuestion({
   const positionInFiltered = correctedAnswerIndex.indexOf(position);
 
   return (
-    <article className="mt-5 rounded-md border border-edge bg-surface-raised">
+    <article id="review-question" tabIndex={-1} className={cn(styles.sheet, "mt-4 scroll-mt-16 [overflow-wrap:anywhere]")}>
       <div className="flex items-center gap-2 border-b border-edge px-4 py-2.5">
         {isCorrect ? (
           <CheckCircle2 className="size-4 shrink-0 text-succ" />
@@ -1102,7 +1113,7 @@ function ReviewQuestion({
           className={cn(
             "rounded-sm px-1.5 py-0.5 text-[11px] font-medium",
             isCorrect
-              ? "bg-accent-soft text-accent"
+              ? "bg-succ/10 text-succ"
               : isSkipped
                 ? "bg-surface-sunken text-content-faint"
                 : "bg-danger-soft text-danger",
@@ -1117,7 +1128,7 @@ function ReviewQuestion({
             disabled={positionInFiltered <= 0}
             onClick={() => onNavigate(correctedAnswerIndex[positionInFiltered - 1])}
             aria-label="上一个筛选结果"
-            className="grid size-7 place-items-center rounded-sm border border-edge-strong text-content-soft transition-colors hover:text-content disabled:opacity-40"
+            className="grid size-11 place-items-center rounded-sm border border-edge-strong text-content-soft transition-colors hover:text-content disabled:opacity-40"
           >
             <ChevronLeft className="size-3.5" />
           </button>
@@ -1128,15 +1139,15 @@ function ReviewQuestion({
             }
             onClick={() => onNavigate(correctedAnswerIndex[positionInFiltered + 1])}
             aria-label="下一个筛选结果"
-            className="grid size-7 place-items-center rounded-sm border border-edge-strong text-content-soft transition-colors hover:text-content disabled:opacity-40"
+            className="grid size-11 place-items-center rounded-sm border border-edge-strong text-content-soft transition-colors hover:text-content disabled:opacity-40"
           >
             <ChevronRight className="size-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="px-4 py-4">
-        <p className="text-[14px] leading-relaxed text-content">{graded.prompt}</p>
+      <div key={graded.questionId} className={cn(styles.enter, "px-4 py-4")}>
+        <p className="text-[15px] leading-relaxed text-content">{graded.prompt}</p>
 
         {graded.options.length > 0 ? (
           <ul className="mt-3 flex flex-col gap-1.5">
@@ -1147,9 +1158,9 @@ function ReviewQuestion({
                 <li
                   key={option.id}
                   className={cn(
-                    "flex items-start gap-2.5 rounded-sm border px-3 py-2 text-[13px]",
+                    "flex items-start gap-2.5 rounded-sm border px-3 py-2.5 text-sm leading-relaxed",
                     isCorrectOption
-                      ? "border-succ/35 bg-accent-soft text-content"
+                      ? "border-succ/35 bg-succ/5 text-content"
                       : isChosen
                         ? "border-danger/35 bg-danger-soft text-content"
                         : "border-edge text-content-soft",
@@ -1160,10 +1171,10 @@ function ReviewQuestion({
                   </span>
                   <span className="min-w-0">{option.label}</span>
                   {isCorrectOption ? (
-                    <span className="ml-auto shrink-0 text-[11px] font-medium text-accent">正确答案</span>
+                    <span className="ml-auto shrink-0 text-xs font-medium text-succ">正确答案</span>
                   ) : null}
                   {isChosen && !isCorrectOption ? (
-                    <span className="ml-auto shrink-0 text-[11px] font-medium text-danger">你的选择</span>
+                    <span className="ml-auto shrink-0 text-xs font-medium text-danger">你的选择</span>
                   ) : null}
                 </li>
               );
@@ -1182,7 +1193,7 @@ function ReviewQuestion({
           </dl>
         )}
 
-        <p className="mt-3 border-t border-edge pt-3 text-[12.5px] leading-relaxed text-content-soft">
+        <p className="mt-3 border-t border-edge pt-3 text-sm leading-relaxed text-content-soft">
           {graded.feedback}
         </p>
 

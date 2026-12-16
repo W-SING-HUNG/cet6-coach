@@ -45,24 +45,6 @@ export const LOOPBACK_HOSTNAMES = ["127.0.0.1", "localhost", "[::1]", "::1"] as 
  */
 export const LOOPBACK_HOST = "127.0.0.1" as const;
 
-/**
- * 应用自身监听的来源（`protocol//hostname:port`）。
- *
- * ── 为什么它必须是**显式配置**，而不是从请求头推 ──
- *
- * 从请求头推会得到一个循环：用 `Host` 头定义"可信来源"，再拿 `Origin`
- * 去比它 —— 而 `Host` 本身就是可被 DNS rebinding 操纵的输入。
- * 因此可信来源只能来自**部署时确定的事实**：我们监听哪个地址与端口。
- *
- * ── 取值顺序（显式优先，绝不静默信任请求头）──
- *
- * 1. `CET6_LOCAL_ORIGIN` —— 完整来源，测试实例与非常规部署用它；
- * 2. `PORT` —— 只覆盖端口，协议与主机名仍取默认（Next 自己也读 `PORT`）；
- * 3. 默认 `http://127.0.0.1:3100` —— 与 `package.json` 的 `dev` / `start`
- *    **逐字一致**。三者不一致会让"开发能过、生产被自己的守卫挡掉"。
- *
- * `Host` 头**永不**参与：攻击者能控制它，让它定义可信来源等于没有边界。
- */
 const DEFAULT_LOCAL_ORIGIN = "http://127.0.0.1:3100";
 
 function configuredLocalOrigin(): string {
@@ -105,7 +87,7 @@ export function trustedHostname(): string {
  *
  * `URL#port` 会把默认端口**规范化为空串**：`new URL("http://h:80").port === ""`。
  * 因此可信来源侧拿到的是 `""`，而请求侧 `Host: h:80` 解析出的是 `"80"`。
- * 直接比字符串就会把同一个来源判成不同来源 —— 独立审查在真实 80 实例上
+ * 直接比字符串就会把同一个来源判成不同来源 —— 使用 HTTP 默认端口时
  * 实测到合法请求被拒（403）。
  *
  * 反方向同样危险：`Host: h`（无端口）在 http 下等价于 80。若不做等效
@@ -230,38 +212,6 @@ export function parseHostHeader(
   return { hostname, port };
 }
 
-/**
- * 判定 Host 头是否属于**本应用自己**。
- *
- * ── 它守的那两个实测缺陷 ──
- *
- * **其一（上一轮）**：上一版只比 `hostname`，**完全忽略端口**。独立审查用
- * 真实 Server Action ID 与合成 SQLite 实测：
- *
- *   `Host: 127.0.0.1:9999` + `Origin: http://127.0.0.1:9999`
- *   ⇒ HTTP 200，且数据库被真的改动。
- *
- * 因此"精确到端口"必须由**本项目**判定，不能外包给框架的 Host/Origin 比较。
- *
- * **其二（本轮）**：只比端口字符串又走向另一个极端 —— `trustedAuthority().port`
- * 来自 `URL#port`，而它把默认端口规范化为 `""`；请求侧 `Host: h:80` 却解析出
- * `"80"`。两者不等 ⇒ **合法请求被拒**（独立审查在真实 80 实例上复现）。
- *
- * ── 现在的判据：按**生效端口**比较 ──
- *
- * 两侧都归一化成"实际监听的端口"：
- *
- * - 可信侧：配置显式给了端口就用它，否则取该协议的默认端口（80 / 443）；
- * - 请求侧：显式给了端口就用它，否则取**可信协议的**默认端口。
- *
- * 于是 `h` 与 `h:80` 在 http 配置下都被判为同一来源（正确），
- * 而非默认端口必须显式精确匹配（`h:3100` 不能用一个裸 `h` 蒙混过关）。
- *
- * ── 方向不变 ──
- *
- * "省略端口等于多少"这条规则的依据是**可信协议的默认端口**，来自配置；
- * 请求头只被拿来比较，永远不参与定义可信来源。
- */
 export function isTrustedHostHeader(hostHeader: string | undefined): boolean {
   const parsed = parseHostHeader(hostHeader);
   if (parsed === null) return false;
@@ -286,38 +236,6 @@ export function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
   return (LOOPBACK_HOSTNAMES as readonly string[]).includes(hostname);
 }
 
-/**
- * Host 头是否指向**规范访问地址**（可信来源的完整 authority：主机名 + 端口）。
- *
- * ── 它与 `isTrustedHostHeader` 的分工 ──
- *
- * 两者现在是**同一条判据**（都可直接用于放行判定），区别只在语义与调用点：
- *
- * - `isTrustedHostHeader`：守卫入口 `guardLocalRequest` 用它，
- *   名字直白表达"这是不是可信主机"；
- * - `isCanonicalHostHeader`：`proxy.ts` 用它区分"规范地址"与"需要引导的地址"。
- *
- * ── 本轮修正（缺陷 A）──
- *
- * 上一版这里**只比 hostname**，于是 `127.0.0.1:9999` 被当成规范地址。
- * 独立审查实测：规范主机名 + 伪造端口 Host + 匹配该伪端口的 Origin
- * ⇒ HTTP 200 且数据库被改。现在要求主机名与端口**同时**等于可信来源。
- *
- * ── 为什么它仍然不是"放宽" ──
- *
- * `localhost` 与 `127.0.0.1` 在浏览器眼里是**两个来源**。上个版本 README
- * 让人打开 `localhost:3100`，而服务监听并信任 `127.0.0.1:3100`，
- * 于是课程揭示的 POST 被自己的同源守卫挡掉 —— 实测复现为
- * 403「来源不是同一个本地服务」，界面上表现为"看不到正文"，且没有恢复路径。
- *
- * 修法**不是**同时信任两个主机名（那会放松写操作的同源边界），而是：
- *
- * - 读请求：返回一份**不自动跳转**的引导页，页面上的链接指向规范地址，
- *   由使用者点一下（`proxy.ts` 的 `canonicalAddressGuidance`）；
- * - 写请求：在统一边界直接 403，不转发、不执行、无数据库副作用。
- *
- * 判据没有变宽：别名、错误端口在两个方向上都**不被信任**。
- */
 export function isCanonicalHostHeader(hostHeader: string | undefined): boolean {
   /*
    * 委托给 `isTrustedHostHeader`：**同一条判据，只有一份实现**。

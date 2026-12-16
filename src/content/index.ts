@@ -2,12 +2,6 @@ import type { DiagnosticDimension, Skill } from "@/domain/types";
 import { LISTENING_PENDING, READING_PASSAGES, TRANSLATION_PROMPTS, VOCABULARY_SETS, WRITING_PROMPTS } from "./practice-library";
 import type { ContentItem, ContentRepository, ContentType } from "./types";
 
-/**
- * 内容仓库实现。
- *
- * UI 与 planner 只能通过这个接口取内容，不得直接 import 具体内容模块 ——
- * 这样未来把内容换成数据库或 AI 生成时，调用方无需改动。
- */
 
 function buildIndex(): Map<string, ContentItem> {
   const index = new Map<string, ContentItem>();

@@ -1,7 +1,7 @@
 /**
  * A2 课程材料人工审核与裁决保存 · 真实浏览器端到端测试。
  *
- * ── 与上一版的根本差别（P1-F2 修复）──
+ * ── 浏览器交互范围 ──
  *
  * 夹具是**真实合成候选**（`runCourseIntake` + `writeCourseCandidate`），
  * 服务器**不传** `allowStale`。因此这些用例证明的是产品行为：
@@ -47,7 +47,7 @@ test.describe("A2 · 人工审核与决定保存工作台", () => {
     await page.goto(handoff.url);
 
     await expect(page.locator("h1")).toContainText("课程材料人工审核与裁决保存");
-    await expect(page.locator(".badge")).toContainText("A2 · 支持人工审核与安全原子保存");
+    await expect(page.locator(".badge")).toContainText("课程审核 · 手动确认并保存");
     await expect(page).not.toHaveURL(/#token=/);
   });
 
@@ -197,7 +197,7 @@ test.describe("A2 · 人工审核与决定保存工作台", () => {
     await expect(page.locator("#savePlanState")).not.toContainText("已成功保存");
 
     // 页面对"保存 review ≠ 课程已导入"有明确说明
-    await expect(page.locator("#step5")).toContainText("不等于");
+    await expect(page.locator("#step5")).toContainText("课程晋升、导入和建立关联需要分别确认");
   });
 
   test("A1 会话不能访问 A2 保存端点（能力隔离）", async ({ request }) => {

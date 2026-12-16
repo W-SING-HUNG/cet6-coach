@@ -1,38 +1,4 @@
 #!/usr/bin/env node
-/**
- * Audit **every commit**, not just the checkout.
- *
- * ── Why the working-tree gate is not enough ──
- *
- * A file removed in a later commit is still reachable through history. This was
- * a real defect in the internal repository: an acceptance-evidence document was
- * added, then deleted, and the delete commit did nothing to remove the object
- * because an earlier ref still reached it. A clean `HEAD` therefore says nothing
- * about what a reader can obtain.
- *
- * This tool walks every commit in the range, and for each one inspects:
- *
- *   - the commit metadata (author, committer, both dates, message)
- *   - the **full tree** at that commit, not the diff
- *   - each blob's content against the same rules the working-tree gate uses
- *
- * Walking the full tree at each commit rather than the diff is deliberately
- * redundant: a diff tells you what changed, but the question here is "was this
- * ever present", and a tree listing answers that directly without having to
- * replay diffs correctly across merges and renames.
- *
- * ── What it never prints ──
- *
- * Paths, hashes, categories and counts. It never prints file contents, and never
- * prints a matched string — the material being audited is the material that must
- * not be reproduced in a report.
- *
- * Usage:
- *   node --experimental-transform-types tools/audit-all-commits.mjs [--json]
- *
- * Exit 0 = every commit clean. Exit 1 = a commit violates a rule. Exit 2 = not a
- * git repository.
- */
 
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -73,8 +39,8 @@ const { REAL_PAPER_FINGERPRINTS, scanTextForFingerprints } = rules;
  * committed and later removed is exactly the case a working-tree check misses.
  */
 const FORBIDDEN_EVER = [
-  [/(^|\/)\.opc\//, "internal engineering records"],
-  [/(^|\/)(AGENTS|CLAUDE)\.md$/, "internal agent-instruction document"],
+  [/(^|\/)\.(?!github\/)[\w-]+\//, "private project directory"],
+  [/(^|\/)(?!README\.md$|SECURITY\.md$|CONTRIBUTING\.md$)[A-Z]{5,}\.md$/, "unpublished project document"],
   [/(^|\/)research-shots\//, "third-party screenshots without redistribution rights"],
   [/^private-content\//, "private study content"],
   [/^companion-content\//, "private study content"],
@@ -95,13 +61,13 @@ const FORBIDDEN_EVER = [
 
 /** Commit-message patterns that must not appear. */
 const FORBIDDEN_MESSAGE = [
-  [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "internal review attribution"],
-  [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "internal review attribution"],
-  [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "internal review verdict"],
-  [/\bfinal\s+pass\b/, "internal review verdict"],
+  [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "private reviewer attribution"],
+  [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "private reviewer attribution"],
+  [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "private sign-off"],
+  [/\bfinal\s+pass\b/, "private sign-off"],
   [/\bD-\d{3}\b/, "internal decision-record identifier"],
-  [/\.opc\b/, "internal record path"],
-  [/\bOwner\b/, "internal role word"],
+  [/(?<![\w.])\.(?!git\b|env\b)[a-z]{3}\b/, "private directory reference"],
+  [/\bOwner\b/, "private role label"],
 ];
 
 /** Identity shapes that must not appear. */

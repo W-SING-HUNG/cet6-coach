@@ -2,31 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { E2E_A1_BASE_URL, E2E_A1_HANDOFF_PATH } from "./config";
 
-/**
- * **A1 只读检查工作台**的真实浏览器验收（端口 3270，**全部合成夹具**）。
- *
- * ── 它验收什么 ──
- *
- * 1. **完整流程可用**：打开 → 目录树 → 勾选范围 → 「检查所选材料」→ 四步结果。
- * 2. **只读是可见的事实**：页头声明、**没有任何**保存 / 导入 / 建链控件。
- * 3. **四类形态各就各位**：有文本层 / 无文字层 / 解析失败 / 空文件，
- *    且**没有一个失败被静默忽略**（每一条都有处置说明）。
- * 4. **分组与分段**：PDF+DOCX 的等价性标为未验证；段带页码与种类。
- * 5. **匹配证据**：打分项与"不参与打分的上下文"分开；未匹配是合法状态；
- *    写作模板是"按设计不匹配"。
- * 6. **10+ 个不同目标**全部呈现：长列表必须诚实地显示"共 N 条"并可展开。
- * 7. **既有标注模式未被削弱**（`GET /` 仍是标注外壳）。
- * 8. **键盘可达性 / 状态播报 / 窄视口 / 加载与禁用态。**
- *
- * ── 它是**独立**于进程内测试的一层 ──
- *
- * `tests/course-a1-workbench.test.ts` 与 `pnpm course:a1-proof` 在进程内 /
- * 进程层证明端点与零写入；这一层证明**真实 Chromium 加载这段脚本之后
- * 它确实工作**（hydration、事件接线、禁用态、无 console 错误）。
- * 两者互补，互不替代。
- */
 
-/** 从启动脚本写下的交接文件里取工作台 URL（token 在 fragment 里）。 */
 function workbenchUrl(): string {
   const raw = readFileSync(E2E_A1_HANDOFF_PATH, "utf8");
   const parsed = JSON.parse(raw) as { url: string };
@@ -112,10 +88,6 @@ test.describe("A1 · 第 1 步：目录树与选择", () => {
   });
 
   test("父目录的三态：取消子目录勾选后父目录进入**部分选择**（indeterminate）", async ({ page }) => {
-    /*
-     * 三态必须真的呈现：一个"半选"的父目录若显示成未勾选，
-     * 用户会以为里面什么都没选 —— 而实际有文件会被检查。
-     */
     const sourceCheckbox = page.locator("#tree input[type=checkbox]").first();
     await expect(sourceCheckbox).toBeChecked();
     await expect(sourceCheckbox).not.toHaveJSProperty("indeterminate", true);
@@ -257,18 +229,6 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
     await expect(page.locator("#tree")).toBeVisible({ timeout: 30_000 });
     await runFullInspection(page);
     await page.getByRole("button", { name: /④ 真题候选/ }).click();
-    /*
-     * ── 显式等待第 ④ 步面板真的可见 ──
-     *
-     * 早先这里只点了按钮，然后由各用例自己的断言去等 `#matchSummary` 的文字。
-     * 那在正常情况下够用（渲染是同步的），但它把"面板是否已切换"这件前置
-     * 条件**混进了**每个断言里 —— 一旦某次切换慢了一拍，失败会表现为
-     * "总结文案不对"，而真实原因是"面板还没显示"。那是最难定位的一种
-     * 失败形态（症状指向内容，原因在时序）。
-     *
-     * 把前置条件写成断言之后，任何时序问题都会**停在它自己的位置上**，
-     * 而不会伪装成内容缺陷。
-     */
     await expect(page.locator("#step4")).toBeVisible({ timeout: 30_000 });
   });
 
@@ -309,7 +269,6 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
     const more = toggle.locator("xpath=..");
     await expect(more).toContainText(`共 ${targetCount} 个目标`);
 
-    // 展开后目标行数必须真的增加到总数
     const rows = page.locator("#matches li.target-row");
     const beforeExpand = await rows.count();
     expect(beforeExpand).toBeGreaterThan(0);
@@ -338,14 +297,14 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
     await expect(firstSuggestion).toContainText("分数");
     await expect(firstSuggestion).toContainText("正文包含度");
     // 明确的免责声明
-    await expect(firstSuggestion).toContainText("机器建议不等于核验");
+    await expect(firstSuggestion).toContainText("请先核对建议的匹配项，确认后再建立关联。");
 
     // 上下文收进折叠区并写明"不参与打分"
     const details = firstSuggestion.locator("details.adv");
     await expect(details).toContainText("上下文线索（以下不参与打分）");
   });
 
-  test("按设计不匹配与未匹配给出**不同**的处置（不是同一句话）", async ({ page }) => {
+  test("区分独立材料与尚未找到匹配项的材料", async ({ page }) => {
     const matches = page.locator("#matches .item");
     const count = await matches.count();
     expect(count).toBeGreaterThan(0);
@@ -355,10 +314,10 @@ test.describe("A1 · 第 4 步：真题候选与证据", () => {
       const text = (await matches.nth(index).textContent()) ?? "";
       if (text.includes("按设计不参与真题匹配")) {
         sawNotApplicable = true;
-        expect(text, "按设计不匹配必须说明「不需要做任何事」").toContain("不需要做任何事");
+        expect(text, "独立材料无需额外处理").toContain("这类材料可独立使用，无需关联真题。");
       }
-      if (text.includes("未匹配是合法状态")) {
-        expect(text, "未匹配必须说明它不表示材料有问题").toContain("不表示这份材料有问题");
+      if (text.includes("机器比较了")) {
+        expect(text, "未匹配材料应提示如何复查").toContain("请核对真题库是否完整");
       }
     }
     expect(sawNotApplicable, "写作模板必须显示为「按设计不匹配」").toBe(true);

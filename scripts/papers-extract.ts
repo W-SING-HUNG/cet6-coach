@@ -97,13 +97,6 @@ interface RegistryFile {
     file: string;
     providerSetLabel?: string;
   };
-  /**
-   * 补充的听力题干来源（可选）。
-   *
-   * 用途：主来源可能缺个别题（实测某来源缺 Q21）。补充来源只填充**主来源缺失**的题号，
-   * 且**同样必须通过内容绑定** —— 否则不得使用。
-   * 绝不用补充来源覆盖主来源已有的题干。
-   */
   additionalStems?: {
     adapter: "line_transcript" | "stem_cards";
     locator: string;
@@ -146,7 +139,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`CET-6 Coach · 半自动试卷抽取流水线（v${CANDIDATE_PIPELINE_VERSION}）`);
+  console.log(`Summit Six · 半自动试卷抽取流水线（v${CANDIDATE_PIPELINE_VERSION}）`);
   console.log(`试卷：${paperId}`);
   console.log("");
 
@@ -279,7 +272,6 @@ async function main(): Promise<void> {
       text,
     });
 
-    // 补充来源：只填充主来源缺失的题号（绝不覆盖已有题干）
     const declaredMissing = Object.entries(cleaned.kept).length < 25
       ? Array.from({ length: 25 }, (_, i) => i + 1).filter((n) => !(n in cleaned.kept))
       : [];
@@ -778,7 +770,6 @@ async function main(): Promise<void> {
 
   // ── 审计记录：可安全刷新（实测缺陷）────────────────────────────────────
   //
-  // 早先的规则是"已存在 → 不覆盖"。那在**修复之后**成为障碍：
   // 内容已被修正，而审计记录仍在描述旧的来源与绑定状态，
   // 于是"审计记录"与"实际包"互相矛盾 —— 而审计的意义正是可追溯。
   //

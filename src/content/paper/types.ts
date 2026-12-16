@@ -64,13 +64,6 @@ export interface PaperOption {
 
 interface PaperQuestionBase {
   id: string;
-  /**
-   * 试卷上的**官方题号**，仅客观题有值（1–55）。
-   *
-   * 实测依据：官方试卷的 KEYS 表只编号 Part II 听力（1–25）与 Part III 阅读（26–55）；
-   * 写作与翻译是主观作答项，**没有题号**，因此这里为 `null`。
-   * 早先模型假定整卷 1–57 连续是事实错误（见 `src/domain/paper.ts` 的 SECTION_IS_NUMBERED）。
-   */
   number: number | null;
   /** 组内顺序，从 0 开始。用于保持原文顺序。 */
   order: number;
@@ -154,7 +147,6 @@ export interface PaperGroup {
   instructions: string | null;
   /** 听力：音频资产 id。非听力组为 null。 */
   audioAssetId: string | null;
-  /** 听力原文。没有就是没有，不由 AI 补全。 */
   transcript: string | null;
   /** 阅读：文章正文（选词填空用 `[1]`…`[10]` 标记空位）。 */
   passage: string | null;
@@ -258,15 +250,6 @@ export interface PaperIssue {
   message: string;
 }
 
-/**
- * 包导入器边界。
- *
- * 目前只有一个实现：规范化目录包（normalized_package）。
- * 未来"PDF + MP3 → 规范化包"的原始源导入应当是**另一个**实现，
- * 它必须先产出规范化包，而不是直接写数据库 ——
- * 这样"AI 提取的结果"与"已核验的真卷"在类型层面就不可能混淆。
- * 本阶段不实现该实现，也不建插件注册表。
- */
 export interface PaperPackageImporter {
   readonly kind: "normalized_package";
   readonly label: string;
@@ -308,10 +291,10 @@ export const RAW_SOURCE_IMPORT_BOUNDARY = {
   ],
   /** 明确不做的事。 */
   willNotDo: [
-    "由 AI 直接写入数据库",
+    "未经核验将候选内容写入数据库",
     "把抽取结果自动标为 verified",
     "在没有人工核对的情况下把内容标为 real_past_paper",
     "对图片型 PDF 使用 OCR（本流水线只支持文本层，无文本层即阻断）",
-    "在运行时用 LLM 解析试卷（结构由确定性代码检测，不由模型判断）",
+    "在运行时推断试卷结构",
   ],
 } as const;

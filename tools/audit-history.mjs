@@ -1,33 +1,4 @@
 #!/usr/bin/env node
-/**
- * Git history, filename and metadata audit.
- *
- * ── Why this is separate from the working-tree check ──
- *
- * `public-release-check.mjs` inspects the files that exist now. That is not the
- * same as what a reader of the repository can obtain. Three things are invisible
- * to a working-tree scan:
- *
- * 1. **Deleted files.** A file removed in a later commit is still reachable
- *    through history. The internal development repository had exactly this
- *    problem: an acceptance-evidence document was deleted, but the commit that
- *    added it was still on a branch, so `git log --all` recovered it in full.
- * 2. **Commit metadata.** Author and committer identities, and commit messages,
- *    are public on a public repository.
- * 3. **Paths that never appear in the export policy.** A tracked path from the
- *    wrong source is a signal that the export went wrong, even if the file
- *    itself looks innocuous.
- *
- * The design goal for the *public* repository is different from remediation: it
- * has **fresh history**, created by `git init` on the exported tree. So the
- * expected result here is a history with no upstream ancestry at all. This tool
- * asserts that, rather than trying to scrub someone else's history.
- *
- * Usage:
- *   node tools/audit-history.mjs [--json] [--expect-fresh]
- *
- * Exit 0 = clean. Exit 1 = violation. Exit 2 = not a git repository.
- */
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -93,7 +64,7 @@ function record(id, title, violations) {
  * truncated graph. Measured on a depth-1 clone of a four-commit probe repo whose
  * second ancestor carried a synthetic status code:
  *
- *   history audit first  → exit 0, "no internal process vocabulary in 1 message(s)"
+ *   history audit first  → exit 0, "no private annotations in 1 message(s)"
  *   object audit (unshallows)
  *   history audit again  → exit 1, "in 4 message(s)", violation reported
  *
@@ -330,7 +301,7 @@ const COMPLETENESS = (() => {
 {
   const violations = [];
   const FORBIDDEN_EVER = [
-    [/^\.opc\//, "internal engineering records"],
+    [/^\.(?!github\/)[\w-]+\//, "private project directory"],
     [/^private-content\//, "private study content"],
     [/^companion-content\//, "private study content"],
     [/^loopback-proof-content\//, "private study content"],
@@ -378,15 +349,6 @@ const COMPLETENESS = (() => {
 // ── 3. Commit identities ──
 {
   const violations = [];
-  /*
-   * Identities that should not appear in a public history.
-   *
-   * The specific values (an internal placeholder, an agent identity) are detected
-   * by shape: a `@local` domain never resolves to a real mailbox, and a generic
-   * "agent"/"implementation" local-part marks automation. A real personal address
-   * cannot be detected by shape — that requires knowing the address — so this
-   * check is backed by the operator's own review, stated in the release procedure.
-   */
   const SUSPICIOUS_IDENTITY = [
     [/@local$/i, "non-routable @local identity (internal placeholder)"],
     [/^(?:Implementation Agent|agent) </i, "generic agent identity"],
@@ -417,21 +379,14 @@ const COMPLETENESS = (() => {
 // ── 4. Commit messages ──
 {
   const violations = [];
-  /*
-   * Internal process vocabulary in commit messages.
-   *
-   * A commit message is as public as the code. A sign-off quoted by role, tool
-   * name or review round tells a reader about one team's internal workflow; the
-   * public history uses neutral messages instead.
-   */
   const FORBIDDEN_MESSAGE = [
-    [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "internal review attribution"],
-    [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "internal review attribution"],
-    [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "internal review verdict"],
-    [/\bfinal\s+pass\b/, "internal review verdict"],
+    [/\b[A-Z][A-Za-z0-9._-]{2,23}\s+review\s+round\s+\d+/, "private reviewer attribution"],
+    [/\breview(?:ed)?\s+by\s+(?:the\s+)?[A-Z][A-Za-z0-9._-]{2,23}\b/, "private reviewer attribution"],
+    [/\b[A-Z][A-Z0-9]{2,15}\s+(?:FINAL\s+)?(?:PASS|APPROVED|SIGNED\s+OFF)\b/, "private sign-off"],
+    [/\bfinal\s+pass\b/, "private sign-off"],
     [/\bD-\d{3}\b/, "internal decision-record identifier"],
-    [/\.opc\b/, "internal record path"],
-    [/\bOwner\b/, "internal role word"],
+    [/(?<![\w.])\.(?!git\b|env\b)[a-z]{3}\b/, "private directory reference"],
+    [/\bOwner\b/, "private role label"],
   ];
 
   /*
@@ -584,7 +539,7 @@ const COMPLETENESS = (() => {
 
   violations.push(...statusCodeViolations);
 
-  record("commit-messages", `no internal process vocabulary in ${messages.length} message(s)`, violations);
+  record("commit-messages", `no private annotations in ${messages.length} message(s)`, violations);
 }
 
 // ── 5. Repository hygiene files ──

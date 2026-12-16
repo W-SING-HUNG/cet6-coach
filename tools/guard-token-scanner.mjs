@@ -183,24 +183,6 @@ function gateExit(directory) {
  * correct code gets switched off). The review-role name and the decision-record
  * identifier are the enforced shapes, so the probe uses them.
  */
-/*
- * A synthetic probe that is a full ENFORCED SHAPE, not a bare name.
- *
- * The gate matches internal-process material by shape: a review attribution
- * ("<Name> review round N"), a sign-off verdict, a decision-record identifier.
- * It deliberately does not match an arbitrary word, because doing so would fire
- * on legitimate code.
- *
- * The probe therefore has to be a shape the rules actually name. An earlier
- * revision of this file used the internal workflow's own assistant-tool name,
- * assembled from fragments. That was wrong twice: it published the name for any
- * reader to reconstruct, and it left these probes asserting that the gate rejects
- * a bare identifier — which is not a rule this project has.
- *
- * `Syntheticprobe` is a plainly invented placeholder. Pairing it with
- * `review round 3` makes it the enforced attribution shape, so every probe below
- * asks a real question: is a violation of a real rule visible in this position?
- */
 const TOKEN = "Syntheticprobe review round 3";
 const TOKEN_2 = "D-042";
 

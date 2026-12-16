@@ -17,17 +17,6 @@ import type { Repositories } from "@/repositories/ports";
 import { buildCourseFixture, writeCourseFixture } from "../scripts/course-fixture";
 import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixture";
 
-/**
- * canonical 链接的核验、失败关闭与失效（staleness）测试。
- *
- * 核心命题：**链接的价值来自人工复核**，因此系统必须
- * (a) 拒绝一切结构不成立的链接；
- * (b) 在课程或真题升版后**立即**让它不可用，绝不自动沿用旧复核。
- *
- * 夹具全部合成：课程来自 `scripts/course-fixture.ts`（provider 写死为
- * `test_fixture_provider`），试卷来自 `scripts/paper-fixture.ts`
- * （`sourceKind` 写死为 `test_fixture`）。
- */
 
 let contentRoot: string;
 let db: DbHandle;

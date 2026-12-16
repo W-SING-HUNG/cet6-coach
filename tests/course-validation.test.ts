@@ -11,15 +11,6 @@ import {
   FIXTURE_PROVIDER,
 } from "../scripts/course-fixture";
 
-/**
- * 课程包 manifest 校验器测试。
- *
- * 这一层是**纯函数**（不接触文件系统），因此可以穷举各种畸形输入。
- * 资产字节与磁盘的比对在 `course-import.test.ts` 覆盖。
- *
- * 夹具全部来自 `scripts/course-fixture.ts`：合成内容、provider 写死为
- * `test_fixture_provider`，因此不可能冒充任何真实课程材料。
- */
 
 function validManifest(): Record<string, unknown> {
   return buildCourseFixture().manifest;

@@ -7,29 +7,6 @@ import {
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpers";
 import { REVEAL_ROUTE_PATH } from "../src/lib/course-reveal-route";
 
-/**
- * 课程伴随界面（Course Companion）的**真实浏览器**验收。
- *
- * ── 被验收的三件事 ──
- *
- * 1. **正文只在显式请求时下发。** 页面加载时列表里**没有任何正文**；
- *    点「看这段」才经 POST 取回它。这是私有课程内容的隐私边界。
- * 2. **揭示被如实记录。** 揭示过的段显示「已看过」，未揭示的显示「看这段」。
- * 3. **安全负向失败关闭。** 跨站 Origin、缺失 Origin、非回环 Host、GET 方法
- *    全部被拒，且响应里**没有任何正文字节**。
- *
- * ── 为什么必须是独立实例 ──
- *
- * 复现这个状态需要"已导入的合成课程包 + 一段已揭示过的材料 + 一份已漂移的包"。
- * 主 E2E 实例的库里根本没有课程包（它只导试卷），因此造不出来。
- * 见 `e2e/config.ts` 的 `E2E_COMPANION_*` 常量说明。
- *
- * ── 内容策略 ──
- *
- * 全部课程内容是**合成夹具**（provider 恒为 `test_fixture_provider`，
- * 正文是合成字符串）。断言明确要求界面标注它是夹具来源的课程包 ——
- * 绝不让夹具看起来像真实付费课程。
- */
 
 test.use({ baseURL: E2E_COMPANION_BASE_URL });
 
@@ -63,7 +40,6 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     expect(body, "列表页不得包含参考译文").not.toContain("Fixture reference translation");
     expect(body, "列表页不得包含文字稿").not.toContain("Fixture transcript");
 
-    // 漂移的课程包必须如实标注（而不是假装成正常课程）。
     await expect(page.getByText(/已在盘上被改动|校验和/).first()).toBeVisible();
 
     await expectNoHorizontalOverflow(page, "companion list");
@@ -77,7 +53,6 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
     await page.waitForLoadState("networkidle");
 
-    // 已揭示过的那一段有「请求过阅读」标记（**不是**「已看过」—— P0-5）。
     const revealed = page.locator("li", { hasText: "夹具阅读篇章 A" }).first();
     await expect(revealed.getByText("请求过阅读")).toBeVisible();
     await expect(revealed.getByRole("button", { name: "再看这段" })).toBeVisible();
@@ -127,7 +102,7 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     expect(revealRequests, "正文只能经 POST 端点取回").toEqual(["POST"]);
 
     // 揭示边界说明必须出现（看过材料 ≠ 会做题）。
-    await expect(page.getByText(/看过材料不代表会做或不会做/).first()).toBeVisible();
+    await expect(page.getByText(/本次阅读记入课程记录，答题表现按实际作答统计/).first()).toBeVisible();
 
     // 揭示后该段应标记为「请求过阅读」（界面反映已持久化的事实）。
     await expect(target.getByText("请求过阅读")).toBeVisible();
@@ -190,7 +165,7 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     /*
      * ── 确认面板由**一次点击**带出来，而不是页面加载时就展开 ──
      *
-     * Round 3 之前面板是自动展开的。现在改成"点击才展开"，
+     * 早期面板是自动展开的。现在改成"点击才展开"，
      * 理由是那让两件事可区分："学习者看到了警告"与"他点了按钮"。
      * 自动展开时，一个没看警告就点确认的人与一个看过的人没有区别。
      *
@@ -225,26 +200,12 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     await expect(target.getByText("Fixture second reading passage.", { exact: false }).first()).toBeVisible();
   });
 
-  test("**非回环 Host** 的页面请求被集中边界拒绝（P0-1）", async ({ page }) => {
-    /*
-     * ── 为什么这一条只能证明"服务正常"，不能证明"守卫拦得住" ──
-     *
-     * `Host` 是浏览器**禁止修改的请求头**：脚本设它、Playwright 的
-     * `route.continue({ headers })` 设它，都会被静默丢掉（实测：拿到 200）。
-     * 因此浏览器侧无法伪造跨站 Host。
-     *
-     * 权威判据在 `scripts/e2e-loopback-binding-proof.ts`：那里用底层
-     * `node:http` 发原始请求，可以带任意 Host（实测：拿到 421）。
-     *
-     * 因此这一条只证明"集中边界没有把正常请求也挡掉"（守卫不过严），
-     * 并把"拦得住"的指向写清楚 —— 而不是假装浏览器能证明它。
-     */
+  test("**非回环 Host** 的页面请求被集中边界拒绝", async ({ page }) => {
     const response = await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
     expect(response?.status(), "回环 Host 必须正常放行（守卫不过严）").toBeLessThan(400);
     await expect(page.getByText(/段材料/).first()).toBeVisible();
   });
 
-  // ── P1-1：段级路由 ──
   test("段级路由：从课程页进入，看到源位置、关联真题与确认面板", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
@@ -261,7 +222,6 @@ test.describe("课程伴随界面：正文只在显式请求时下发", () => {
     // 源页码锚点可见（材料分组与锚点未被破坏）。
     await expect(page.getByText(/位于源材料 第 \d+/).first()).toBeVisible();
 
-    // 关联真题区块可见（P1-1 要求的段级可见性）。
     await expect(page.getByText("这段材料对应的真题")).toBeVisible();
 
     // 揭示区与确认控件都在。
@@ -337,30 +297,6 @@ test.describe("课程伴随界面 · 安全负向（真实浏览器请求）", (
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
     await page.waitForLoadState("networkidle");
 
-    /*
-     * 全部请求都经**页面上下文**发起（`page.evaluate` 里的 fetch）。
-     *
-     * 为什么不能用 Playwright 的 `request` fixture：那个上下文
-     * **不带浏览器的 Origin**（它是一个独立的 HTTP 客户端）。
-     * 而本端点对"缺失 Origin"是失败关闭的 —— 于是它会 403，
-     * 看起来像守卫生效，实际测的是另一件事。
-     *
-     * 用页面内的 fetch 才是真实形态：同源请求一定带 `Origin`。
-     *
-     * ── 风险指纹从哪来 ──
-     *
-     * 揭示还要求学习者确认过的**风险指纹**（P0-1）。真实路径是：
-     * 页面渲染时服务端把指纹写进 DOM，确认后由前端回传。
-     * 因此这里也从 DOM 读 —— 而不是在测试里重算一份
-     * （那会与实现漂移，且测不到"页面给出的就是端点接受的"）。
-     *
-     * ── 必须取**那一段**的指纹，不是页面上第一个 ──
-     *
-     * Round 3 P3 让指纹绑定 `segmentId`：同一课程里不同段有不同指纹
-     * （否则"在 A 段确认、在 B 段揭示"可以复用确认上下文）。
-     * 因此用 `document.querySelector` 取第一个会拿到别的段的指纹，
-     * 请求会被 409 拒绝 —— 那是**正确**行为，只是测试取错了值。
-     */
     const sameOrigin = await page.evaluate(async () => {
       const fingerprint = document
         .querySelector('[data-segment-id="translation.1"] [data-risk-fingerprint]')
@@ -387,21 +323,6 @@ test.describe("课程伴随界面 · 安全负向（真实浏览器请求）", (
     expect(sameOrigin.cacheControl, "正文响应不得被缓存").toBe("no-store");
 
     // ── 负向 1：跨站 Origin ──
-    /*
-     * ── 为什么这一条在浏览器里**证明不了**（实测结论）──
-     *
-     * `Origin` 是 Fetch 规范里的**禁止修改的请求头**（forbidden header
-     * name）。浏览器会静默丢掉页面脚本设的 `origin`，请求带着**真实**
-     * 的同源 Origin 发出 —— 于是它成功返回 200。
-     *
-     * 这不是守卫失效，而是"浏览器无法伪装成跨站页面"。
-     * 跨站 Origin 的权威负向证明在
-     * `tests/course-reveal-endpoint.test.ts`：那里用底层 `node:http`
-     * 发原始请求，可以带任意 Origin（同标注服务器的非回环 Host 判据）。
-     *
-     * 因此这里如实记录这个边界：浏览器能证明"同源请求拿到正文"，
-     * 而"跨站被拒"必须由原始 HTTP 证明。
-     */
     const crossSite = await page.evaluate(async () => {
       const fingerprint = document
         .querySelector('[data-segment-id="translation.1"] [data-risk-fingerprint]')
@@ -491,16 +412,10 @@ test.describe("课程伴随界面 · 安全负向（真实浏览器请求）", (
     expect(drifted.body).not.toContain("Fixture course reading passage.");
   });
 
-  test("**缺失风险指纹** ⇒ 409，且不下发正文（P0-1 浏览器级）", async ({ page }) => {
+  test("**缺失风险指纹** ⇒ 409，且不下发正文", async ({ page }) => {
     await page.goto(`/practice/courses/${E2E_COMPANION_COURSE_ID}`);
     await page.waitForLoadState("networkidle");
 
-    /*
-     * 不带 `confirmedRiskFingerprint` 直接打端点。
-     *
-     * 这等价于"学习者没有确认过风险"—— 而服务端必须拒绝，
-     * 因为 UI 的确认面板不是安全边界（P0-1）。
-     */
     const noConfirm = await page.evaluate(async () => {
       const response = await fetch("/api/course/reveal", {
         method: "POST",

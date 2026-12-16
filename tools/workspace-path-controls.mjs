@@ -207,11 +207,11 @@ function syntheticInternalPath() {
    * finding in the published tree, which the gate (rightly) rejects.
    */
   const unc = (host, share) => `${BS}${BS}${host}${BS}${share}${BS}secret.txt`;
-  const planted = unc(["acme", "build", "agent"].join("-"), "checkout");
+  const planted = unc(["acme", "build", "runner"].join("-"), "checkout");
   const dir = makeTree((d) => plant(d, "src/lib/net.ts", `// built on ${planted}`));
   const { ok, out } = runGate(dir);
   check("gate REFUSES a UNC network path naming a machine", !ok && /unc-network-path/.test(out), out.slice(-400));
-  check("the UNC refusal does not echo the host name", !out.includes("acme-build-agent"));
+  check("the UNC refusal does not echo the host name", !out.includes("acme-build-runner"));
   rmSync(dir, { recursive: true, force: true });
 }
 

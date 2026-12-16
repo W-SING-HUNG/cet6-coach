@@ -12,21 +12,21 @@ import { cn } from "@/lib/utils";
  */
 
 const buttonStyles = cva(
-  "inline-flex items-center justify-center gap-2 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 whitespace-nowrap",
+  "coach-button inline-flex items-center justify-center gap-2 font-semibold disabled:cursor-not-allowed disabled:opacity-55",
   {
     variants: {
       variant: {
         primary:
-          "bg-accent text-surface-raised hover:bg-accent-hover active:translate-y-px",
+          "bg-accent text-surface-raised hover:bg-accent-hover",
         secondary:
           "border border-edge-strong bg-surface-raised text-content hover:border-content-faint hover:bg-surface",
         ghost: "text-content-soft hover:bg-surface-sunken hover:text-content",
         danger: "border border-danger/40 text-danger hover:bg-danger-soft",
       },
       size: {
-        sm: "h-8 rounded-sm px-3 text-[13px]",
-        md: "h-10 rounded-sm px-4 text-sm",
-        lg: "h-12 rounded-sm px-6 text-[15px]",
+        sm: "min-h-9 rounded-sm px-3 py-1.5 text-[13px]",
+        md: "min-h-10 rounded-sm px-4 py-2 text-sm",
+        lg: "min-h-12 rounded-md px-6 py-2.5 text-[15px]",
       },
       block: { true: "w-full", false: "" },
     },

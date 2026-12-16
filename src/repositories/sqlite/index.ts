@@ -1,9 +1,12 @@
+import { currentProfileEvidence } from "@/domain/profile-evidence";
+import { SqliteCoachRepository } from "./coach";
 import type { DatabaseSync } from "node:sqlite";
 import { getDbFile, getDb, openDatabaseReadOnly, transaction } from "@/db/client";
 import { newId } from "@/lib/id";
-import { nowISO } from "@/lib/date";
+import { addDays, nowISO } from "@/lib/date";
 import type {
   AnswerAttempt,
+  NoteCheck,
   DailyPlan,
   DiagnosticAnswer,
   DiagnosticItemResult,
@@ -15,6 +18,7 @@ import type {
   ReviewItem,
   SkillProfile,
   StudySession,
+  StudyPreferences,
   StudyTask,
   TaskContentRef,
   Weakness,
@@ -40,7 +44,10 @@ import type {
 } from "../ports";
 import { SqlitePaperRepository } from "./papers";
 import { SqliteExpertRepository } from "./expert";
+import { SqliteReadingRetestRepository } from "./reading-retests";
+import { SqliteStudyCycleRepository } from "./study-cycles";
 import { SqliteCourseRepository } from "./courses";
+import { DEFAULT_WEEKLY_REST_DAY } from "@/domain/study-availability";
 import { allRows, firstRow, fromBool, json, toBool, toFloat, toInt, toJson, toNullableText, toText, type Row } from "./support";
 
 // ---------------------------------------------------------------------------
@@ -56,6 +63,9 @@ function mapProfile(row: Row): LearnerProfile {
     preferences: {
       weekdayMinutes: toInt(row.weekday_minutes),
       weekendMinutes: toInt(row.weekend_minutes),
+      weeklyRestDay: row.weekly_rest_day === null ? null : toInt(row.weekly_rest_day, DEFAULT_WEEKLY_REST_DAY),
+      restDates: toJson<string[]>(row.rest_dates, []),
+      examCountdownPaused: toBool(row.exam_countdown_paused),
     },
   };
 }
@@ -137,6 +147,7 @@ function mapPlan(row: Row, tasks: StudyTask[]): DailyPlan {
     profileId: toText(row.profile_id),
     date: toText(row.plan_date),
     availableMinutes: toInt(row.available_minutes),
+    todayMinutesOverride: row.today_minutes_override == null ? null : toInt(row.today_minutes_override),
     plannedForMinutes: toInt(row.planned_for_minutes),
     tasks,
     createdAt: toText(row.created_at),
@@ -222,40 +233,53 @@ class SqliteLearnerRepository implements LearnerRepository {
     const now = nowISO();
 
     if (existing) {
-      this.db
-        .prepare(
-          "UPDATE learner_profile SET display_name = ?, weekday_minutes = ?, weekend_minutes = ?, updated_at = ? WHERE id = ?",
-        )
-        .run(
-          input.displayName,
-          input.preferences.weekdayMinutes,
-          input.preferences.weekendMinutes,
-          now,
-          toText(existing.id),
-        );
-      return mapProfile(firstRow(this.db, "SELECT * FROM learner_profile WHERE id = ?", [toText(existing.id)])!);
+      return this.updateProfile(toText(existing.id), input.preferences, input.displayName);
     }
 
     const id = profileId ?? newId();
     this.db
       .prepare(
-        "INSERT INTO learner_profile (id, display_name, weekday_minutes, weekend_minutes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        `INSERT INTO learner_profile (
+          id, display_name, weekday_minutes, weekend_minutes, weekly_rest_day, rest_dates,
+          exam_countdown_paused, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
         input.displayName,
         input.preferences.weekdayMinutes,
         input.preferences.weekendMinutes,
+        input.preferences.weeklyRestDay === undefined ? DEFAULT_WEEKLY_REST_DAY : input.preferences.weeklyRestDay,
+        json(input.preferences.restDates ?? []),
+        fromBool(input.preferences.examCountdownPaused ?? false),
         now,
         now,
       );
     return mapProfile(firstRow(this.db, "SELECT * FROM learner_profile WHERE id = ?", [id])!);
   }
 
-  updatePreferences(profileId: string, preferences: { weekdayMinutes: number; weekendMinutes: number }): LearnerProfile {
+  updatePreferences(profileId: string, preferences: StudyPreferences): LearnerProfile {
+    return this.updateProfile(profileId, preferences);
+  }
+
+  private updateProfile(profileId: string, preferences: StudyPreferences, displayName?: string): LearnerProfile {
     this.db
-      .prepare("UPDATE learner_profile SET weekday_minutes = ?, weekend_minutes = ?, updated_at = ? WHERE id = ?")
-      .run(preferences.weekdayMinutes, preferences.weekendMinutes, nowISO(), profileId);
+      .prepare(`UPDATE learner_profile SET
+        display_name = COALESCE(?, display_name), weekday_minutes = ?, weekend_minutes = ?,
+        weekly_rest_day = CASE WHEN ? THEN ? ELSE weekly_rest_day END,
+        rest_dates = COALESCE(?, rest_dates), exam_countdown_paused = COALESCE(?, exam_countdown_paused),
+        updated_at = ? WHERE id = ?`)
+      .run(
+        displayName ?? null,
+        preferences.weekdayMinutes,
+        preferences.weekendMinutes,
+        fromBool(preferences.weeklyRestDay !== undefined),
+        preferences.weeklyRestDay ?? null,
+        preferences.restDates ? json(preferences.restDates) : null,
+        preferences.examCountdownPaused === undefined ? null : fromBool(preferences.examCountdownPaused),
+        nowISO(),
+        profileId,
+      );
     const row = firstRow(this.db, "SELECT * FROM learner_profile WHERE id = ?", [profileId]);
     if (!row) throw new Error(`profile 不存在：${profileId}`);
     return mapProfile(row);
@@ -400,7 +424,7 @@ class SqliteSkillProfileRepository implements SkillProfileRepository {
 
   get(profileId: string): SkillProfile | null {
     const row = firstRow(this.db, "SELECT * FROM skill_profile WHERE profile_id = ?", [profileId]);
-    return row ? mapSkillProfile(row) : null;
+    return row ? currentProfileEvidence(mapSkillProfile(row)) : null;
   }
 
   save(
@@ -495,6 +519,7 @@ class SqlitePlanRepository implements PlanRepository {
     payload: {
       date: ISODate;
       availableMinutes: number;
+      todayMinutesOverride?: number | null;
       plannedForMinutes: number;
       generatedBy: DailyPlan["generatedBy"];
       notes: string[];
@@ -502,26 +527,26 @@ class SqlitePlanRepository implements PlanRepository {
       tasks: Array<Omit<StudyTask, "planId" | "id" | "completedAt"> & { id?: string }>;
     },
   ): DailyPlan {
-    const existing = this.getPlan(profileId, payload.date);
-    const now = nowISO();
-
+    const tasks = payload.tasks.map((task) => ({ ...task, id: task.id ?? newId() }));
+    const positions = new Map<string, number>();
+    tasks.forEach(({ id }, index) => {
+      if (!id.trim() || positions.has(id)) throw new Error("计划中的任务编号不能为空或重复。");
+      positions.set(id, index);
+    });
     return transaction(this.db, () => {
-      let planId: string;
+      // 同一事务内读取最新完成状态、重排和写回，避免旧计划覆盖刚完成的任务。
+      const existing = this.getPlan(profileId, payload.date);
+      const now = nowISO();
+      const planId = existing?.id ?? newId();
+      const completedIds = new Set<string>();
       if (existing) {
-        planId = existing.id;
-
-        // 保留已完成任务，只替换未完成的部分 —— 重排不能抹掉用户已经付出的努力。
-        const completed = existing.tasks.filter((t) => t.status === "completed");
-        const completedIds = new Set(completed.map((t) => t.id));
-        const incomingIds = new Set(payload.tasks.map((t) => t.id).filter(Boolean) as string[]);
-        const orphaned = completed.filter((t) => !incomingIds.has(t.id));
-
         this.db
           .prepare(
-            "UPDATE daily_plan SET available_minutes = ?, planned_for_minutes = ?, generated_by = ?, notes = ?, warnings = ?, revision_count = revision_count + 1, updated_at = ? WHERE id = ?",
+            "UPDATE daily_plan SET available_minutes = ?, today_minutes_override = ?, planned_for_minutes = ?, generated_by = ?, notes = ?, warnings = ?, revision_count = revision_count + 1, updated_at = ? WHERE id = ?",
           )
           .run(
             payload.availableMinutes,
+            payload.todayMinutesOverride === undefined ? existing.todayMinutesOverride ?? null : payload.todayMinutesOverride,
             payload.plannedForMinutes,
             payload.generatedBy,
             json(payload.notes),
@@ -530,55 +555,31 @@ class SqlitePlanRepository implements PlanRepository {
             planId,
           );
 
-        // 清掉未完成且不在新计划中的任务，避免列表累积重复项
-        const keepIds = new Set([...completedIds, ...incomingIds]);
-        const all = allRows(this.db, "SELECT id FROM study_task WHERE plan_id = ?", [planId]);
-        const del = this.db.prepare("DELETE FROM study_task WHERE id = ?");
-        for (const row of all) {
-          const id = toText(row.id);
-          if (!keepIds.has(id)) del.run(id);
-        }
-
-        // 已完成任务补回计划末尾，保证"今天已经做完的事"仍然可见
-        let order = payload.tasks.length;
-        const insertCompleted = this.db.prepare(
-          "UPDATE study_task SET sort_order = ? WHERE id = ?",
-        );
-        const insertMissing = this.db.prepare(
-          `INSERT INTO study_task (id, plan_id, kind, skill, priority, title, rationale, estimated_minutes, content_ref, status, completed_at, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?)`,
-        );
-        for (const task of [...completed.filter((t) => incomingIds.has(t.id)), ...orphaned]) {
-          if (incomingIds.has(task.id)) {
-            insertCompleted.run(order++, task.id);
-          } else {
-            insertMissing.run(
-              task.id,
-              planId,
-              task.kind,
-              task.skill,
-              task.priority,
-              task.title,
-              task.rationale,
-              task.estimatedMinutes,
-              json(task.contentRef),
-              task.completedAt,
-              order++,
-            );
+        // 已完成任务只调整顺序。重排遗漏的完成记录按原顺序追加，保留对应的训练和答案。
+        const move = this.db.prepare("UPDATE study_task SET sort_order = ? WHERE plan_id = ? AND id = ?");
+        const del = this.db.prepare("DELETE FROM study_task WHERE plan_id = ? AND id = ?");
+        let end = tasks.length;
+        for (const task of existing.tasks) {
+          const position = positions.get(task.id);
+          if (task.status === "completed") {
+            completedIds.add(task.id);
+            move.run(position ?? end++, planId, task.id);
+          } else if (position === undefined) {
+            del.run(planId, task.id);
           }
         }
       } else {
-        planId = newId();
         this.db
           .prepare(
-            `INSERT INTO daily_plan (id, profile_id, plan_date, available_minutes, planned_for_minutes, generated_by, revision_count, notes, warnings, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+            `INSERT INTO daily_plan (id, profile_id, plan_date, available_minutes, today_minutes_override, planned_for_minutes, generated_by, revision_count, notes, warnings, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
           )
           .run(
             planId,
             profileId,
             payload.date,
             payload.availableMinutes,
+            payload.todayMinutesOverride ?? null,
             payload.plannedForMinutes,
             payload.generatedBy,
             json(payload.notes),
@@ -599,12 +600,14 @@ class SqlitePlanRepository implements PlanRepository {
            rationale = excluded.rationale,
            estimated_minutes = excluded.estimated_minutes,
            content_ref = excluded.content_ref,
-           sort_order = excluded.sort_order`,
+           sort_order = excluded.sort_order
+         WHERE study_task.plan_id = excluded.plan_id AND study_task.status <> 'completed'`,
       );
 
-      payload.tasks.forEach((task, index) => {
-        taskStmt.run(
-          task.id ?? newId(),
+      tasks.forEach((task, index) => {
+        if (completedIds.has(task.id)) return;
+        const result = taskStmt.run(
+          task.id,
           planId,
           task.kind,
           task.skill,
@@ -617,6 +620,7 @@ class SqlitePlanRepository implements PlanRepository {
           null,
           index,
         );
+        if (!result.changes) throw new Error("任务编号与已有计划冲突，请刷新后重新安排。");
       });
 
       return this.getPlanById(planId)!;
@@ -630,20 +634,53 @@ class SqlitePlanRepository implements PlanRepository {
     return this.getTask(taskId);
   }
 
+  completeTask(
+    taskId: string,
+    completedAt: string,
+    completedContent?: Pick<StudyTask, "title" | "estimatedMinutes" | "contentRef">,
+  ): boolean {
+    if (completedContent) {
+      const { title, estimatedMinutes, contentRef } = completedContent;
+      const result = this.db.prepare(
+        `UPDATE study_task
+         SET status = 'completed', completed_at = ?, title = ?, estimated_minutes = ?, content_ref = ?
+         WHERE id = ? AND status IN ('pending', 'in_progress')`,
+      ).run(completedAt, title, estimatedMinutes, json(contentRef), taskId);
+      return result.changes === 1;
+    }
+    const result = this.db
+      .prepare("UPDATE study_task SET status = 'completed', completed_at = ? WHERE id = ? AND status <> 'completed'")
+      .run(completedAt, taskId);
+    return result.changes === 1;
+  }
+
   getTask(taskId: string): StudyTask | null {
     const row = firstRow(this.db, "SELECT * FROM study_task WHERE id = ?", [taskId]);
     if (!row) return null;
     return mapTask(row, toText(row.plan_id));
   }
 
-  getOutstandingCoreTasks(profileId: string, beforeDate: ISODate): StudyTask[] {
+  getOutstandingCoreTasks(profileId: string, beforeDate: ISODate, sinceDate: ISODate = "0000-01-01"): StudyTask[] {
     return allRows(
       this.db,
       `SELECT t.* FROM study_task t
        JOIN daily_plan p ON p.id = t.plan_id
-       WHERE p.profile_id = ? AND p.plan_date < ? AND t.priority = 'core' AND t.status IN ('pending', 'in_progress')
+       WHERE p.profile_id = ? AND p.plan_date < ? AND p.plan_date >= ?
+         AND t.priority = 'core' AND t.status IN ('pending', 'in_progress')
+         AND NOT EXISTS (
+           SELECT 1 FROM daily_plan AS done_plan
+           JOIN study_task AS done_task ON done_task.plan_id = done_plan.id
+           WHERE done_plan.profile_id = p.profile_id AND done_plan.plan_date >= p.plan_date
+             AND done_plan.plan_date <= ? AND done_task.status = 'completed'
+             AND (
+               (json_extract(t.content_ref, '$.contentType') = 'reading_passage'
+                 AND json_extract(done_task.content_ref, '$.contentType') = 'reading_target')
+               OR (json_extract(t.content_ref, '$.contentType') <> 'reading_passage'
+                 AND done_task.content_ref = t.content_ref)
+             )
+         )
        ORDER BY p.plan_date ASC, t.sort_order ASC`,
-      [profileId, beforeDate],
+      [profileId, beforeDate, sinceDate, beforeDate],
     ).map((row) => mapTask(row, toText(row.plan_id)));
   }
 }
@@ -721,6 +758,69 @@ class SqliteRecordRepository implements RecordRepository {
     ).map(mapAttempt);
   }
 
+  getSessionForTask(profileId: string, taskId: string): StudySession | null {
+    const row = firstRow(this.db,
+      "SELECT * FROM study_session WHERE profile_id = ? AND task_id = ? ORDER BY finished_at DESC LIMIT 1",
+      [profileId, taskId],
+    );
+    return row ? mapStudySession(row) : null;
+  }
+
+  listNoteChecks(profileId: string, through: ISODate): NoteCheck[] {
+    return allRows(this.db,
+      'SELECT * FROM note_check WHERE profile_id = ? AND checked_on <= ? ORDER BY checked_on, task_id',
+      [profileId, through],
+    ).map(row => ({
+      taskId: toText(row.task_id), date: toText(row.checked_on),
+      outcome: toText(row.outcome) as NoteCheck["outcome"], evidence: toText(row.evidence),
+    }));
+  }
+
+  saveNoteCheck(profileId: string, check: NoteCheck): void {
+    const saved = this.db.prepare(
+      `INSERT INTO note_check(profile_id, task_id, checked_on, outcome, evidence)
+       SELECT p.profile_id, t.id, ?, ?, ? FROM study_task t JOIN daily_plan p ON t.plan_id = p.id
+       WHERE p.profile_id = ? AND t.id = ? AND t.status = 'completed' AND t.kind = 'guided_drill'
+       AND p.plan_date < ?`,
+    ).run(check.date, check.outcome, check.evidence, profileId, check.taskId, check.date);
+    if (!saved.changes) throw new Error("未找到可复习的历史笔记。");
+  }
+
+  promoteNote(profileId: string, taskId: string, today: ISODate) {
+    const result = this.db.prepare(
+      `UPDATE study_task SET content_ref = json_set(content_ref, '$.notePlan.promotedOn', ?)
+       WHERE id = ? AND status = 'completed' AND kind = 'guided_drill'
+       AND json_extract(content_ref, '$.notePlan.intent') IN ('auto', 'journal')
+       AND json_extract(content_ref, '$.notePlan.promotedOn') IS NULL
+       AND plan_id IN (SELECT id FROM daily_plan WHERE profile_id = ? AND plan_date <= ?)`,
+    ).run(today, taskId, profileId, today);
+    return result.changes === 1;
+  }
+
+  listGuidedNotes(profileId: string, startOn: ISODate, through: ISODate) {
+    // finished_at 是 UTC，向两侧各多查一天以使用时间索引，归属日期以本地计划日为准。
+    const rows = allRows(this.db,
+      `SELECT p.plan_date, t.id, t.title, t.content_ref, s.feedback_summary
+       FROM study_session s
+       JOIN study_task t ON t.id = s.task_id
+       JOIN daily_plan p ON p.id = t.plan_id AND p.profile_id = s.profile_id
+       WHERE s.profile_id = ? AND s.finished_at >= ? AND s.finished_at < ?
+         AND p.plan_date BETWEEN ? AND ?
+         AND s.kind = 'guided_drill' AND t.kind = 'guided_drill' AND t.status = 'completed'
+       ORDER BY p.plan_date, t.sort_order, s.finished_at DESC`,
+      [profileId, addDays(startOn, -1), addDays(through, 2), startOn, through]);
+    return rows.flatMap((row) => {
+      const ref = toJson<TaskContentRef | null>(row.content_ref, null);
+      if (ref?.contentType !== "guided_drill" || ref.contentId === "mock") return [];
+      return [{
+        taskId: toText(row.id), date: toText(row.plan_date), title: toText(row.title),
+        ...(ref.paperPractice ? { paperPractice: ref.paperPractice } : {}),
+        ...(ref.notePlan ? { notePlan: ref.notePlan } : {}),
+        contentId: ref.contentId, recalledTaskIds: ref.recalledTaskIds, note: toText(row.feedback_summary),
+      }];
+    });
+  }
+
   getActivity(
     profileId: string,
     days: number,
@@ -728,7 +828,7 @@ class SqliteRecordRepository implements RecordRepository {
   ): Array<{ date: ISODate; minutes: number; tasksCompleted: number; sessions: number }> {
     const rows = allRows(
       this.db,
-      `SELECT substr(finished_at, 1, 10) AS day,
+       `SELECT date(finished_at, 'localtime') AS day,
               SUM(duration_minutes) AS minutes,
               COUNT(*) AS sessions
        FROM study_session
@@ -739,7 +839,7 @@ class SqliteRecordRepository implements RecordRepository {
 
     const taskRows = allRows(
       this.db,
-      `SELECT substr(t.completed_at, 1, 10) AS day, COUNT(*) AS completed
+       `SELECT date(t.completed_at, 'localtime') AS day, COUNT(*) AS completed
        FROM study_task t
        JOIN daily_plan p ON p.id = t.plan_id
        WHERE p.profile_id = ? AND t.status = 'completed' AND t.completed_at IS NOT NULL
@@ -763,6 +863,15 @@ class SqliteRecordRepository implements RecordRepository {
       byDay.set(day, entry);
     }
 
+    // 开学期一天至多一条训练记录，未写入 study_session。临时休息不增加活动量。
+    for (const row of allRows(this.db,
+      "SELECT study_on, minutes FROM maintenance_log WHERE profile_id = ? AND kind <> 'rest' AND study_on <= ?",
+      [profileId, today],
+    )) {
+      const day = toText(row.study_on);
+      const prev = byDay.get(day) ?? { minutes: 0, sessions: 0, tasksCompleted: 0 };
+      byDay.set(day, { minutes: prev.minutes + toInt(row.minutes), sessions: prev.sessions + 1, tasksCompleted: prev.tasksCompleted + 1 });
+    }
     const result: Array<{ date: ISODate; minutes: number; tasksCompleted: number; sessions: number }> = [];
     const [y, m, d] = today.split("-").map(Number);
     for (let i = days - 1; i >= 0; i -= 1) {
@@ -793,6 +902,8 @@ class SqliteRecordRepository implements RecordRepository {
               SUM(s.total_count) AS total
        FROM study_session s
        WHERE s.profile_id = ? AND s.total_count > 0
+         AND s.kind IN ('vocabulary_recall', 'reading_comprehension', 'listening_comprehension')
+         AND s.correct_count BETWEEN 0 AND s.total_count
        GROUP BY s.skill`,
       [profileId],
     );
@@ -904,9 +1015,12 @@ export function createSqliteRepositories(db: DatabaseSync = getDb()): Repositori
     learner: new SqliteLearnerRepository(db),
     diagnostic: new SqliteDiagnosticRepository(db),
     skillProfile: new SqliteSkillProfileRepository(db),
+    studyCycles: new SqliteStudyCycleRepository(db),
     plan: new SqlitePlanRepository(db),
     records: new SqliteRecordRepository(db),
+    coach: new SqliteCoachRepository(db),
     review: new SqliteReviewRepository(db),
+    readingRetests: new SqliteReadingRetestRepository(db),
     papers: new SqlitePaperRepository(db),
     expert: new SqliteExpertRepository(db),
     courses: new SqliteCourseRepository(db),
@@ -953,7 +1067,7 @@ export function __resetRepositoriesForTests(): void {
  * `getRepositories()` → `getDb()` → `openDatabase()` 会执行 PRAGMA、
  * 建表、应用迁移并写 `schema_meta.schema_version`。**打开本身就是写**。
  * 因此一条自称"预演（dry-run，不写数据库）"的命令，只要走那条路，
- * 就可能在旧库上把它迁移掉 —— 使用者的真实库正是这样从 v8 变成 v9 的。
+ * 就可能在旧库上把它迁移掉 —— 已有学习库正是这样从 v8 变成 v9 的。
  *
  * 本函数用 `openDatabaseReadOnly` 打开连接：不建目录、不建表、不迁移、
  * 不写版本号。而且任何写入都会在 SQLite 层以

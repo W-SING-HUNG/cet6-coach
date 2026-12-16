@@ -1,0 +1,168 @@
+import type { CoachLesson } from "@/domain/coach";
+
+export const listeningLessons: CoachLesson[] = [
+  {
+    id: "listening-pivot",
+    track: "listening",
+    title: "听出话锋一转后的真实意图",
+    tip: "先分清原打算和现在的决定。听到 but、instead 或 actually，留意接下来的动作。最后再核对说话人是在建议、婉拒，还是确认安排。",
+    example: "I was going to drive, but parking is expensive. I think I will take the train instead.",
+    walkthrough: "was going to 引出原打算，先记下开车。but 后停车贵是改变主意的原因，最后的 take the train 才是新选择。",
+    questions: [
+      {
+        stem: "I wanted to go for a run, but it is pouring outside. I will exercise at home instead.",
+        cue: "exercise at home instead",
+        prompt: "说话人决定做什么？",
+        options: ["出门跑步", "在家锻炼", "今天不锻炼"],
+        correct: 1,
+        feedback: [
+          "wanted to 说的是开始时的想法。听到 but 后，留意天气怎样改变了安排。",
+          "instead 提示替代方案。exercise at home 表示改在家里锻炼。",
+          "大雨改变了地点，但说话人仍说 I will exercise，锻炼计划没有取消。",
+        ],
+      },
+      {
+        stem: "Thanks for inviting me to dinner tonight. I would love to come, but I have to cover a shift at the hospital.",
+        cue: "but I have to cover a shift",
+        prompt: "说话人想向邀请者表达什么？",
+        options: ["今晚会准时赴约", "想请对方替自己值班", "今晚没法赴约"],
+        correct: 2,
+        feedback: [
+          "I would love to 表达意愿。but 后的工作安排让这个愿望无法实现。",
+          "cover a shift 是替人值班。主语是 I，说话人没有请求听者去医院。",
+          "先感谢邀请、表达意愿，再说明要值班。这是在委婉地拒绝今晚的邀请。",
+        ],
+      },
+      {
+        stem: "The first chapter is clearly written. The ending, though, left me wondering what the author was trying to say.",
+        cue: "left me wondering",
+        prompt: "说话人对这本书有何评价？",
+        options: ["开头清楚，结尾难懂", "通篇都写得很清楚", "开头难懂，结尾清楚"],
+        correct: 0,
+        feedback: [
+          "though 插在句中表示转折。left me wondering 表明读到结尾仍没弄清作者的意思。",
+          "clearly written 只评价第一章。听到 the ending，要另记一条评价。",
+          "先把 clearly 和 first chapter 配对。困惑出现在 the ending 之后，前后顺序不能换。",
+        ],
+      },
+      {
+        stem: "You could buy the textbook today. Then again, the library has several copies. Why not borrow one before you spend any money?",
+        cue: "Why not borrow one",
+        prompt: "说话人建议对方先做什么？",
+        options: ["直接买下教材", "去图书馆借一本", "向同学借钱买书"],
+        correct: 1,
+        feedback: [
+          "could 提出一种选择。Then again 表示重新考虑，接着要听具体建议。",
+          "Why not borrow one 是用问句提建议。one 指前面说的那本教材。",
+          "borrow 的宾语是 one，指教材。money 跟在 spend 后面，表示买书要花的钱。",
+        ],
+      },
+      {
+        stem: "I would still choose the smaller apartment. The larger one has a lovely balcony, I admit, but it would add an hour to my daily commute.",
+        cue: "would still choose the smaller apartment",
+        prompt: "说话人更倾向哪套房，主要顾虑是什么？",
+        options: ["小户型，顾虑通勤时间", "大户型，看重阳台", "小户型，顾虑租金"],
+        correct: 0,
+        feedback: [
+          "首句 still choose 已表明选择。but 后每天通勤多一小时，解释了为何坚持选小户型。",
+          "I admit 表示承认大户型有优点。再听 but 后的代价，阳台没有改变最终决定。",
+          "户型选对了，但说话人提到的是 daily commute。租金高低在这段话里没有交代。",
+        ],
+      },
+      {
+        stem: "I had my doubts about recording lectures. Now that I can replay the difficult parts, I hope the department keeps doing it. I do wish the sound were clearer, though.",
+        cue: "I hope the department keeps doing it",
+        prompt: "说话人现在对录课的态度如何？",
+        options: ["仍然反对，建议停止录课", "完全满意，觉得无需改变", "支持继续，希望改善音质"],
+        correct: 2,
+        feedback: [
+          "had my doubts 是过去的态度。Now that 引出有了使用经验之后的新看法。",
+          "keeps doing it 表示希望继续。末句的 I do wish 又提出了对音质的改进要求。",
+          "回放难点带来了好处，说话人希望继续录课。句末 though 引出的保留意见只针对音质。",
+        ],
+      },
+    ],
+  },
+  {
+    id: "listening-detail",
+    track: "listening",
+    title: "听清数字，跟上临时改动",
+    tip: "每听到一个数字，就给它配一个词，比如出发、到达、原价、实付。遇到 sorry 或 I mean，先确认改的是哪一项，再划掉旧值。",
+    example: "The tour starts at nine. Sorry, I mean nine thirty. The gate still opens at eight.",
+    walkthrough: "把数字记成“导览九点、开门八点”。I mean 只把导览改为九点半，still 提示开门时间保持不变。",
+    questions: [
+      {
+        stem: "Please meet me in room fifteen. Sorry, I mean room fifty.",
+        cue: "I mean room fifty",
+        prompt: "最终约在哪个房间？",
+        options: ["十五号", "五号", "五十号"],
+        correct: 2,
+        feedback: [
+          "fifteen 是更正前的数字。听到 I mean 后，要用后一个房间号替换它。",
+          "five 和 fifty 都与五有关。留意后面有没有第二个音节，这里说的是 fifty。",
+          "I mean 后说的是 fifty，五十。回听时对比 fifteen 结尾的 n 音和 fifty 的尾音。",
+        ],
+      },
+      {
+        stem: "The bus leaves at a quarter past seven. Please be at the stop by seven so we can load the bags.",
+        cue: "by seven",
+        prompt: "乘客最晚几点应到车站？",
+        options: ["七点整", "七点一刻", "六点四十五分"],
+        correct: 0,
+        feedback: [
+          "by seven 表示最晚七点到。先装行李，七点一刻再发车。",
+          "a quarter past seven 是七点一刻，对应 leaves。题目问乘客到站的截止时间。",
+          "a quarter to seven 才是六点四十五分。这里说的是 past，而且指发车时间。",
+        ],
+      },
+      {
+        stem: "The usual fee is thirty pounds. Students pay eighteen pounds, and that includes a lunch voucher worth five pounds.",
+        cue: "Students pay eighteen pounds",
+        prompt: "学生实际需要付多少钱？",
+        options: ["三十英镑", "十八英镑", "二十三英镑"],
+        correct: 1,
+        feedback: [
+          "thirty pounds 是 usual fee，即常规价格。题目限定学生，需要听下一句的学生价。",
+          "Students pay 后直接给出十八英镑。includes 说明午餐券已经包含在内。",
+          "把午餐券的五英镑又加了一次。听到 includes 时，把这笔钱标成已包含。",
+        ],
+      },
+      {
+        stem: "We ordered sixty chairs, but only sixteen arrived this morning. The rest are due tomorrow.",
+        cue: "only sixteen arrived",
+        prompt: "今天上午实际到货多少把椅子？",
+        options: ["十六把", "六十把", "四十四把"],
+        correct: 0,
+        feedback: [
+          "only sixteen 和 arrived 紧挨在一起，表示实际收到十六把。对比 sixty 和 sixteen 的结尾。",
+          "sixty 对应 ordered，是订货总数。but 后才说到实际到货量。",
+          "四十四把是总数减去已到货数量后剩下的部分，原文说明这部分预计明天送达。",
+        ],
+      },
+      {
+        stem: "The workshop has moved from Tuesday to Thursday. Registration still closes at noon on Monday, and the reading list will be sent out on Wednesday.",
+        cue: "Registration still closes at noon on Monday",
+        prompt: "哪一天中午截止报名？",
+        options: ["星期四", "星期三", "星期一"],
+        correct: 2,
+        feedback: [
+          "Thursday 是工作坊调整后的举办日期。改动的是活动安排，报名截止日没有随之变化。",
+          "Wednesday 对应发送阅读清单。给每个日期配上动作，避免只记最后一个日期。",
+          "Registration still closes 表明报名期限照旧，at noon on Monday 就是星期一中午。",
+        ],
+      },
+      {
+        stem: "The train was due to leave at half past six, but it will now depart twenty minutes later. Boarding ends ten minutes before the new departure time.",
+        cue: "Boarding ends ten minutes before the new departure time",
+        prompt: "按新安排，几点停止上车？",
+        options: ["六点二十分", "六点四十分", "六点五十分"],
+        correct: 1,
+        feedback: [
+          "从原发车时间六点半直接减十分钟，漏掉了晚点。先把发车时间往后推二十分钟。",
+          "六点半推迟二十分钟是六点五十分。停止上车比新发车时间早十分钟，得到六点四十分。",
+          "六点五十分是新的发车时间。题目问 boarding ends，还要按 before 往前减十分钟。",
+        ],
+      },
+    ],
+  },
+];

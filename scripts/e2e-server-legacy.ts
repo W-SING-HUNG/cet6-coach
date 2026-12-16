@@ -1,37 +1,4 @@
 #!/usr/bin/env node
-/**
- * **使用者 历史状态专用**服务器启动器（端口 3230 / 3231）。
- *
- * ── 它存在的唯一理由 ──
- *
- * 阅读收敛的验收对象是 使用者的**真实历史状态**：库里有一条更早生成、
- * 至今 pending、引用合成篇章 `reading_passage / read-city-trees` 的阅读任务，
- * 它出现在 Today 的「补做」区里，点下去**过去**会渲染合成文章。
- *
- * 主 E2E 实例（3199）无法复现这个状态：
- * planner 现在产出的全是 `reading_target`，因此主实例上根本没有"历史合成行"。
- * 而数据库被全部 spec 共享、按文件名字母序串行执行，于是早先的写法
- * 只能靠 `zz-` 前缀把 spec 排到最后 —— 那是**顺序依赖**，不是契约：
- * 单独跑、或先于其它 spec 跑，前提就不成立。
- *
- * 这个实例把状态**在启动时写死**，因此 spec 与其它 spec 之间零共享。
- *
- * ── 两种库存状态，两个端口 ──
- *
- * 它们对用户的含义不同、文案也必须不同，因此各自起一个实例：
- *
- * · `--mode=eligible`（3230）：库里有**可训练**的真实阅读大题
- *   → 历史任务应被投影成真实真题 CTA（F1），且不渲染重复入口（F2）。
- * · `--mode=reserved_only`（3231）：有卷子但**全部设为模考保留**
- *   → 历史任务应给出「被设为模考保留」这一具体原因，且不消耗保留材料。
- *
- * ── 数据诚实性 ──
- *
- * 写入的试卷全部由 `scripts/paper-fixture.ts` 构造，`sourceKind` 写死为
- * `test_fixture`（绝不冒充真题）；面内文字是明显的夹具文本
- * （`Fixture careful-reading passage.`），不含任何真题正文。
- * 因此本实例产出的截图**可以**提交进 Git，也没有版权问题。
- */
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -115,17 +82,6 @@ for (const script of ["seed-onboard.ts", "seed-diagnostic.ts"]) {
 }
 
 // ---------------------------------------- 写入 **使用者的历史遗留阅读任务**
-/*
- * 这一步是本实例的核心。它用**生产仓储路径**写一行真实形态的历史数据：
- *
- *   kind: reading_comprehension
- *   contentRef: { contentType: "reading_passage", contentId: "read-city-trees" }
- *   status: pending        ← 至今没做完，因此会出现在 Today 的「补做」区
- *
- * 注意这里**刻意不走 planner**：planner 现在只会产出 `reading_target`，
- * 而我们要的正是它**不会**再产出的那种历史行。用仓储直接写入是唯一诚实的
- * 构造方式 —— 它就是当年那条记录的形状。
- */
 {
   const repos = getRepositories();
   const profile = repos.learner.getProfile();
@@ -133,6 +89,9 @@ for (const script of ["seed-onboard.ts", "seed-diagnostic.ts"]) {
     console.error("[legacy-server] 没有 profile，无法写入历史任务");
     process.exit(1);
   }
+
+  // 这两组历史任务场景专测训练日的入口，不能依赖测试机当天是否恰好是周日。
+  repos.learner.updatePreferences(profile.id, { ...profile.preferences, weeklyRestDay: null });
 
   if (reservedOnly) {
     // 唯一那份卷子设为模考保留 → 今天没有任何可训练的真实阅读大题
@@ -226,7 +185,6 @@ console.log(`[legacy-server] DB: ${DB}`);
 console.log(`[legacy-server] CONTENT_ROOT: ${CONTENT_ROOT}`);
 console.log(`[legacy-server] PORT: ${PORT}`);
 
-// 只绑定回环：合成实例绝不对局域网开放（集中边界见 src/proxy.ts）
 // CET6_LOCAL_ORIGIN 让"精确同一来源"守卫知道本实例的可信来源
 const result = spawnNext("start", PORT, {
   stdio: "inherit",

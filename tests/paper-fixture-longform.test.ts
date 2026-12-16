@@ -2,22 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildFixturePackage } from "../scripts/paper-fixture";
 import { REAL_PAPER_FINGERPRINTS, scanTextForFingerprints } from "./support/paper-fingerprints";
 
-/**
- * 夹具构造器的**最小必要验证**（长文本布局模式的引入）。
- *
- * ── 为什么需要这一组 ──
- * 为视觉评审新增了 `longForm` 选项（见 `scripts/paper-fixture.ts` 的说明）。
- * 它改动了 `buildSection` 的内部逻辑，因此必须钉住两件事：
- *
- * 1. **默认行为一字未变**：既有的大量测试都依赖默认夹具的形态
- *    （题量、题号、结构、占位文本）。一旦默认模式被无意改动，
- *    那批测试会以"看似无关"的方式失败。这里用显式断言把默认形态固定下来。
- * 2. **长文本模式确实产出长文本**，且**来源类型仍是 test_fixture** ——
- *    后者是内容政策的硬约束：夹具在任何模式下都不得冒充真题。
- *
- * 覆盖范围刻意最小：只验证"这次改动引入的不变量"，
- * 不复述 `tests/paper-validation.test.ts` 已经覆盖的包结构校验。
- */
 
 const DEFAULT_PKG = buildFixturePackage({ id: "fx-default" });
 const LONG_PKG = buildFixturePackage({ id: "fx-long", longForm: true });
@@ -84,7 +68,7 @@ describe("默认模式形态未被改动", () => {
     expect(questions(section)[0].answer).toBe("word1");
   });
 
-  it("仔细阅读默认选项仍是短标签（视觉评审才需要长选项）", () => {
+  it("仔细阅读默认选项仍是短标签（布局测试才需要长选项）", () => {
     const section = findSection(DEFAULT_PKG, "reading.careful_reading");
     const options = questions(section)[0].options as Array<{ label: string }>;
     expect(options.map((o) => o.label)).toEqual([

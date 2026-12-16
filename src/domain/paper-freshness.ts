@@ -5,68 +5,11 @@ import {
 } from "./course";
 import { SECTION_LABELS, type PaperSectionType } from "./paper";
 
-/**
- * 模考**新鲜度**（Mock Freshness）的领域词汇。
- *
- * ── 这个文件补上的那条语义缺口 ──
- *
- * 系统此前已经守住：
- *
- *     课程曝光（看过材料）≠ 表现证据（独立作答真题）。
- *
- * 但它**没有**守住另一条，而那条同样是诚实的必要条件：
- *
- *     课程曝光到**已核验**的真题内容 ≠ 这份试卷仍然"完全没见过"。
- *
- * 具体情形：学习者看过一段课程材料 → 那段材料讲的就是某份真题的某个大题 →
- * 两周后人工核验出这个对应关系 → 试卷在库里看起来仍然 pristine。那是假的。
- * 学习者可能没有表现出任何能力，但**刺激材料已经不再是新的**。
- *
- * ── 这不是掌握度，是内容事实 ──
- *
- * 本模块刻意**没有**任何分数、权重、掌握度或污染度字段。它回答的只有一件事：
- *
- *     "系统能否诚实地说：这份试卷对这位学习者而言仍然完全没见过？"
- *
- * 三个状态，互斥且穷尽：
- *
- * | 状态 | 含义 | 严格模考 |
- * | --- | --- | --- |
- * | `pristine` | 没有已证明的既往接触，也没有妨碍我们断言新鲜的身份条件 | **可用** |
- * | `exposed` | 已核验的精确证据证明学习者此前看过这份试卷的真题内容 | 不可用 |
- * | `uncertain` | 历史证据 / 链接 / 包状态使我们**无法安全地证明**它仍然没见过 | 不可用 |
- *
- * ── 为什么不能把"不知道"塞进 pristine ──
- *
- * 这是本设计的关键。若把"读不到课程包"或"链接已失配"当成"没接触过"，
- * 系统就会在最需要谨慎的那条路径上 **fail open**：包一旦漂移或升版，
- * 所有受影响的试卷会**自动变回**"安全的未见模考"，而事实恰恰可能是相反的。
- * 因此严格模考资格**失败关闭**：只有真正 `pristine` 才能被描述为未见模考。
- *
- * ── 与 `isPaperStartableForPractice` 的分工（不要合并）──
- *
- * `isPaperStartableForPractice`（见 `./paper`）回答的是
- * "这份试卷的**策略池**允许它作为日常训练材料开始吗"。
- * 那是 使用者的策略选择，与本模块的**内容事实**是两个问题。
- * 一份试卷可以同时是"被标为模考保留"且"已在课程中接触过其中内容" ——
- * 这个矛盾必须被**如实呈现**，而不是被系统悄悄改写掉（见 `decidePaperFreshness`
- * 与 `PAPER_POOL_LABELS`：池归属只由 使用者 改）。
- *
- * 本层是**纯函数**：不读文件、不读数据库、不看时钟（由架构门禁守护）。
- * 包完整性、链接可用性、曝光读取都在服务层（`services/paper-freshness.ts`），
- * 且那里**复用**既有的唯一判据，不新造第二套。
- */
 
 // ---------------------------------------------------------------------------
 // 状态模型
 // ---------------------------------------------------------------------------
 
-/**
- * 模考新鲜度的状态。
- *
- * 顺序有意：越靠前越"可断言"，越靠后越保守。`uncertain` 排在最后，
- * 提醒调用方它**不是** pristine 的变体，而是一个独立的、更诚实的结论。
- */
 export const PAPER_FRESHNESS_STATES = ["pristine", "exposed", "uncertain"] as const;
 export type PaperFreshnessState = (typeof PAPER_FRESHNESS_STATES)[number];
 
@@ -77,15 +20,6 @@ export const PAPER_FRESHNESS_LABELS: Record<PaperFreshnessState, string> = {
   uncertain: "是否接触过无法确认",
 };
 
-/**
- * 面向学习者的完整表述（唯一措辞）。
- *
- * 三条文案都必须同时回答"是什么"与"所以呢"：
- * 只说"不确定"会让用户以为功能坏了，而事实是系统在诚实地区分两件事。
- *
- * 刻意**不用**的词：tainted / contaminated / dirty / invalid（把事实说成缺陷）、
- * 以及任何掌握度 / 分数 / 弱项措辞（那是另一条边界，本模块无权断言）。
- */
 export const PAPER_FRESHNESS_HEADLINES: Record<PaperFreshnessState, string> = {
   pristine: "模考保留 · 尚未接触",
   exposed: "已在课程中接触过相关真题内容，不再适合作为严格未见模考",
@@ -141,7 +75,7 @@ export function explainPaperFreshness(freshness: PaperFreshness): string {
   switch (freshness.state) {
     case "pristine":
       /*
-       * ── 措辞面向**非技术学习者**（评审 A 项要求 5）──
+       * ── 措辞面向**非技术学习者**──
        *
        * 原先那句"内容包与核验链接当前都成立"是内部实现词汇，学习者读不懂
        * （他不知道什么是"内容包"，也不知道"核验链接"是什么）。因此这里
@@ -160,17 +94,17 @@ export function explainPaperFreshness(freshness: PaperFreshness): string {
       );
     case "exposed":
       return (
-        `经人工核验的对应关系证明：你在课程中已经看过这份试卷的 ` +
+        `根据已核验的课程记录，你看过本卷的 ` +
         `${describeFreshnessTargets(freshness.matches)}。` +
-        "这不代表你会做或不会做这道题 —— 它只说明刺激材料已经不再是新的，" +
-        "因此它不再适合作为「严格未见」的模考材料。"
+        "接触记录与答题表现分开统计。这部分材料已读，" +
+        "建议留作专项练习，严格未见模考请另选新卷。"
       );
     case "uncertain":
       return (
-        "系统目前无法证明这份试卷仍然完全未被接触。" +
+        "当前记录无法证明这份试卷仍是新卷。" +
         `已知的具体情况：${joinClauses(freshness.unresolved.map((item) => item.message))}` +
-        "在这些身份条件能够被证明之前，它不会被当作严格未见模考 —— " +
-        "把「不知道」说成「没见过」正是这里要避免的事。"
+        "核对前请将这份卷用于分项练习。" +
+        "严格未见模考请另选新卷。"
       );
   }
 }
@@ -243,40 +177,6 @@ export interface ExposureTypeSeenBasis {
   rationale: string;
 }
 
-/**
- * 曝光事件种类的**接触语义**判断（逐条给出依据）。
- *
- * ── 这里有两个不同的判定，不是一个 ──
- *
- * 上一版只有 `establishesSeenContent` 一个布尔值，于是"请求过揭示"
- * 与"确实看过内容"被压成同一个结论。那是不诚实的：请求只说明
- * 学习者**要求**看，它不证明正文被送达、被送达的内容被读了、
- * 或者那次请求成功了。
- *
- * 因此现在分成两个正交的判定：
- *
- * | 判定 | 回答的问题 | 影响的状态 |
- * | --- | --- | --- |
- * | `establishesSeenContent` | 能否断言"学习者确实看过这段内容"？ | `exposed`（已证明接触） |
- * | `establishesPotentialContact` | 能否断言"学习者**可能**看过"？ | `uncertain`（无法证明仍未见） |
- *
- * 两者都**失败关闭**：任何一条为真的事件，都让该试卷失去严格未见资格。
- * 区别只在于是"已证明"还是"无法证明" —— 而那个区别对学习者很重要。
- *
- * ── 为什么 `reveal_requested` 只能算潜在接触 ──
- *
- * 它记录的是"学习者点了「看这段」"。这一步之后：
- *
- * - 请求可能失败（网络中断、服务端拒绝、包恰好在那时漂移）；
- * - 正文可能已下发但学习者没有读；
- * - 同一次点击可能被重复提交。
- *
- * 因此系统**不能**断言"他看过"。但系统也**不能**说"他没看过" ——
- * 请求本身就是强有力的反向证据。于是正确的结论是 `uncertain`。
- *
- * 把请求算成"确实看过"会让 `exposed` 这个词失去含义：它本来
- * 只用于**已证明**的接触。
- */
 export interface ExposureTypeSeenBasis {
   /**
    * 该事件种类本身是否足以断言"学习者确实接触过这段内容"。
@@ -340,7 +240,7 @@ export const COURSE_EXPOSURE_SEEN_BASIS: Record<CourseExposureEventType, Exposur
       "被送达的内容被读过，也不证明那次请求成功 —— 因此不能算已确认接触。" +
       "但它仍然是强有力的反向证据：请求本身就说明学习者想让这段材料对自己可见。" +
       "所以它是**潜在接触**：让该试卷进入 uncertain（无法证明仍未见），而不是 exposed（已证明接触），" +
-      "更绝不是 pristine（完全没接触过）。",
+      "也不符合 pristine（未接触）的条件。",
   },
 };
 
@@ -442,13 +342,6 @@ export interface PaperExposureMatch {
   firstExposedAt: string;
   /** 该目标上最晚的曝光时刻。 */
   lastExposedAt: string;
-  /**
-   * 贡献到这一目标的曝光**事件条数**。
-   *
-   * 同一段看五次仍然是**一个**被接触的目标 —— 这个计数只如实记录
-   * "有过几次"，绝不参与聚合口径（否则"多看了几遍"会被算成
-   * "接触了更多内容"，那是凭空造出的严重度）。
-   */
   exposureCount: number;
   /** 贡献的事件种类，升序去重。 */
   eventTypes: CourseExposureEventType[];
@@ -564,27 +457,6 @@ export function decidePaperFreshness(input: {
   return { paperId: input.paperId, state, matches, unresolved };
 }
 
-/**
- * 把同一语义目标的多次曝光**合并**为一条证据。
- *
- * 合并规则是确定性的，且**不重复膨胀**：
- *
- * - 时刻取极值（最早 / 最晚）；
- * - 事件种类取并集后升序；
- * - **计数取最大值而不是求和**；
- * - 代表行（`linkId` / `verificationRef`）取字典序最小者 —— 因此结果与输入顺序无关。
- *
- * ── 为什么计数必须取 max 而不是 sum ──
- *
- * `exposureMatchKey` 已经把 `(courseId, segmentId, courseContentVersion, 目标)`
- * 全部纳入身份，因此**同一个 key 下的每条证据都由完全相同的那一组曝光事件构造** ——
- * 它们的计数本来就相等。
- *
- * 求和会引出一种具体的错误：同一组映射被人工独立复核两次（两行不可变复核记录，
- * 这是**允许且预期**的，见 `course-link.ts` 的语义目标去重说明）时，计数会变成
- * 曝光次数的两倍。于是"复核了几次"会伪装成"学习者多看了几次" ——
- * 那是把审计元数据当成了学习者行为。取 max 保持它的含义：**学习者看过几次**。
- */
 export function dedupeMatches(matches: PaperExposureMatch[]): PaperExposureMatch[] {
   const byKey = new Map<string, PaperExposureMatch>();
 

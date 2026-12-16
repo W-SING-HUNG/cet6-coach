@@ -166,10 +166,10 @@ repos.papers.setPool(E2E_COMPANION_LINKED_PAPER_ID, "mock_reserve");
 /*
  * `writing.1` 上再造**多个语义目标**指向同一份卷子。
  *
- * 这是 Round 3 P1-M 的验收状态：一段材料同时对应同一份真题的
+ * 多目标测试用例：一段材料同时对应同一份真题的
  * 仔细阅读第 1 组、第 2 组、以及"整个大题"。
  *
- * 独立审查复现的缺陷是"只显示第一个目标" —— 学习者确认的范围比
+ * 回归测试覆盖的缺陷是"只显示第一个目标" —— 学习者确认的范围比
  * 系统记录的范围小。因此这里刻意造出三目标状态，
  * 让 E2E 能断言三个都出现在界面上。
  */
@@ -202,10 +202,6 @@ for (const [scope, groupId] of [
 }
 
 // ------------------------------------- 构造状态：reading.a 已经被揭示过一次
-/*
- * 揭示现在要求学习者确认过的**风险指纹**（P0-1）。这里按页面渲染的同一条
- * 路径从服务端算出当时的指纹，然后带上去 —— 这正是真实点击会做的事。
- */
 const { computeRevealRisk } = await import("@/services/reveal-risk");
 const revealRisk = computeRevealRisk(repos, E2E_COMPANION_COURSE_ID, E2E_COMPANION_SEGMENT_ID);
 const reveal = revealCourseSegment(repos, {
@@ -248,13 +244,6 @@ if (!revealedSegment || revealedSegment.contactState === "not_contacted") {
   process.exit(1);
 }
 
-/*
- * 自证：reading.b 必须有一条**当前可用**的链接指向那份模考保留卷。
- *
- * 没有这一条，P1 的"揭示前确认"就没有可验证的状态，而浏览器测试会
- * 因为看不到确认面板而失败 —— 那种失败信息与本任务无关，难以定位。
- * 因此在启动前就让"状态没造出来"立刻可见。
- */
 const linkedSegment = view.segments.find((segment) => segment.segmentId === "reading.b");
 if (!linkedSegment || linkedSegment.linkedPapers.length === 0) {
   console.error(
@@ -279,7 +268,6 @@ console.log(
 // ------------------------------------------------------------------ 启动
 console.log(`[companion-server] PORT: ${E2E_COMPANION_PORT}`);
 
-// 只绑定回环：合成实例绝不对局域网开放（集中边界见 src/proxy.ts）
 // CET6_LOCAL_ORIGIN 让"精确同一来源"守卫知道本实例的可信来源
 // 遥测设置由 spawnNext 统一注入（见 scripts/spawn-next.ts）
 const result = spawnNext("start", E2E_COMPANION_PORT, {

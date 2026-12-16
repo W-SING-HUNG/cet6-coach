@@ -67,7 +67,7 @@ test.describe("重复逾期别名 · 当天预算不得被压空", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto(`${BASE}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "今天有多少时间" })).toBeVisible();
 
     const { available, planned } = await readOccupancy(page);
 
@@ -82,16 +82,6 @@ test.describe("重复逾期别名 · 当天预算不得被压空", () => {
       `计划占用（${planned} 分钟）不得超过可用时间（${available} 分钟）`,
     ).toBeLessThanOrEqual(available);
 
-    /*
-     * ── 下界：不得把当天压成空计划（本 spec 的核心）──
-     *
-     * 库里确实有可训练的真实阅读大题，可用时间也是正常的当天预算，
-     * 因此"计划占用 = 0"是**假的** —— 它意味着系统把同一份材料
-     * 算成了 N 份，然后声称时间不够。
-     *
-     * 修复前实测：30 分钟日 + 10 条别名 ⇒ 计划占用 **0**。
-     * 因此 `> 0` 在这条实例上是**因果紧致**的判据，不是随手挑的下界。
-     */
     expect(
       planned,
       `可用 ${available} 分钟、库里有可训练真题，计划占用却是 ${planned} 分钟 —— ` +
@@ -113,16 +103,16 @@ test.describe("重复逾期别名 · 当天预算不得被压空", () => {
   test("重复别名在清单里**可见**（不得靠删除历史条目让数字好看）", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${BASE}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "今天有多少时间" })).toBeVisible();
 
     /*
-     * 多余的别名应显示为「与上一条同一部分」，而不是被静默丢弃。
+     * 多余的别名应显示为「同一部分」。
      * 学习者有权知道自己还有这些历史条目。
      */
-    const duplicateBadges = page.getByText("与上一条同一部分");
+    const duplicateBadges = page.getByText("同一部分", { exact: true });
     await expect(
       duplicateBadges.first(),
-      "重复别名应显示「与上一条同一部分」，而不是被悄悄丢掉",
+      "重复别名应显示「同一部分」",
     ).toBeVisible();
 
     const badgeCount = await duplicateBadges.count();
@@ -137,7 +127,7 @@ test.describe("重复逾期别名 · 当天预算不得被压空", () => {
   test("页面无 pageerror / console error", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.goto(`${BASE}/today`);
-    await expect(page.getByRole("heading", { name: /距离考试还有 \d+ 天/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "今天有多少时间" })).toBeVisible();
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);

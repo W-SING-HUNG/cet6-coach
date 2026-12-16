@@ -24,7 +24,6 @@ import { E2E_ANNOTATION_HANDOFF_PATH, E2E_ANNOTATION_PLAN_PATH } from "./config"
  * 本文件也只断言结构与文案，不引用任何课程内容。
  */
 
-/** 从交接文件读回**真实**的标注 URL（token 在 fragment 里，由服务端生成）。 */
 function annotationUrl(): string {
   const handoff = JSON.parse(readFileSync(E2E_ANNOTATION_HANDOFF_PATH, "utf8")) as {
     url: string;
@@ -77,7 +76,6 @@ async function openAnnotation(page: Page): Promise<{ external: string[] }> {
   });
 
   await page.goto(annotationUrl());
-  // 合成内容必须真的渲染出来（这也是"脚本确实执行了"的浏览器级判据）
   await expect(page.locator(".line")).toHaveCount(ANNOTATABLE_LINES);
   return { external };
 }
@@ -228,10 +226,8 @@ test.describe("本地标注页面 · 真实浏览器", () => {
     await expect(marked).toHaveCount(4);
     // 每一行都带**文字标签**（不能只靠颜色）
     await expect(page.locator('.line.source .mark').first()).toHaveText("原文");
-    // 标记记录用人话写位置
     await expect(page.locator(".unit .assign").first()).toContainText("中文原文");
     await expect(page.locator(".unit .assign").first()).toContainText("第 1 页 · 第 2 到 5 行");
-    // 进度用人话
     await expect(page.locator("#progress")).toContainText(`还有 ${ANNOTATABLE_LINES - 4} 行没有处理`);
     await expect(page.locator("#progress")).toContainText(`已处理 4 / ${ANNOTATABLE_LINES} 行`);
     // 立刻给出下一个动作
@@ -337,9 +333,8 @@ test.describe("本地标注页面 · 真实浏览器", () => {
     await expect(done).toBeVisible();
     await expect(done).toContainText("✓ 已保存");
     await expect(done).toContainText("现在可以关闭这个页面。");
-    await expect(done).toContainText("回到 ChatGPT 告诉我：“翻译分段已保存”。");
+    await expect(done).toContainText("分段结果已保存到本机。");
 
-    // 必须真的发出了一次带 token 的写请求
     expect(writes.length, "必须恰好发出一次写请求").toBe(1);
     expect(writes[0].url).toContain("/api/plan");
     expect(writes[0].token, "写请求必须带会话 token 请求头").toBeTruthy();
@@ -376,7 +371,7 @@ test.describe("本地标注页面 · 真实浏览器", () => {
     expect(/[A-Za-z]:\\/.test(saved), "计划里不得有绝对路径").toBe(false);
   });
 
-  test("成功之后**回到 ChatGPT 只说一句话**，且页面上没有多余的技术信息抢视线", async ({ page }) => {
+  test("保存成功后默认收起校验信息", async ({ page }) => {
     await openAnnotation(page);
     await start(page);
     await saveMinimalPlan(page);
@@ -400,7 +395,7 @@ test.describe("本地标注页面 · 真实浏览器", () => {
 
   test("成功画面**真的出现在眼前**：点完底部的保存按钮后，成功提示必须在视口内", async ({ page }) => {
     /*
-     * ── 这条守的是实测评审查出的一个反馈缺陷 ──
+     * ── 这条守的是反馈状态 ──
      *
      * 「检查并保存」按钮在侧栏**底部**，而成功面板在侧栏**顶部**。
      * 使用者 点保存时侧栏往往已经滚到底 —— 成功提示于是渲染在**视野之外**，

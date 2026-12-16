@@ -1,3 +1,4 @@
+import brand from "@/brand.json";
 import type { MetadataRoute } from "next";
 
 /**
@@ -8,15 +9,15 @@ import type { MetadataRoute } from "next";
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "CET-6 Coach",
-    short_name: "CET-6",
+    name: brand.name,
+    short_name: brand.name,
     description: "个人 CET-6 备考教练：诊断、动态计划与训练闭环。",
     start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
-    background_color: "#f7f4ee",
-    theme_color: "#f7f4ee",
+    background_color: "#f5f7fc",
+    theme_color: "#f5f7fc",
     lang: "zh-CN",
     dir: "ltr",
     categories: ["education", "productivity"],

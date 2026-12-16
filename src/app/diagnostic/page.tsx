@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Clock3 } from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { estimateDiagnosticMinutes, getDiagnosticItems } from "@/services/diagnostic";
@@ -23,21 +23,21 @@ export default async function DiagnosticPage() {
   }
 
   const items = getDiagnosticItems();
+  const available = items.filter((item) => item.type !== "pending_media").length;
 
   return (
     <div className="mx-auto w-full max-w-2xl">
-      <header className="mb-7">
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.18em] text-content-faint">Diagnostic</p>
-        <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[32px]">
-          能力诊断
-        </h1>
-        <p className="mt-3 text-sm leading-relaxed text-content-soft">
-          {items.length} 题，约 {estimateDiagnosticMinutes()} 分钟。不会的题可以直接跳过 —— 跳过会被记录为「证据不足」，
-          比乱猜更有价值，因为它不会污染你的能力估计。
-        </p>
-        <p className="mt-2 text-[13px] leading-relaxed text-content-faint">
-          结果是本次作答的稳健估计，用来决定先练什么。
-          <strong className="font-medium text-content-soft">它不是 CET-6 分数预测。</strong>
+      <header className="mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-content sm:text-[30px]">
+            能力诊断
+          </h1>
+          <span className="flex items-center gap-1.5 text-sm font-medium text-content-soft">
+            <Clock3 aria-hidden className="size-4" /> 约 {estimateDiagnosticMinutes()} 分钟
+          </span>
+        </div>
+        <p className="mt-2 text-sm leading-relaxed text-content-soft">
+          共 {items.length} 题，{available} 题可作答。遇到不会的题可以跳过，提交前可在答题卡里补答。
         </p>
       </header>
 
@@ -50,16 +50,11 @@ export default async function DiagnosticPage() {
           prompt: item.prompt,
           passage: item.passage ?? null,
           choices: item.choices ?? null,
-          pendingReason: item.pendingReason ?? null,
           estimatedSeconds: item.estimatedSeconds,
         }))}
       />
-
-      <p className="mt-6 text-center text-[12px] text-content-faint">
-        想先看看别处？
-        <Link href="/today" className="ml-1 underline decoration-edge-strong underline-offset-2 hover:text-content">
-          返回 Today
-        </Link>
+      <p className="mt-4 text-center text-[13px] leading-relaxed text-content-faint">
+        词汇和阅读按答案核对，写译保留原稿供复核。听力缺少音频，暂不评估。
       </p>
     </div>
   );

@@ -2,16 +2,6 @@ import { test, expect } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpers";
 import { E2E_FIXTURE_PAPERS } from "./config";
 
-/**
- * 真题库浏览流程的浏览器级验证。
- *
- * 前置条件：flow.spec.ts 已完成 onboarding 与诊断（Playwright 按文件顺序串行执行），
- * 且 e2e-server 已把夹具试卷写入独立内容根并导入索引。
- *
- * 数据诚实性：本文件出现的每一份试卷都是 `test_fixture`。
- * 断言中明确要求 UI **标注**它是测试夹具 —— 若夹具能在 UI 上冒充真题，
- * 那正是产品内容策略被破坏的证据，测试必须失败。
- */
 
 const PAPER_ID = E2E_FIXTURE_PAPERS[1].id; // 2024-12 set1
 
@@ -39,7 +29,6 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
     await expect(page.locator("h2", { hasText: "2023 年" }).first()).toBeVisible();
     await expect(page.getByText("2024 年 12 月 · set1")).toBeVisible();
 
-    // 来源类型必须显式标注：夹具绝不能看起来像真题
     const fixtureBadges = page.getByText("测试夹具", { exact: true });
     expect(await fixtureBadges.count(), "夹具试卷必须标注来源类型").toBeGreaterThan(0);
     await expect(page.getByText("历年真题", { exact: true })).toHaveCount(0);
@@ -168,7 +157,7 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
     expect(consoleErrors, consoleErrors.join("\n")).toHaveLength(0);
   });
 
-  test("未实现的执行模式说明为「后续阶段」，不是死按钮", async ({ page }) => {
+  test("试卷详情区分在线作答、纸上练习与整卷安排", async ({ page }) => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -177,12 +166,11 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
 
     // 文案已随 Expert Training V1 更新：阅读三题型**现在可以作答**，
     // 听力/写作/翻译仍是仅浏览。断言的是这个真实状态 ——
-    // 而不是旧版"全部还不能作答"，那种表述现在会是不诚实的。
     await expect(page.getByText(/现在可以直接作答/)).toBeVisible();
     await expect(page.getByText(/可作答：选词填空、长篇阅读（匹配）、仔细阅读/)).toBeVisible();
-    // 仍未实现的部分必须显式说明为"仅浏览"与"后续阶段"，不能是死按钮
+    // 明确说明纸上练习和整卷安排的入口。
     await expect(page.getByText(/仅浏览：听力/)).toBeVisible();
-    await expect(page.getByText(/后续阶段：整卷计时模考、听写与按题精听/)).toBeVisible();
+    await expect(page.getByText(/整卷模考：在「计划」安排日期/)).toBeVisible();
     // 不得再出现"听力播放器属于后续阶段"这类与现状矛盾的表述
     await expect(page.getByText(/听力播放器/)).toHaveCount(0);
 

@@ -78,11 +78,6 @@ export interface WritingPromptContent {
   tags: string[];
 }
 
-/**
- * 听力内容的正式占位形态。
- * Phase 1 没有音频素材，此类型让 UI 能渲染真实的 pending 状态，
- * 而不是把缺素材伪装成"已完成"或塞一个假播放器。
- */
 export interface ListeningPendingContent {
   id: string;
   type: "listening_pending";

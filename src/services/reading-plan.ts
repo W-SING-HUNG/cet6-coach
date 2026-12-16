@@ -9,43 +9,6 @@ import { SECTION_LABELS, isPaperReservedForMock, isPaperStartableForPractice, ty
 import type { ContentOption } from "@/domain/planner";
 import { formatPaperTitle, listAllReadingTargets } from "./expert-training";
 
-/**
- * 真实真题阅读训练目标的**发现与选择**。
- *
- * ── 这个模块存在的理由 ──
- *
- * 本次收敛要求 Today 的阅读训练指向真实真题，且必须遵守既有池策略、
- * 不新建第二套试卷选择器、不消耗模考保留材料。这三条合起来意味着
- * "选哪一份材料"这件事必须有一个**单一来源**：它同时被 planner 的内容目录
- * 和 Today 的主导动作消费。
- *
- * 因此本模块只做一件事：把 `listAllReadingTargets`（既有的、唯一的
- * 可训练目标发现）过滤并排序成候选列表，供两处共用。
- * 它**不**读数据库、**不**写任何东西、**不**自己解析内容包 ——
- * 那些都已经是 `services/expert-training.ts` 与 `content/paper` 的职责。
- *
- * ── 选择规则（全部是产品规则，不含心理测量推断）──
- *
- * 1. **模考保留永远排除。** `paper.pool === "mock_reserve"` 的试卷不提供
- *    训练入口（`/practice` 页面已如此对待它们），因此更不能被计划排进来。
- *    "未触碰材料是有限资源"是 PRODUCT_PRINCIPLES 第 7 条，不是可优化项。
- * 2. **进行中的优先。** 一个已经开了没做完的大题，比一份没开始的新材料
- *    更接近"接着做完" —— 也让"继续训练"这个按钮诚实。
- * 3. **其次未开始的。** 同级内按卷次与大题顺序稳定排序。
- * 4. **已完成的最后。** 它们仍可再练（重复支持保持，见 PRODUCT_PRINCIPLES
- *    第 5 条），但排在未触碰材料之后。
- *
- * 这三条不是校准过的权重，也不需要是：它们是**次序规则**，不是分数。
- * 刻意没有"综合加权得分"这类输出 —— 那会伪造精确性（PRODUCT_PRINCIPLES 第 9 节）。
- *
- * ── 明确不做的事 ──
- *
- * - 不做第二套"真实真题阅读"的挑选逻辑：唯一的发现入口仍是
- *   `listAllReadingTargets`。
- * - 不把历史 Phase-1 的合成阅读作答当作 Expert 证据：本模块只读真实试卷与
- *   Expert 会话，完全不碰 `answer_attempt` / `Weakness` / `review_item`。
- * - 不生成任何题目：候选全部来自已导入的真实试卷包。
- */
 
 export interface ReadingTargetCandidate {
   /** 计划任务的 `contentRef.contentId`（`paperId::sectionId`）。 */
@@ -78,7 +41,6 @@ export function listReadingTargetCandidates(repos: Repositories, profileId: stri
 
   const candidates: ReadingTargetCandidate[] = [];
   for (const paper of papers) {
-    // 模考保留：绝不作为普通训练材料被消耗（权威谓词，不要裸比较字符串）。
     if (!isPaperStartableForPractice(paper)) continue;
     for (const target of paper.targets) {
       if (!isTrainableReadingSection(target.sectionType)) continue;
@@ -162,23 +124,6 @@ export type ReadingTaskResolution =
   /** 引用不是阅读目标（写作 / 翻译 / 复习 / 词汇任务）。 */
   | { kind: "not_reading" };
 
-/**
- * 把一个计划任务的引用解析成"点它会去哪"。
- *
- * ── 为什么"不可用"必须与"没有内容"分开 ──
- *
- * 旧实现里，内容缺失时的反应是 `unavailableReason`，而阅读任务的缺失
- * 曾经由"内容库里没有这一条"来表达。收敛之后情况完全不同：
- * 这道题的正文在私有真题包里，它可能因为**用户把卷子设为模考保留**、
- * 或者**内容包被移走/校验失败**而不可用。
- *
- * 这三种原因对用户是不同的事，且都**不允许**回退到合成材料 ——
- * 产品规则明确要求"没有合适的真实材料时给出如实不可用状态，
- * 而不是退回合成的 CET 风格题目"。
- *
- * 因此本函数不返回任何 fallback URL：`unavailable` 就是不可用，
- * 由界面如实呈现并给出恢复路径。
- */
 export function resolveReadingTask(
   repos: Repositories,
   profileId: string,
@@ -268,54 +213,6 @@ export type ReadingTaskProjection =
   /** 不是阅读任务（写作 / 翻译 / 复习 / 词汇）。 */
   | { kind: "not_reading" };
 
-/**
- * 把一条**阅读类**计划任务投影成 canonical 真实真题目标。
- *
- * ── 为什么需要它，以及为什么必须只有一份实现 ──
- *
- * 收敛之后，学习者看到的阅读训练只有一种东西：真实真题的某个阅读大题。
- * 但**历史计划行**不会因此消失 —— 一条几天前生成、今天仍 pending 的合成阅读
- * 任务（`reading_passage / read-city-trees`）会出现在 Today 的「下一步」或
- * 「补做」区里。它的 `title` 写着「阅读训练 12 分钟」、时长 12 分钟，
- * 而点下去实际会落在某个真实真题大题上。
- *
- * 如果 Today 直接渲染历史行，学习者看到的就是一条**不真实的** CTA：
- * 它没说清目的地是真题，它的分钟数属于早已作废的合成素材语义，
- * 而"到底会去哪"要等点击之后才知道。正确做法是：
- *
- *   **在渲染之前就把历史任务投影成当前 canonical 目标，
- *     用真实目标的卷次、大题名与排练预算来展示。**
- *
- * ── 但"收敛"只适用于**还没发生的事**（status 是关键判据）──
- *
- * 上面那套推理的前提是：这条任务**还没有完成**，因此把它指向真实真题
- * 是"兑现用户意图"。
- *
- * **已完成**的合成阅读任务是另一回事：它是一件**已经发生过的历史事实** ——
- * 当时用户在旧体系下真的做了一份合成阅读题并完成了它。
- * 它**没有**做过任何真题。若把它的引用投影成 `reading_target`，
- * 界面就会显示「真实真题阅读训练 · 2024 年 12 月 · 选仔细阅读」，
- * 而那条记录根本不是真题训练 —— 那是**伪造 provenance**，
- * 直接违反「不得把旧合成证据提升为 Expert 语义」。
- *
- * 因此判据必须是 **status + 引用类型**，而不是任务标题之类的字符串：
- *
- * | status | 引用类型 | 处置 |
- * | --- | --- | --- |
- * | `completed` | 合成 `reading_passage` | **历史事实**：原样保留，不收敛、不重包装 |
- * | `pending` / `in_progress` | 合成 `reading_passage` | 收敛到当前真实目标 |
- * | 任意 | 真实 `reading_target` | 保持真实真题语义（含已完成） |
- *
- * 最后一行同样重要：**已完成的真实真题任务不能被"
- * ' 反向压扁成非真题**（"completed 就永不投影"是过宽的规则）。
- *
- * 历史 DB 行**一个字节都不改**——
- * 投影只发生在面向学习者的这一层。
- *
- * 旧执行器（`/practice/[taskId]`）的重定向判断也用同一个函数，
- * 因此"Today 说会去哪"与"点下去真的去哪"在原理上不可能不一致，
- * 且**已完成的历史合成任务在两条路径上都不会被伪装成真题**。
- */
 export function projectReadingTask(
   repos: Repositories,
   profileId: string,
@@ -352,16 +249,6 @@ export function projectReadingTask(
     return { kind: "historical_completed" };
   }
 
-  /*
-   * 3) 未完成的历史合成引用：把它投影到**当前**可用的第一个真实目标。
-   *
-   * 为什么这是诚实的：用户意图是"练阅读"，而产品规则规定阅读训练只用真实真题。
-   * 因此把他送到当前可用的真实大题上，是兑现意图的唯一方式 ——
-   * 既不渲染合成篇章，也不用旧题面凑一个。
-   *
-   * 选哪一条由 `listReadingTargetCandidates` 决定（进行中 > 未开始 > 已完成，
-   * 且已排除模考保留），与 planner 排新任务时用的是**同一套规则**。
-   */
   const candidate = listReadingTargetCandidates(repos, profileId)[0];
   if (candidate) {
     return {
@@ -388,22 +275,6 @@ export function canonicalTargetKey(target: { paperId: string; sectionId: string 
   return encodeReadingTarget(target.paperId, target.sectionId);
 }
 
-/**
- * 当前 Today 的「随时可做」入口应该指向哪个真实真题目标。
- *
- * ── 与列表页的区别（这条决定了它必须独立存在）──
- *
- * `listAllReadingTargets` 用于**浏览**：它列出库里全部可训练大题，含模考保留的
- * （列表页需要展示它们并说明为什么不给训练入口）。
- *
- * 而 Today 的这个入口是**直接开始训练**的动作，因此必须遵守同一条候选规则：
- * **模考保留绝不出现在这里。** 早先它直接用了 `listAllReadingTargets`，
- * 于是把模考保留的卷子也当成了"随时可做" —— 那会消耗刻意留下的未触碰材料
- * （PRODUCT_PRINCIPLES 第 7 条）。
- *
- * 现在它复用 `listReadingTargetCandidates`：与 planner 排新任务、
- * 与旧执行器解析历史任务用的是**同一套**候选与排序规则。
- */
 export function firstAvailableReadingTarget(
   repos: Repositories,
   profileId: string,

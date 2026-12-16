@@ -1,44 +1,3 @@
-/**
- * A1 只读检查工作台 · **客户端脚本**（唯一一份，作为**原始文本**内联）。
- *
- * ── 它为什么单独成模块（与 `segment-client-script.ts` 同一条理由）──
- *
- * 脚本被内联进单文件 HTML。若它写在页面的模板字符串里，同一段源码就会有
- * **两层转义**：TypeScript 先解析一层，浏览器再解析一层 —— 而作者只需要一层。
- * 实测过的后果是整页交互全死（`\n` 在外层被消费 ⇒ 发给浏览器的 JS
- * 字符串字面量被换行截断 ⇒ 引擎抛 `SyntaxError`），而 HTTP 仍然 200。
- *
- * 因此：`String.raw` 原文 + **禁止插值**。
- * - 里面写的 `\n` 就是 JS 的换行转义，不会被 TypeScript 再解析一次；
- * - 数据只经 `fetch` 以 **JSON** 取回，再用 `textContent` 写进 DOM。
- *   **课程正文与路径永远不进入 HTML 文档，也不进入可执行代码。**
- *
- * 由 `tests/course-segment-tool.test.ts` 的**源码级**断言守护
- * （模板体里不得出现反引号或 `${`）—— 必须是源码级，因为模板一旦被
- * 提前终结，对常量取值的断言会恒真。
- *
- * ── 它**不含**什么 ──
- *
- * - 不含会话 token（token 经 URL **fragment** 交进来，只在内存里）；
- * - 不含课程正文、计划内容、任何绝对路径；
- * - 不含 `console` 调用（终端输出会被记录进自动化上下文）；
- * - 不含任何外部资源引用、任何绝对 URL。
- *
- * ── 三条产品纪律（面向不懂这套架构的 使用者）──
- *
- * 1. **只读必须看得见。** 页头常驻「只读 · 不会修改或保存任何东西」，
- *    而且**根本不存在**保存 / 导入按钮 —— A1 的能力边界不是靠文案声明的。
- * 2. **每一步都能回答"我看到什么 / 该怎么办"。** 冲突与警告一律同时给出
- *    原因与处置（`recovery` 字段），绝不只丢一个错误码。
- * 3. **不确定就说不确定。** "未匹配"、"等价性未验证"、"库不完整"
- *    都如实显示，绝不折成一个看起来确定的结论。
- *
- * ── 键盘与读屏 ──
- *
- * 每个可交互元素都是原生 `<button>` 或 `<input type="checkbox">`，
- * 焦点样式由 CSS 的 `:focus-visible` 给出；状态变化经 `role="status"`
- * 的 live region 播报。加载中 / 错误 / 禁用三态都有明确文案。
- */
 
 /**
  * 客户端脚本原文。
@@ -763,7 +722,7 @@ export const INTAKE_CLIENT_SCRIPT = String.raw`
         }
         details.appendChild(ctx);
         row.appendChild(details);
-        row.appendChild(textNode("p", "why", "机器建议不等于核验 —— 它不会建立任何链接。"));
+        row.appendChild(textNode("p", "why", "请先核对建议的匹配项，确认后再建立关联。"));
         box.appendChild(row);
       }
 
@@ -821,19 +780,6 @@ export const INTAKE_CLIENT_SCRIPT = String.raw`
             " 份卷子读不出来）。因此「未匹配」与「最高分建议」都不完全可信。"));
     }
 
-    /*
-     * ── 跨段聚合的目标索引：**长列表必须诚实分页** ──
-     *
-     * 每段最多 5 条建议（既有契约），因此**单段**列表永远不会超过 5 条。
-     * 而"长列表"是真实存在的：一次检查可以跨段覆盖 10+ 个不同目标。
-     *
-     * 若界面只按段列，用户就没有一个地方能看到"这次涉及了哪些目标" ——
-     * 而那正是任务书要求 "total counts, stable target identity and
-     * expandable/paginated rendering for long lists" 的场景。
-     *
-     * 判据刻意是**两条**：总数必须显示，**且**展开控件必须存在。
-     * 一个被悄悄截断的列表会让 使用者 以为"只有这几个"，而实际还有别的。
-     */
     if (result.targetIndex && result.targetIndex.length > 0) {
       host.appendChild(renderTargetIndex(result.targetIndex));
     }
@@ -857,18 +803,18 @@ export const INTAKE_CLIENT_SCRIPT = String.raw`
         item.appendChild(textNode("p", "why",
           "这一段按设计不参与真题匹配 —— 写作模板与方法讲解本来就不对应单一道真题。"));
         item.appendChild(textNode("p", "fix",
-          "怎么办：不需要做任何事。没有链接是这类材料的正常状态，不是缺陷。"));
+          "这类材料可独立使用，无需关联真题。"));
       } else if (match.view === "unmatched") {
         item.appendChild(textNode("p", "why",
           (match.unmatchedNote || "当前真题库里没有可比的对象。") +
           "（机器比较了 " + match.candidatesConsidered + " 个对象）"));
         item.appendChild(textNode("p", "fix",
-          "怎么办：未匹配是合法状态 —— 它不表示这份材料有问题，只表示现有题库无法有把握地识别它。" +
-          "若真题库不完整，请先修好读不出来的卷子再重新检查。"));
+          "暂未找到可靠的匹配项。请核对真题库是否完整，" +
+          "补齐试卷或修复读取问题后再检查。"));
       } else if (match.view === "ambiguous") {
         item.appendChild(textNode("p", "why", match.ambiguityNote || "前两名建议的分数过于接近。"));
         item.appendChild(textNode("p", "fix",
-          "怎么办：机器不会替你在接近的候选之间选一个。请对照下面的逐项证据判断 —— " +
+          "请对照下面的逐项证据判断 —— " +
           "而人工裁决属于后续步骤，本页不会保存任何结论。"));
       } else {
         item.appendChild(textNode("p", "why", "下面是机器给出的全部候选（按证据强弱排序），它们都只是建议。"));
@@ -969,7 +915,7 @@ export const INTAKE_CLIENT_SCRIPT = String.raw`
           fact.textContent = "已确认：文件夹窗口里的「新建文件夹」按钮已关闭（本工具不会在课程目录里建任何东西）。";
         } else if (body.newFolderButtonHidden === false) {
           fact.hidden = false;
-          fact.textContent = "注意：这个宿主没有关掉文件夹窗口里的「新建文件夹」按钮。请不要用它新建文件夹 —— 本工具自身绝不创建任何东西。";
+          fact.textContent = "当前系统会显示「新建文件夹」按钮。请直接选择已有的课程文件夹。";
         } else {
           fact.hidden = true;
           fact.textContent = "";

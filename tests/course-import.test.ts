@@ -22,7 +22,7 @@ import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixtu
  * 课程包导入生命周期测试：发现 / 校验 / dry-run / 事务提交 / 幂等 / 回滚。
  *
  * 测试环境策略：把 `CET6_CONTENT_ROOT` 指向每个用例自己的临时目录，
- * 因此测试**完全不依赖** 使用者 真实的 private-content 目录 ——
+ * 因此测试**完全不依赖** 本地材料目录 ——
  * 这是内容政策的硬性要求（用户私有内容不进测试）。
  */
 
@@ -258,16 +258,6 @@ describe("课程包导入：畸形包与缺失资产", () => {
 
     const plan = planCourseImport(repos);
     expect(plan.report.counts.rejected).toBe(1);
-    /*
-     * 拒绝发生在**路径解析层**（与试卷导入器同一顺序：先词法、再磁盘）。
-     *
-     * 曾经这里断言消息含"文件不存在"—— 那句话来自 `UnsafePathError`，
-     * 而它会**回显被拒绝的路径输入**（`路径不安全：assets/handout.pdf（文件不存在）`）。
-     * 独立评审 F-2 之后不再回显（manifest 是外部数据）。
-     *
-     * 因此改成断言**语义**：该资产被挡住、原因可行动、且不含回显。
-     * 判据不绑死具体措辞 —— 绑死措辞会诱使"为了让测试过而把消息改回去"。
-     */
     const hit = plan.report.entries[0].issues.find((issue) => issue.path === "assets[0].path");
     expect(hit, "缺失资产必须在路径解析层被拒绝").toBeDefined();
     expect(hit!.message).toMatch(/不可用|不存在|没有随包/);
@@ -597,31 +587,6 @@ describe("课程包导入器：拓扑与路径安全", () => {
   });
 
   it("包内资产是符号链接并指向内容根之外时被拒绝", () => {
-    /*
-     * ── 这个测试原先为什么没有在断言任何东西 ──
-     *
-     * 旧夹具把"外部文件"写在了**内容根之内**：
-     *
-     *     const outside = join(contentRoot, "outside-secret.pdf");
-     *
-     * 它并不在根外，因此 `resolveWithinRoot` 正确地**接受了**它 ——
-     * 断言"必须被拒绝"在语义上就不可能成立。
-     *
-     * 更糟的是，旧实现用 `catch { return; }` 兜住符号链接创建失败。
-     * 非管理员 Windows 创建符号链接会拿到 `EPERM`，于是这个测试在 Windows 上
-     * **每一次都在 catch 里 return**：一条安全断言都没执行，却记为通过。
-     *
-     * ── 现在的判据 ──
-     *
-     * 1. 内容根与"根外"是**两个独立的临时目录**，链接目标真的在根外；
-     * 2. 真的建一个指向它的重解析点（POSIX 符号链接 / Windows junction），
-     *    并**验证它确实解析到根外**；
-     * 3. 真实调用产品的路径校验（`resolveWithinRoot`），断言它**拒绝**；
-     * 4. 断言拒绝原因是"符号链接指向内容根之外"，**不是** ENOENT/EPERM；
-     * 5. 同一目录下的**合法内部资产仍然可读**（证明不是把整包否掉）。
-     *
-     * 本机两种形态都不可用时显式失败，绝不静默通过。
-     */
     const capability = probeEscapeLink();
     expect(
       capability.available,
@@ -874,7 +839,7 @@ describe("P0：v8 → v9 课程层迁移", () => {
         (db2.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get() as { value: string }).value,
       );
       expect(version).toBe(SCHEMA_VERSION);
-      expect(SCHEMA_VERSION).toBe(9);
+      expect(version).toBeGreaterThanOrEqual(9);
 
       // 数据一条不少
       expect(Number((db2.prepare("SELECT COUNT(*) AS c FROM learner_profile").get() as { c: number }).c)).toBe(before.learner);
@@ -900,7 +865,6 @@ describe("P0：v8 → v9 课程层迁移", () => {
       expect(String(event.question_id)).toBe("q1");
       expect(String(event.response_value)).toBe("B");
 
-      // **策略不重置**（课程层迁移绝不能碰这个）
       const pool = db2.prepare("SELECT pool FROM paper_study_state WHERE paper_id='cet6-2024-12-set1'").get() as {
         pool: string;
       };
@@ -917,7 +881,7 @@ describe("P0：v8 → v9 课程层迁移", () => {
       ).map((row) => row.name);
       expect(triggers).toContain("course_exposure_event_append_only_update");
       expect(triggers).toContain("course_exposure_event_append_only_delete");
-      // 复核记录同样只追加（Review Fix F3）。**刻意仍是 v9**：
+      // 复核记录同样只追加。**刻意仍是 v9**：
       // 本分支尚未合并，这两条触发器属于同一个 v9 定义的一部分，
       // 不需要为一次实现迭代造一个假的 v10（见 DECISIONS）。
       expect(triggers).toContain("course_canonical_link_append_only_update");

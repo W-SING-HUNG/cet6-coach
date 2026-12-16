@@ -7,30 +7,6 @@ import {
   type PaperPool,
 } from "@/domain/paper";
 
-/**
- * 训练资格判据的**单一来源**回归门禁。
- *
- * ── 它守的那个真实缺口 ──
- *
- * "能不能开始训练"曾经在不同路径上各写一份判据：
- *
- * - `/practice` 列表页：`paper.progress === "training"`
- * - planner 候选：`paper.progress !== "training"` 就跳过
- * - Today 候选：同上
- * - 真题详情页 / 启动守卫：`isPaperStartableForPractice(record)`
- *
- * 而 `listAllReadingTargets` 当时把 `record.pool` 塞进一个叫 `progress`
- * 且类型为 `string` 的字段 —— 于是调用方"看起来像在比较进度状态"地
- * 绕过了领域层唯一的权威谓词。两份判据迟早漂移，而漂移的后果是
- * **模考保留卷在某一页仍然能开始训练**（历史上真实发生过）。
- *
- * ── 本文件的两层判据 ──
- *
- * 1. **行为层**：对 `training` / `mock_reserve` 两种池归属，谓词结论必须
- *    符合产品规则，且两个谓词互补。
- * 2. **源码层**：`src/` 里不得再出现"训练资格"的裸字符串比较。
- *    这一层是必须的 —— 行为层管不到"某个页面自己又写了一遍比较"。
- */
 
 describe("训练资格 · 领域层谓词的语义", () => {
   it("训练池可开始；模考保留不可开始", () => {
@@ -69,13 +45,6 @@ describe("训练资格 · 源码层不得有第二套判据", () => {
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
   }
 
-  /**
-   * 曾经各自写一份判据的**全部**调用点。
-   *
-   * 清单刻意写死而不是自动枚举：这些文件是已知的消费方，
-   * 新增消费方时应当同时更新本清单（让"加了一处新判据"变成一次
-   * 有意识的决定，而不是静默扩散）。
-   */
   const CONSUMERS = [
     "src/app/practice/page.tsx",
     "src/services/reading-plan.ts",

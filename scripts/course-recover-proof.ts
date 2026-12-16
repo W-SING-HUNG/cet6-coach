@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * A3 **恢复演练证明**（`pnpm course:recover-proof`）。
- *
- * ── 它证明任务书 Task 2 要求的五类恢复场景 ──
- *
- * | # | 场景 | 本脚本证明的方式 |
- * | --- | --- | --- |
- * | 1 | 只做过晋升 | 还原后 `courses/<id>/` 回到"尚未晋升"的状态 |
- * | 2 | v8→v9 导入成功 | 还原后数据库回到 v8（课程层表消失） |
- * | 3 | 晋升后导入，但建链失败 | 还原后索引与内容同时回到导入前，且链接行消失 |
- * | 4 | 备份损坏/不完整 | 快照坏、清单不符、清单缺失三种形态都被**拒绝** |
- * | 5 | 恢复被中断 | 逐项状态如实报告 + 还原前快照可用于回退 |
- *
- * ── 纪律 ──
- *
- * 全程隔离的合成数据库与课程目录（`os.tmpdir()`）。
- * **不读任何真实课程材料、不碰 `data/cet6.db`。**
- */
 
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -25,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { openDatabase } from "@/db/client";
-import { SCHEMA_SQL as SCHEMA } from "@/db/schema";
+import { SCHEMA_SQL as SCHEMA, SCHEMA_VERSION } from "@/db/schema";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import {
   CONTENT_MANIFEST_FILENAME,
@@ -209,10 +191,6 @@ function main(): void {
       writeCourse(coursesDir, "scene1-course", "Scene 1 Course");
       check("晋升后 courses 里确实有课程包", existsSync(join(coursesDir, "scene1-course", "course.json")));
 
-      /*
-       * 现在有一份"晋升前"的空备份与"晋升后"的现状。
-       * 但空备份没有内容快照 ⇒ 不可作为恢复点（这正是要证明的诚实边界）。
-       */
       const emptyInspection = inspectBackup(backupDir);
       check("全空的备份目录**不被**当作恢复点", emptyInspection.usable === false);
       check(
@@ -256,7 +234,7 @@ function main(): void {
 
     // ══════════════════════════════════════════════════════════════
     console.log("");
-    console.log("二、场景 2：**v8→v9 导入成功之后** 还原，数据库必须回到 v8");
+    console.log("二、场景 2：**从 v8 迁移并导入成功之后** 还原，数据库必须回到 v8");
     // ══════════════════════════════════════════════════════════════
     {
       const scene = join(root, "scene2");
@@ -271,8 +249,8 @@ function main(): void {
 
       const backupDir = join(scene, "backup");
       const importResult = runGuardedImport({ dbFile, coursesDir, backupDir, only: ["scene2-course"] });
-      check("导入成功（触发 v8→v9）", importResult.ok, importResult.error ?? "");
-      check("导入后库是 v9", readVersion(dbFile) === 9);
+      check("导入成功（从 v8 迁移到当前版本）", importResult.ok, importResult.error ?? "");
+      check("导入后的库已迁移到当前版本", readVersion(dbFile) === SCHEMA_VERSION);
       check("导入后课程层表已建立", hasCourseTable(dbFile));
       check("导入后索引有 1 行", countRows(dbFile, "course_package") === 1);
 
@@ -304,7 +282,7 @@ function main(): void {
       check("既有学习者数据仍在", countRows(dbFile, "learner_profile") === 1);
       check("保留了还原前数据库快照", result.database.preRestoreBackup !== null);
       const preDb = join(scene, "pre-restore", "cet6-pre-a3.db");
-      check("还原前快照确实是 v9（可用于回退）", readVersion(preDb) === 9, String(readVersion(preDb)));
+      check("还原前快照为当前版本（可用于回退）", readVersion(preDb) === SCHEMA_VERSION, String(readVersion(preDb)));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -408,7 +386,6 @@ function main(): void {
       const tamperedInspection = inspectBackup(tamperedBackup);
       check("清单不符的内容快照 ⇒ 不可用", tamperedInspection.usable === false);
 
-      // ── 4c 内容快照缺少清单（上一轮的备份形态）──
       const noManifestBackup = join(scene, "backup-no-manifest");
       mkdirSync(noManifestBackup, { recursive: true });
       const noManifestContent = join(noManifestBackup, "courses-pre-a3");
@@ -446,16 +423,6 @@ function main(): void {
       const importResult = runGuardedImport({ dbFile, coursesDir, backupDir, only: ["scene5-course"] });
       check("导入成功", importResult.ok, importResult.error ?? "");
 
-      /*
-       * ── 中断形态：**数据库已还原、内容还原被中断** ──
-       *
-       * 这是全局最危险的中间状态（两项资源只完成了一项）。
-       *
-       * 用 `faults.beforeContentRestore` 精确注入（生产不传它）。
-       * 早先试图"提前删掉一个内容文件"来模拟，但那会被 `previewRestore`
-       * 在**执行前**就发现并拒绝 —— 那是更好的失败方向（失败关闭更早），
-       * 但它证明不了"中断时逐项如实报告"。两件事必须分别证明。
-       */
       const partial = executeRestore({
         backupDir,
         dbFile,
@@ -486,7 +453,7 @@ function main(): void {
       // 还原前快照可以回到原处
       const preDb = join(scene, "pre-restore", "cet6-pre-a3.db");
       check("还原前快照存在", existsSync(preDb));
-      check("还原前快照是 v9（能回到导入后的状态）", readVersion(preDb) === 9, String(readVersion(preDb)));
+      check("还原前快照为当前版本（能回到导入后的状态）", readVersion(preDb) === SCHEMA_VERSION, String(readVersion(preDb)));
       check("当前库已被还原成 v8（中断只影响内容项）", readVersion(dbFile) === 8, String(readVersion(dbFile)));
     }
 

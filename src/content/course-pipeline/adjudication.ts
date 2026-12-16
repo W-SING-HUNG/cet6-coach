@@ -1,52 +1,3 @@
-/**
- * A2 人工审核与保存服务层（Adjudication & Persistence Service）。
- *
- * ── A2 在流水线与工作台中的核心定位 ──
- *
- * A1 是「只读检查」：回答"我现在有什么"，产出检查建议（分组、分段、canonical 匹配），
- * 绝不向磁盘写入任何文件。
- *
- * A2 是「可逆留痕的人工裁决」：
- * 1. 用户审核三类独立建议：
- *    - 材料分组（materialGroupings）: accepted / rejected
- *    - 课程分段（segments）: accepted / excluded
- *    - 真题匹配（matches）: accepted_suggestion / rejected_suggestion / intentionally_unmatched
- * 2. 收集用户显式裁决 + 依据（evidence ≥ 10 字符）+ 审核人 + 审核日期。
- * 3. 严格安全校验：
- *    - 路径容纳与白名单限制（只允许写入 `course-candidates/<courseId>/review.json` 或 `course-segmentation-plans/<courseId>.json`，拒绝任何目录逃逸）
- *    - 检查源文件摘要（sourceDigest）、候选校验和（candidateChecksum）、canonical 库快照版本（canonicalLibraryDigest）是否陈旧/漂移
- * 4. 原子安全写入与备份恢复：
- *    - 采用临时文件写入 + rename 原子替换
- *    - 写入前备份旧版本（`.bak-<timestamp>-<rand>`）
- *    - 写入失败时自动恢复备份，并提供可验证的恢复保证
- * 5. 审核草稿支持：
- *    - 支持加载既有审核草稿、继续编辑、差异对比、重新打开与重新验证。
- * 6. **裁决归属核对（A2 R1）**：保存前逐条证明 proposalId / segmentId /
- *    匹配目标确实属于当前候选。借用别处 id 的裁决在写盘之前被拒绝，
- *    而不是等 A3 晋升时才被发现。
- *
- * ── 关于绑定身份：一律由服务端现场重算（P0-F1 的修复核心）──
- *
- * 浏览器提交的草稿**不携带** `candidateChecksum` / `canonicalLibraryDigest` 作为
- * 可信输入。服务端在保存/校验时：
- *
- * 1. 从磁盘读候选并用 `readStoredCandidate().recomputed.candidateChecksum`
- *    **现场重算**（`digests.ts` 唯一实现，与 `course:extract` 生成时同源）；
- * 2. 从磁盘读 canonical 库并用 `buildIndexFromDisk().index.summary.digest` 现算；
- * 3. 源摘要由调用方提供的源根经 `scanSourceDirectory` 重算（外部源必须显式给路径）。
- *
- * 因此：
- * - 全零 / 随机 / 客户端自算的摘要**不可能**通过（它们对不上现场重算值）；
- * - `allowStale` 只保留给测试用的**显式参数**，生产启动器（`course:adjudication`）
- *   与 E2E 启动器（`e2e-server-a2`）都**不传**它 ⇒ 陈旧一律失败关闭；
- * - 候选不存在 / 不完整 ⇒ 明确报错并禁止写入，绝不兜底伪装成功。
- *
- * ── 严格红线 ──
- * - 不自动替用户批准任何建议（不自动勾选，不静默设为 accept）
- * - 不写 `courses/`，不碰运行时数据库 `data/cet6.db`
- * - 不实现 A3 的晋升、导入或建链操作
- * - 不读取任何外部未经授权的真实材料
- */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -124,11 +75,6 @@ export interface StalenessCheckResult {
   currentSourceDigest: string | null;
 }
 
-/**
- * 服务端现场重算出的**绑定身份**。
- *
- * 三个值全部来自磁盘现状，绝不取自浏览器提交。
- */
 export interface ReboundIdentity {
   candidateChecksum: string;
   canonicalLibraryDigest: string;
@@ -173,7 +119,7 @@ export function recomputeReboundIdentity(params: {
 /**
  * 供界面**预先取得绑定身份**的只读函数。
  *
- * ── 为什么需要它（P0-F1 的 UI 验收点）──
+ * ── 为什么需要它──
  *
  * 界面必须能回答"这份审核将绑定哪一份候选、哪一版真题库"。
  * 但 `prepareReviewForSave` 在草稿还不完整（没填审核人/依据）时就会
@@ -293,7 +239,7 @@ export function validateAdjudicationDraft(payload: unknown): {
   const result = validateCourseReviewFile(payload);
   const errors = [...result.errors];
 
-  // ── 重复 / 冲突裁决必须在服务端拒绝（P2-F5）──
+  // ── 重复 / 冲突裁决必须在服务端拒绝──
   //
   // 既有 `validateCourseReviewFile` 只做**形状**校验：同一个 segmentId
   // 出现两次（一次 accepted、一次 excluded）在形状上完全合法，但它会让
@@ -344,7 +290,7 @@ export function validateAdjudicationDraft(payload: unknown): {
 /**
  * 一条**引用了他处对象**的裁决必须证明那个对象属于当前候选。
  *
- * ── 为什么形状校验不够（A2 独立评审 R1）──
+ * ── 为什么形状校验不够──
  *
  * `validateCourseReviewFile` 只校验**形状**：`proposalId` 是个非空字符串、
  * `segmentId` 是个非空字符串、`disposition` 合法。它**不**知道这些 id 指向的
@@ -352,7 +298,7 @@ export function validateAdjudicationDraft(payload: unknown): {
  *
  * 后果不是"无害的多余条目"，而是三类真实的失效：
  *
- * 1. **跨课程借用**：评审 A 课程的候选时，把 B 课程的 `proposalId` 写进来。
+ * 1. **跨课程借用**：审核 A 课程的候选时，把 B 课程的 `proposalId` 写进来。
  *    形状合法，但它化解的是另一门课的事项 —— A 课程的阻断事项仍然未裁决，
  *    而门禁只看到"A 有了一条分组裁决"。
  * 2. **跨候选版本沿用**：候选重新生成后段 id 变了，人复制了旧的 review.json
@@ -644,7 +590,7 @@ const MIN_EVIDENCE_CHARS = 10;
 /**
  * 保存前校验草稿。
  *
- * ── 为什么必须**核对**客户端摘要而不是覆盖它（P0-F1 的核心语义）──
+ * ── 为什么必须**核对**客户端摘要而不是覆盖它──
  *
  * 若服务端直接把客户端摘要覆盖成现场重算值，那么一个**过期页面**
  * （打开后候选已被重新生成）也能成功保存 —— 于是"人复核的是 v1"
@@ -714,7 +660,6 @@ export function prepareReviewForSave(params: {
     );
   }
 
-  // ── 3) 候选必须存在且完整（明确提示，绝不兜底）──
   let candidateExists = true;
   let stored: ReturnType<typeof readStoredCandidate> | null = null;
   try {
@@ -870,7 +815,7 @@ export function prepareReviewForSave(params: {
 /**
  * A2 保存裁决结果服务。
  *
- * ── 保存路径（P0-F1 修复后的顺序）──
+ * ── 保存路径──
  *
  * 1. `prepareReviewForSave`：依据完整性 → 摘要形态（拒绝全零/占位）→
  *    候选存在 → 形状/重复裁决 → **服务端现场重算** → **客户端摘要必须
@@ -971,7 +916,7 @@ export function loadAdjudicationDraft(params: {
 }
 
 // ---------------------------------------------------------------------------
-// 保存人工分段计划（P1-F3）
+// 保存人工分段计划
 // ---------------------------------------------------------------------------
 
 /** 浏览器提交的一条指派（服务端会重新构造绑定）。 */
@@ -1047,16 +992,6 @@ export function buildAdjudicationPlan(input: {
   } as SegmentationPlanFile;
 }
 
-/**
- * 保存人工分段计划。
- *
- * 与 review 的关系（V1 契约，刻意不对称）：
- * - **计划是结构输入**，落在 `course-segmentation-plans/<id>.json`；
- * - **review 是验收记录**，落在 `course-candidates/<id>/review.json`；
- * - 计划**绝不**自动批准任何人工裁决；review 也**绝不**改写候选结构。
- *
- * 保存成功 ⇒ 返回计划校验和（由**唯一实现** `segmentationPlanDigest` 算出）。
- */
 export function saveAdjudicationPlan(params: {
   courseId: string;
   plan: unknown;
@@ -1169,7 +1104,6 @@ export function saveAdjudicationPlan(params: {
   const serialized = JSON.stringify(plan, null, 2) + "\n";
   const { backupPath } = writeAtomicWithBackup(targetPath, serialized);
 
-  // 校验和由**唯一实现**算出（绝不在这里另写一份）
   const planDigest = segmentationPlanDigest(plan);
 
   return { ok: true, filePath: targetPath, backupPath, errors: [], planDigest };

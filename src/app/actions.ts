@@ -15,6 +15,7 @@ import {
 import { todayISO } from "@/lib/date";
 import type { ActionResult, DiagnosticAnswerInput, TaskAnswerInput } from "@/types/actions";
 import type { OnboardingFormValues } from "@/lib/validation";
+import type { StudyPreferences } from "@/domain/models";
 
 /**
  * Server Actions —— 唯一的写入入口。
@@ -29,6 +30,9 @@ function requireProfileId(): string | null {
 
 function revalidateAll() {
   revalidatePath("/today");
+  revalidatePath("/coach");
+  revalidatePath("/plan");
+  revalidatePath("/practice");
   revalidatePath("/diagnostic");
   revalidatePath("/progress");
   revalidatePath("/settings");
@@ -41,6 +45,9 @@ export async function submitOnboardingAction(
   const parsed = onboardingSchema.safeParse(values);
   if (!parsed.success) {
     return { ok: false, error: firstIssueMessage(parsed.error) };
+  }
+  if (parsed.data.examCountdownPaused === false && parsed.data.examDate < todayISO()) {
+    return { ok: false, error: "请选择今天或未来的考试日期，日期待定时可先开始学习。" };
   }
   try {
     const result = completeOnboarding(getRepositories(), parsed.data);
@@ -72,11 +79,17 @@ export async function submitDiagnosticAction(input: {
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
 
   try {
-    const result = submitDiagnostic(getRepositories(), input);
+    const repos = getRepositories();
+    const result = repos.transaction(() => {
+      const submitted = submitDiagnostic(repos, input);
+      if (!submitted.ok) return submitted;
+
+      // 提交成功时，诊断和随后显示的今日计划都必须已经保存。
+      ensurePlan(repos, profileId, todayISO(), { generatedBy: "diagnostic_initial" });
+      return submitted;
+    });
     if (!result.ok) return { ok: false, error: result.error };
 
-    // 诊断完成即刻生成今日计划 —— 产品路径要求"做完诊断就看到今天该做什么"
-    ensurePlan(getRepositories(), profileId, todayISO(), { generatedBy: "diagnostic_initial" });
     revalidateAll();
     return { ok: true, data: { sessionId: result.sessionId } };
   } catch (error) {
@@ -96,20 +109,24 @@ export async function regradeDiagnosticAction(): Promise<ActionResult<undefined>
 }
 
 /** 用户调整今天可用时间 → 计划重排。 */
-export async function setTodayMinutesAction(minutes: number): Promise<ActionResult<{ plannedMinutes: number }>> {
+export async function setTodayMinutesAction(
+  minutes: number | null, expected: { date: string; minutes: number },
+): Promise<ActionResult<{ plannedMinutes: number }>> {
   const profileId = requireProfileId();
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
-  const result = setAvailableMinutes(getRepositories(), profileId, minutes, todayISO());
+  if (!expected) return { ok: false, error: "请刷新今日计划后再调整。" };
+  const result = setAvailableMinutes(getRepositories(), profileId, minutes, todayISO(), expected);
   if (!result.ok) return { ok: false, error: result.error };
   revalidateAll();
   return { ok: true, data: { plannedMinutes: result.plan.plannedForMinutes } };
 }
 
 /** 手动重新生成今日计划。 */
-export async function regeneratePlanAction(): Promise<ActionResult<undefined>> {
+export async function regeneratePlanAction(expectedDate: string): Promise<ActionResult<undefined>> {
   const profileId = requireProfileId();
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
-  ensurePlan(getRepositories(), profileId, todayISO(), { force: true });
+  if (expectedDate !== todayISO()) return { ok: false, error: "日期已变化，请刷新后查看今天的计划。" };
+  ensurePlan(getRepositories(), profileId, expectedDate, { force: true });
   revalidateAll();
   return { ok: true, data: undefined };
 }
@@ -138,14 +155,25 @@ export async function updateGoalAction(input: {
   examName: string;
   examDate: string;
   targetScore: number;
+  examCountdownPaused?: boolean;
 }): Promise<ActionResult<undefined>> {
   const profileId = requireProfileId();
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
   const parsed = settingsGoalSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
+  const today = todayISO();
+  if (parsed.data.examCountdownPaused === false && parsed.data.examDate < today) {
+    return { ok: false, error: "请选择今天或未来的考试日期，日期未定时可选择长期备考。" };
+  }
 
   try {
-    updateGoal(getRepositories(), profileId, parsed.data);
+    const repos = getRepositories();
+    const result = repos.transaction(() => {
+      const updated = updateGoal(repos, profileId, parsed.data);
+      if (updated.ok) ensurePlan(repos, profileId, today, { force: true });
+      return updated;
+    });
+    if (!result.ok) return { ok: false, error: result.error };
     revalidateAll();
     return { ok: true, data: undefined };
   } catch (error) {
@@ -153,19 +181,18 @@ export async function updateGoalAction(input: {
   }
 }
 
-export async function updatePreferencesAction(input: {
-  weekdayMinutes: number;
-  weekendMinutes: number;
-}): Promise<ActionResult<undefined>> {
+export async function updatePreferencesAction(input: StudyPreferences): Promise<ActionResult<undefined>> {
   const profileId = requireProfileId();
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
   const parsed = settingsPreferencesSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
   try {
-    updatePreferences(getRepositories(), profileId, parsed.data);
-    // 偏好变了，今天之后的计划需要按新时间重建
-    ensurePlan(getRepositories(), profileId, todayISO(), { force: true });
+    const repos = getRepositories();
+    repos.transaction(() => {
+      updatePreferences(repos, profileId, parsed.data);
+      ensurePlan(repos, profileId, todayISO(), { force: true });
+    });
     revalidateAll();
     return { ok: true, data: undefined };
   } catch (error) {

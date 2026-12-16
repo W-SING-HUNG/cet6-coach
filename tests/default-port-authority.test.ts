@@ -11,7 +11,7 @@
  * - 合法请求 `Host: h:80` 与 `Host: h` 被判成**不同** authority ⇒ 403；
  * - 反方向同样危险：若不做等效，省略端口可能被当成"任意端口"。
  *
- * 独立审查在真实 HTTP 80 实例上复现了合法请求被拒。
+ * HTTP 默认端口的回归用例覆盖合法请求被拒。
  *
  * ── 修法与判据 ──
  *
@@ -62,7 +62,7 @@ describe("默认端口 · HTTP 80", () => {
     ).toBe(true);
   });
 
-  it("显式 :80 合法（本轮修复的核心）", () => {
+  it("显式 :80 合法（默认端口）", () => {
     configureHttpDefault(true);
     expect(
       isTrustedHostHeader(`${HOST}:80`),

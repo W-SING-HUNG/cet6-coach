@@ -21,7 +21,7 @@ import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixtu
  * `pnpm course:import` 自称"预演（dry-run，不写数据库）"，但它无条件调用
  * `getRepositories()` → `getDb()` → `openDatabase()`，而 `openDatabase`
  * 会执行 PRAGMA、建表、应用迁移并写 `schema_meta.schema_version`。
- * **打开本身就是写。** 于是"预演"把 使用者的真实库从 v8 迁移到了 v9。
+ * **打开本身就是写。** 于是"预演"把 已有学习库从 v8 迁移到了 v9。
  *
  * 同类缺陷还在 `course:link` 的默认 dry-run、`--list`、`--segments` 上。
  *
@@ -42,13 +42,6 @@ import { buildFixturePackage, writeFixturePackage } from "../scripts/paper-fixtu
 let dir: string;
 let dbPath: string;
 
-/**
- * 本用例打开过的所有连接，`afterEach` 统一关闭。
- *
- * 为什么必须集中管理：Windows 上残留句柄会让临时目录删不掉（EPERM），
- * 而那个失败会**冒充**成断言失败、掩盖真正的结论（实测踩到）。
- * 因此把"关闭"变成结构性的，而不是靠每个用例自觉。
- */
 const handles: DatabaseSync[] = [];
 
 /** 只读 repository（不迁移、不建表、不写版本号）。 */
@@ -106,8 +99,8 @@ function seedV8(file: string): void {
   db.close();
 }
 
-/** 造一个 v9 库。 */
-function seedV9(file: string): void {
+/** 用当前结构准备只读路径的对照库。 */
+function seedCurrentDb(file: string): void {
   const db = openDatabase(file);
   db.prepare(
     "INSERT INTO learner_profile (id, display_name, weekday_minutes, weekend_minutes, created_at, updated_at) VALUES (?,?,?,?,?,?)",
@@ -118,7 +111,7 @@ function seedV9(file: string): void {
 interface Snapshot {
   schemaVersion: string | null;
   courseTables: string[];
-  triggers: number;
+  triggers: string[];
   papers: number;
   paperVersion: number | null;
   pool: string | null;
@@ -126,7 +119,6 @@ interface Snapshot {
   rowCounts: Record<string, number>;
 }
 
-/** 用**只读**连接拍一张完整快照（拍快照本身也绝不能改库）。 */
 function snapshot(file: string): Snapshot {
   const db = new DatabaseSync(file, { readOnly: true });
   const tableNames = (
@@ -151,9 +143,7 @@ function snapshot(file: string): Snapshot {
   const result: Snapshot = {
     schemaVersion: versionRow?.value ?? null,
     courseTables: tableNames.filter((name) => name.startsWith("course_")).sort(),
-    triggers: Number(
-      (db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type='trigger'").get() as { c: number }).c,
-    ),
+    triggers: db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name").all().map((row) => String(row.name)),
     papers: Number((db.prepare("SELECT COUNT(*) AS c FROM exam_paper").get() as { c: number }).c),
     paperVersion: paper?.content_version ?? null,
     pool: pool?.pool ?? null,
@@ -261,7 +251,7 @@ describe("A 只读门禁：v8 上跑课程导入**预演**不得迁移", () => {
     expect(after.paperVersion).toBe(4);
     expect(after.pool).toBe("mock_reserve");
     expect(after.learner).toBe(1);
-    expect(after.triggers).toBe(before.triggers);
+    expect(after.triggers).toEqual(before.triggers);
   });
 });
 
@@ -340,12 +330,12 @@ describe("B 只读门禁：v8 上 course:link 的 list/segments/dry-run 不得�
 });
 
 // ---------------------------------------------------------------------------
-// C/D. v9 上的只读路径
+// C/D. 当前数据库版本上的只读路径
 // ---------------------------------------------------------------------------
 
-describe("C/D 只读门禁：v9 上只读路径可读，但不得改动 schema 或数据", () => {
-  it("v9：预演读得到既有索引，且不修改任何行", () => {
-    seedV9(dbPath);
+describe("C/D 只读门禁：只读路径可读，但不得改动 schema 或数据", () => {
+  it("预演读得到既有索引，且不修改任何行", () => {
+    seedCurrentDb(dbPath);
     writeCourseFixture(dir, "c1", buildCourseFixture({ id: "c1" }));
     const rw = writeRepos();
     expect(commitCourseImport(rw, planCourseImport(rw)).written).toBe(1);
@@ -367,8 +357,8 @@ describe("C/D 只读门禁：v9 上只读路径可读，但不得改动 schema �
     expect(coursePackageCount(dbPath)).toBe(1);
   });
 
-  it("v9：link list 路径只读，且能读到已验证链接", () => {
-    seedV9(dbPath);
+  it("link list 路径只读，且能读到已验证链接", () => {
+    seedCurrentDb(dbPath);
     writeFixturePackage(dir, "paper", buildFixturePackage({ contentVersion: 1 }));
     writeCourseFixture(dir, "c1", buildCourseFixture({ id: "c1" }));
 
@@ -406,8 +396,8 @@ describe("C/D 只读门禁：v9 上只读路径可读，但不得改动 schema �
     expect(after, "link 只读路径改动了库").toEqual(before);
   });
 
-  it("v9：只读连接上写入仍被拒绝（不是'能写只是我们没写'）", () => {
-    seedV9(dbPath);
+  it("只读连接拒绝写入", () => {
+    seedCurrentDb(dbPath);
     const ro = readOnlyRepos();
     expect(ro.courses.isActivated()).toBe(true);
 
@@ -428,8 +418,8 @@ describe("C/D 只读门禁：v9 上只读路径可读，但不得改动 schema �
 // E. 显式 --commit 必须迁移（只读修复不得削弱写入能力）
 // ---------------------------------------------------------------------------
 
-describe("E 写入路径：显式 commit 在 v8 上确实完成 v8 → v9 迁移", () => {
-  it("--commit 走写路径 ⇒ 迁移到 v9 并写入课程索引", () => {
+describe("E 写入路径：显式 commit 在 v8 上确实从 v8 迁移到当前版本", () => {
+  it("--commit 走写路径 ⇒ 迁移到当前版本并写入课程索引", () => {
     seedV8(dbPath);
     writeCourseFixture(dir, "c1", buildCourseFixture({ id: "c1" }));
 
@@ -443,7 +433,6 @@ describe("E 写入路径：显式 commit 在 v8 上确实完成 v8 → v9 迁移
     const after = snapshot(dbPath);
     expect(result.ok, result.error ?? "").toBe(true);
     expect(result.written).toBe(1);
-    expect(after.schemaVersion).toBe("9");
     expect(after.schemaVersion).toBe(String(SCHEMA_VERSION));
     expect(after.courseTables).toEqual([
       "course_canonical_link",
@@ -473,13 +462,18 @@ describe("E 写入路径：显式 commit 在 v8 上确实完成 v8 → v9 迁移
     expect(after.pool).toBe("mock_reserve");
   });
 
-  it("新增的课程层只追加触发器在迁移后确实就位（v8 5 个 → v9 9 个）", () => {
+  it("升级后旧触发器保留，四个课程只追加触发器及模考用时同步均就位", () => {
     seedV8(dbPath);
     const before = snapshot(dbPath);
     writeRepos();
     const after = snapshot(dbPath);
-    expect(before.triggers).toBe(5);
-    expect(after.triggers).toBe(9);
+    expect(before.triggers).toHaveLength(5);
+    expect(after.triggers).toEqual([
+      ...before.triggers,
+      "course_canonical_link_append_only_update", "course_canonical_link_append_only_delete",
+      "course_exposure_event_append_only_update", "course_exposure_event_append_only_delete",
+      "study_cycle_mock_correct_duration",
+    ].sort());
   });
 });
 

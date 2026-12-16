@@ -28,7 +28,7 @@
  *
  * 全部能力来自 `scripts/a3-capability.ts` —— 生产启动器与浏览器验收实例
  * 共用它。这是 A1 轮次那类"替身脚本"缺陷的直接对策：浏览器测试点到的按钮，
- * 走的就是 使用者 真实点到的同一段代码。
+ * 走的就是 界面按钮调用的同一段代码。
  *
  * ── 它**不**做什么 ──
  *
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   const intakeUrl = `http://${handle.boundAddress}:${handle.port}/intake#token=${handle.token}`;
   const a3Url = `http://${handle.boundAddress}:${handle.port}${A3_PAGE_PATH}#token=${handle.token}`;
 
-  console.log("CET-6 Coach · 课程正式接入工作台（course:a3）");
+  console.log("Summit Six · 课程正式接入工作台（course:a3）");
   console.log(`模式：**A1 只读 + A2 人工裁决 + A3 受控接入**（只监听 ${handle.boundAddress}）`);
   console.log("");
   console.log("【第 1 步 · 检查、生成候选与人工审核】");
@@ -137,10 +137,10 @@ async function main(): Promise<void> {
   console.log("【它会写什么（按你的单独授权）】");
   console.log("  · 生成候选：course-candidates/<课程标识>/（旧候选先备份为 .prev-*）；");
   console.log("  · ① 晋升：courses/<课程标识>/（只复制 course.json 与 assets/）；");
-  console.log("  · ② 导入：本机数据库（首次会执行 v8 → v9 增量迁移；写前先取可验证快照）；");
+  console.log("  · ② 导入：本机数据库（写前先取可验证快照，必要时升级数据库结构）；");
   console.log("  · ③ 建链：数据库里不可变的人工复核行（只追加，不能改也不能删）。");
   console.log("");
-  console.log("  注意：保存 review.json **不等于**课程已导入 —— 那是第 ② 步的独立动作。");
+  console.log("  review.json 保存审核结果。请在第 2 步单独确认课程导入。");
   console.log("");
   console.log("按 Ctrl+C 结束本次会话。");
 

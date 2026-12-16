@@ -8,7 +8,8 @@ import type {
   LearningRun,
   PerformanceEvent,
 } from "@/domain/models";
-import { signalFor } from "@/domain/expert-training";
+import { isTrainableReadingSection, signalFor, TRAINABLE_READING_SECTIONS } from "@/domain/expert-training";
+import type { ISODate } from "@/domain/types";
 import type {
   AssessmentEventInput,
   ExpertRepository,
@@ -18,18 +19,6 @@ import type {
 import { RunNotCompletableError } from "../ports";
 import { allRows, firstRow, fromBool, json, toBool, toInt, toJson, toNullableText, toText, type Row } from "./support";
 
-/**
- * Expert Training 事实台账的 SQLite 实现。
- *
- * 设计要点（与 ports.ts 的契约一致）：
- *
- * 1. **只追加。** 本类不提供 update / delete。数据库侧另有触发器兜底，
- *    所以即使有人绕过本类直接写 SQL 也无法改写历史。
- * 2. **观测不含解释。** 写入的字段就是"发生了什么"，
- *    没有 mechanism / weakness / errorTag 之类的因果列。
- * 3. **内容版本参与引用。** 同 (paper_id, section_id, group_id, question_id)
- *    在不同 content_version 下是**不同的**历史条目，绝不合并。
- */
 
 /**
  * 会话不能被完成时抛出的错误 —— 从端口层重新导出，保持实现的调用方不受影响。
@@ -140,12 +129,111 @@ export class SqliteExpertRepository implements ExpertRepository {
     ).map(mapRun);
   }
 
-  /**
-   * 进行中的会话。语义见 ports.ts —— 它必须优先于"最近已完成"。
-   *
-   * 若因历史原因存在多个（例如早先版本留下），返回**最新创建**的那个，
-   * 因为那是用户实际在用的那个。
-   */
+  listCompletedReadingRuns(profileId: string, limit: number) {
+    return allRows(
+      this.db,
+      `SELECT r.*, EXISTS(
+         SELECT 1
+         FROM learning_run prior
+         WHERE prior.profile_id = r.profile_id AND prior.paper_id = r.paper_id
+           AND prior.section_id = r.section_id AND prior.content_version = r.content_version
+           AND prior.status = 'completed'
+           AND (prior.submitted_at, prior.rowid) < (r.submitted_at, r.rowid)
+       ) AS repeated
+       FROM learning_run r
+       WHERE r.profile_id = ? AND r.status = 'completed' AND r.submitted_at IS NOT NULL
+         AND r.section_type IN (?, ?, ?)
+       ORDER BY r.submitted_at DESC, r.rowid DESC
+       LIMIT ?`,
+      [profileId, ...TRAINABLE_READING_SECTIONS, limit],
+    ).map((row) => ({ run: mapRun(row), repeated: toBool(row.repeated) }));
+  }
+
+  listSubmittedReadingSections(profileId: string) {
+    return allRows(
+      this.db,
+      `SELECT DISTINCT paper_id, section_id, section_type FROM learning_run
+       WHERE profile_id = ? AND status = 'completed' AND section_type IN (?, ?, ?)`,
+      [profileId, ...TRAINABLE_READING_SECTIONS],
+    ).flatMap((row) => {
+      const sectionType = toText(row.section_type);
+      return isTrainableReadingSection(sectionType)
+        ? [{ paperId: toText(row.paper_id), sectionId: toText(row.section_id), sectionType }]
+        : [];
+    });
+  }
+
+  listFirstReadingResults(profileId: string, from: ISODate, through: ISODate) {
+    // 整组必须交齐且每一题都在首次作答中独立给出了答案。
+    // 旧版本交过白卷或漏答后已可见解析，重做时不能再用作新题对照。
+    // 一份卷子中每种大题只有一个，升版时即使标识发生变化，题型仍能识别先前提交。
+    const rows = allRows(
+      this.db,
+      `SELECT date(r.submitted_at, 'localtime') AS day, date(r.started_at, 'localtime') AS started_on,
+              r.paper_id, r.section_id, r.section_type, r.item_count, r.duration_seconds,
+              p.source_kind, p.exam_year, p.session, p.variant,
+              SUM(e.outcome = 'correct') AS correct
+       FROM learning_run r
+       JOIN exam_paper p ON p.id = r.paper_id
+       JOIN performance_event e ON e.run_id = r.id
+       WHERE r.profile_id = ? AND r.status = 'completed' AND r.item_count > 0
+         AND r.section_type IN (?, ?, ?)
+         AND date(r.submitted_at, 'localtime') BETWEEN ? AND ?
+         AND NOT EXISTS (
+           SELECT 1 FROM learning_run prior
+           WHERE prior.profile_id = r.profile_id AND prior.paper_id = r.paper_id
+             AND (prior.section_id = r.section_id OR prior.section_type = r.section_type)
+             AND prior.status = 'completed'
+             AND (prior.submitted_at, prior.rowid) < (r.submitted_at, r.rowid)
+         )
+       GROUP BY r.id
+       HAVING COUNT(*) = r.item_count AND COUNT(DISTINCT e.question_id) = r.item_count
+         AND SUM(e.attempt_kind = 'first_attempt' AND e.outcome IN ('correct', 'incorrect')
+                 AND e.response_value IS NOT NULL AND trim(e.response_value) <> '') = r.item_count
+       ORDER BY r.submitted_at, r.rowid`,
+      [profileId, ...TRAINABLE_READING_SECTIONS, from, through],
+    );
+
+    return rows.flatMap((row): ReturnType<ExpertRepository["listFirstReadingResults"]> => {
+      const sectionType = toText(row.section_type);
+      const sourceKind = toText(row.source_kind);
+      if (!isTrainableReadingSection(sectionType) ||
+        (sourceKind !== "real_past_paper" && sourceKind !== "test_fixture")) return [];
+      return [{
+        date: toText(row.day),
+        startedOn: toText(row.started_on),
+        paperId: toText(row.paper_id),
+        sectionId: toText(row.section_id),
+        sectionType,
+        correct: toInt(row.correct),
+        total: toInt(row.item_count),
+        durationSeconds: row.duration_seconds === null ? null : toInt(row.duration_seconds),
+        sourceKind,
+        year: toInt(row.exam_year),
+        session: toText(row.session),
+        variant: toText(row.variant),
+      }];
+    });
+  }
+
+  readingActivity(profileId: string, from: ISODate, through: ISODate) {
+    return allRows(
+      this.db,
+      `SELECT date(submitted_at, 'localtime') AS day,
+              SUM(duration_seconds) AS duration_seconds, COUNT(*) AS sessions
+       FROM learning_run
+       WHERE profile_id = ? AND status = 'completed' AND section_type IN (?, ?, ?)
+         AND date(submitted_at, 'localtime') BETWEEN ? AND ?
+       GROUP BY day
+       ORDER BY day`,
+      [profileId, ...TRAINABLE_READING_SECTIONS, from, through],
+    ).map((row) => ({
+      date: toText(row.day),
+      durationSeconds: toInt(row.duration_seconds),
+      sessions: toInt(row.sessions),
+    }));
+  }
+
   findInProgressRun(
     profileId: string,
     paperId: string,

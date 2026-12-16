@@ -130,11 +130,6 @@ describe("措辞 · 学习者可见文本必须是纯文本（无 Markdown 标�
 
 describe("措辞 · 拼装不得引入重复或矛盾标点", () => {
   it("**复现原缺陷**：子句自带句号时，朴素拼接会产出 `。。` 与 `。；`", () => {
-    /*
-     * 这条用例证明本组测试不是空断言：它把**修复前**的拼装方式写出来，
-     * 断言它确实会产出缺陷形态。因此下面那些"不得出现"的断言是有意义的 ——
-     * 它们拦的是一个真实存在过的写法，而不是一个假想的写法。
-     */
     const clauses = ["第一句已经结束。", "第二句也已经结束。"];
     const naive = `${clauses.join("；")}。`;
     expect(naive, "朴素拼装必须复现出 。；").toContain("。；");
@@ -225,7 +220,7 @@ describe("措辞 · 断言不得超出证据范围", () => {
 
   it("pristine 文案必须对**非技术学习者**可读（不得暴露内部实现词汇）", () => {
     /*
-     * 评审 A 项要求 5。原先那句"内容包与核验链接当前都成立"是内部词汇：
+     * 原先那句"内容包与核验链接当前都成立"是内部词汇：
      * 学习者不知道什么是"内容包"，也不知道"核验链接"指什么 ——
      * 一句读不懂的限定等于没有限定。
      */
@@ -243,9 +238,9 @@ describe("措辞 · 断言不得超出证据范围", () => {
     const text = explainPaperFreshness(exposedFreshness());
 
     // 必须显式说明"不代表会做或不会做"—— 内容事实不得被读成能力判断。
-    expect(text).toMatch(/不代表你会做或不会做/);
+    expect(text).toMatch(/接触记录与答题表现分开统计/);
     // 必须把断言限定在"刺激材料不再是新的"。
-    expect(text).toContain("刺激材料已经不再是新的");
+    expect(text).toContain("这部分材料已读");
 
     for (const forbidden of [
       "掌握",
@@ -265,7 +260,7 @@ describe("措辞 · 断言不得超出证据范围", () => {
     const text = explainPaperFreshness(uncertainFreshness(["某个身份条件不成立。"]));
     expect(text).toContain("无法证明");
     // 必须点出这正是要避免的混淆。
-    expect(text).toMatch(/不知道.*没见过/);
+    expect(text).toMatch(/核对前.*严格未见模考请另选新卷/);
   });
 
   it("所有文案都不使用把事实说成缺陷的词", () => {
@@ -287,13 +282,6 @@ describe("措辞 · 断言不得超出证据范围", () => {
 
 describe("措辞 · 严格模考资格只有**一个**实现（N2：消除重复判定）", () => {
   it("服务层不得自己比较状态字符串（必须委托 domain 谓词）", () => {
-    /*
-     * 这里曾经写成 `.state === "pristine"` —— 与 domain 的谓词重复了同一个
-     * 决定。两处的后果是漂移：语义一变只有一处被改，于是"这份卷子能不能
-     * 当严格模考"会有两个答案。
-     *
-     * 判据是**服务层代码里不得出现状态比较**，且必须调用 domain 谓词。
-     */
     const source = readFileSync(join(process.cwd(), "src/services/paper-freshness.ts"), "utf8");
     const code = source
       .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -447,12 +435,6 @@ describe("变异脚本 · 覆盖声明必须与实际变异一致", () => {
   });
 
   it("变异脚本**不**经过 shell 执行（避免 `**` 被 glob 或二次解析）", () => {
-    /*
-     * 实测脆弱点：早先通过 `node_modules/.bin/vitest.cmd` + `shell: true` 调用，
-     * 参数要跨 Node → cmd.exe → vitest 两层解析。用例名里的 `**` 在部分 shell
-     * 里会被展开，而 Windows 下 `shell: true` 的参数拼接行为本身是 Node 官方
-     * 警告的形态（DEP0190）。改为直接执行 vitest 入口模块后参数逐字传递。
-     */
     const source = mutationSource();
     const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
@@ -475,7 +457,7 @@ describe("措辞 · 源码中面向学习者的 JSX 文本不得含原始 Markdo
     return out;
   }
 
-  it("JSX 可见文本里不存在 `**` 强调标记（含本轮修复的三处）", () => {
+  it("JSX 可见文本里不存在 `**` 强调标记", () => {
     /*
      * 判据必须**剥掉注释**：注释里会写 `**强调**` 用于说明，
      * 那是正确的文档而不是泄漏（同 paper-pool-policy 的先例）。
@@ -498,10 +480,6 @@ describe("措辞 · 源码中面向学习者的 JSX 文本不得含原始 Markdo
   });
 
   it("该判据不是空断言：它确实能发现**已知曾经存在过**的形态", () => {
-    /*
-     * 因果自证：把本轮修复前的那一行字面量交给同一个判据形态，
-     * 必须被判定为违规。这证明上面的扫描真的在做事。
-     */
     const historicalDefect = "                下面这些试卷被你标为「模考保留」，因此**不提供训练入口**。";
     const withoutComments = historicalDefect; // 无注释
     const flagged = withoutComments
@@ -518,7 +496,7 @@ describe("措辞 · 源码中面向学习者的 JSX 文本不得含原始 Markdo
 
 describe("措辞 · 详情页必须渲染 domain 权威措辞（A 项源码级守护）", () => {
   /**
-   * ── 这条守的是评审 A 项那个**结构性**缺陷 ──
+   * ── 这条守的是**结构性**缺陷 ──
    *
    * 详情页曾在合格分支里**自己写了一段 pristine 文案**，而
    * `FreshnessNotice` 对 pristine 返回 `null` —— 于是 domain 里那句
@@ -559,9 +537,6 @@ describe("措辞 · 详情页必须渲染 domain 权威措辞（A 项源码级�
   });
 
   it("该判据不是空断言：它确实能发现历史缺陷形态", () => {
-    /*
-     * 因果自证：把修复前的 JSX 片段交给同一个判据，必须被判为违规。
-     */
     const historicalDefect = `
       {strictMockEligible ? (
         <p className="mt-1 text-[12px] leading-relaxed text-content-faint">

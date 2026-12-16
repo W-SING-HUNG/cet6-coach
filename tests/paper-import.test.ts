@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createTestDb, type DbHandle } from "@/db/client";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { PaperVersionConflictError } from "@/repositories/sqlite/papers";
@@ -60,6 +62,57 @@ afterEach(() => {
   if (previousRoot === undefined) delete process.env.CET6_CONTENT_ROOT;
   else process.env.CET6_CONTENT_ROOT = previousRoot;
   rmSync(contentRoot, { recursive: true, force: true });
+});
+
+describe("真题导入命令的预演", () => {
+  function runCli(dbFile: string, ...args: string[]) {
+    const result = spawnSync(
+      process.execPath,
+      ["--experimental-transform-types", "--import", "./scripts/alias-loader.mjs", "scripts/content-import.ts",
+        "--json", ...args],
+      { env: { ...process.env, CET6_DB_PATH: dbFile }, encoding: "utf8" },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  }
+
+  it("首次预演能列出待导入试卷，且不创建数据库或其目录", () => {
+    writePackage("preview-paper");
+    const dbDir = join(contentRoot, "not-created");
+    const dbFile = join(dbDir, "library.db");
+
+    const result = runCli(dbFile);
+    expect(result).toMatchObject({ dryRun: true, written: 0, report: { counts: { insert: 1 } } });
+    expect(existsSync(dbDir)).toBe(false);
+  });
+
+  it("可预演尚无试卷索引的旧库，且文件字节不变", () => {
+    writePackage("preview-paper");
+    const dbFile = join(contentRoot, "legacy.db");
+    {
+      using legacy = new DatabaseSync(dbFile);
+      legacy.exec("CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      legacy.exec("INSERT INTO schema_meta VALUES ('schema_version', '4')");
+    }
+    const before = readFileSync(dbFile);
+
+    expect(runCli(dbFile)).toMatchObject({ dryRun: true, report: { counts: { insert: 1 } } });
+    expect(readFileSync(dbFile).equals(before)).toBe(true);
+  });
+
+  it("显式提交后预演仍能读到既有索引", () => {
+    writePackage("preview-paper");
+    const dbFile = join(contentRoot, "library.db");
+
+    expect(runCli(dbFile, "--commit")).toMatchObject({ dryRun: false, written: 1 });
+    const before = readFileSync(dbFile);
+    expect(runCli(dbFile)).toMatchObject({
+      dryRun: true,
+      written: 0,
+      report: { counts: { insert: 0, unchanged: 1 } },
+    });
+    expect(readFileSync(dbFile).equals(before)).toBe(true);
+  });
 });
 
 describe("schema：试卷索引表", () => {
@@ -146,18 +199,6 @@ describe("空内容库：诚实为空", () => {
     expect(library.counts.total).toBe(0);
     expect(library.summaries).toEqual([]);
 
-    /*
-     * 曾经的断言是 `expect(library.contentRoot).toBe(contentRoot)` ——
-     * 它**要求**服务层把本机绝对路径交出来（独立评审 F-2）。那条断言本身
-     * 就是把缺陷写成契约。
-     *
-     * 换成更强的两条判据：
-     *   1. 服务层只能给**展示标签**，且在任何内容根下都是固定产品字符串；
-     *   2. 标签不得含本次测试临时目录的任何成分（那个目录名是随机绝对值）。
-     *
-     * 第 2 条比"等于某个常量"更强：它证明"无论内容根被指到哪里，
-     * 泄漏都发生不了"，而不是"在这个配置下恰好没泄漏"。
-     */
     expect(library.contentRootLabel).toBe("private-content");
     expect(library.papersDirLabel).toBe("private-content/cet6/papers");
 
@@ -373,7 +414,7 @@ describe("坏包：绝不部分导入", () => {
     /*
      * 判据是"第一个资产被报了问题"，不是某句具体措辞。
      *
-     * 独立评审 F-2 之后，资产不可用的消息不再回显 manifest 声明的路径原文
+     * 资产不可用的消息不再回显 manifest 声明的路径原文
      * （那等于让一个 JSON 字段决定界面文本），改成一句固定的、
      * 不含输入的中文说明。因此这里断言**语义**（该资产被拒、原因可行动）
      * 与**定位**（`assets[0].path`），而不是某个字面量 —— 否则每次改措辞
@@ -606,21 +647,6 @@ describe("内容包与索引的一致性", () => {
     const detail = getPaperDetail(repos, "fixture-cet6-2024-12-v1");
     expect(detail?.packageStatus).toBe("invalid");
 
-    /*
-     * ── 这里曾经断言 `packageIssue` 含"路径不安全"（F-2 同类根因）──
-     *
-     * 那条消息来自 `UnsafePathError`，而它的形态是
-     * `路径不安全：../../../etc（包含 .. 上跳）` —— **回显了被拒绝的输入**。
-     * 这个字符串会经 `packageIssue` 出现在界面上，于是"数据库里的任意字符串"
-     * 变成了"浏览器里出现的文本"。
-     *
-     * 判定完全保留（越界即 invalid，一点没松），换的是更强的两条：
-     *   1. 消息必须是固定的、不含任何输入回显的说明；
-     *   2. 被篡改进去的那个值不得出现在消息里。
-     *
-     * 第 2 条是真正的隐私判据：它证明"即使库里躺着任意字符串，它也到不了
-     * 界面"，而不是"这次恰好说的是一句好听的话"。
-     */
     expect(detail?.packageIssue).toBe(
       "索引里记录的内容包路径不安全或无法解析（可能被手工改动过）。请重新导入该内容包以刷新索引。",
     );

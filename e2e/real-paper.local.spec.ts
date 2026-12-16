@@ -1,31 +1,8 @@
+/** 仅断言卷号、题型与页面结构，可以提交到 Git。缺少本机材料时跳过。 */
 import { test, expect } from "@playwright/test";
 import { attachErrorCollectors, expectNoHorizontalOverflow, shot } from "./helpers";
 import { E2E_REAL_BASE_URL } from "./config";
 
-/**
- * 真实私有试卷的浏览器级冒烟验证。
- *
- * **本文件可以提交到 Git**：它只包含断言语义与试卷 ID，
- * **不含任何真实试题正文**（由 tests/architecture.test.ts 的指纹守卫强制）。
- *
- * 为什么可以提交：它在缺少真实试卷时会**整体跳过**而不是失败，
- * 因此在 fresh clone（无私有内容、无对应服务）上无害；
- * 而在本机已导入真实试卷时，它提供内容链路的可重复验证。
- *
- * 运行前提（任一不满足即整组跳过，不会让套件变红）：
- *   - 本机有一个以 CET6_CONTENT_ROOT 指向私有内容根启动的服务（默认端口 3210）
- *   - 该库已完成 onboarding
- *   - 对应的试卷包已导入
- *
- * 与已提交的 papers.spec.ts 的分工：那个用**合成夹具**验证 UI 契约（永远可跑）；
- * 本文件用**真实试卷**验证内容链路（仅在本机有内容时运行）。
- *
- * ── 断言设计约束（重要）──
- * 断言只针对**结构**（大题标签、计数、题号范围、资产端点），
- * **不得**引用任何试题正文。理由：一旦把题干/文章片段写进来，
- * 真实内容就进了 Git —— 这正是一条硬门禁所禁止的。
- * 早先本文件曾引用选词填空的文章开头与词库词，已移除并加入指纹守卫。
- */
 
 const BASE = process.env.CET6_REAL_BASE_URL ?? E2E_REAL_BASE_URL;
 
@@ -122,15 +99,6 @@ for (const paper of REAL_PAPERS) {
 
       // 来源与版本区块必须展示真实溯源信息
       await expect(page.getByText("来源与版本")).toBeVisible();
-      /*
-       * 溯源信息必须包含一个**可辨别的来源定位符**（URL 或路径），
-       * 而不是只有一句空泛的说明。
-       *
-       * 曾经这里断言一个具体站名。改成匹配"任何 URL 形态"：要验证的性质是
-       * "provenance 区块真的渲染出了定位符"，不是"它渲染的是哪个站点"。
-       * 后者属于内容事实，会随导入的包而变，把它写进 spec 只会让 spec 脆弱，
-       * 并把一份对第三方站点的公开指称留在仓库里。
-       */
       await expect(page.getByText(/https?:\/\/[^\s]+/).first()).toBeVisible();
       await expect(page.getByText("完整卷（8 个大题）").first()).toBeVisible();
 
@@ -279,7 +247,6 @@ for (const paper of REAL_PAPERS) {
     });
 
     test("题干洁净：不残留题号前缀、无站点 UI 文案", async ({ page }) => {
-      // 覆盖本次修复的核心缺陷，判据**全为结构/形态**，不引用任何真实题干文字：
       //   1. v1 的某卷 Q1 题干被站点 UI 文案占据（二维码引导/版权声明）；
       //   2. 仔细阅读题干带走了源件行首题号，产出 "46.What is…" 这样的题干。
       // 因此断言：听力与仔细阅读两页的题干文本既不含站点 UI 关键字，
@@ -311,7 +278,6 @@ for (const paper of REAL_PAPERS) {
         // 判据必须排除无关数字串：页面上的文件大小（`4.7 MB`）、
         // 分值、时间等也会以数字+点开头，但它们不是题号。
         // 因此要求：数字是 1–2 位、后面紧跟字母（题干的第一个词）。
-        // 早先写成"数字+点+任意非空"会把 `4.7 MB` 误报为残留 —— 那是断言过严，
         // 不是真实缺陷，因此收紧到真实缺陷形态。
         const prefixed = body
           .split("\n")

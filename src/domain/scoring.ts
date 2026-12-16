@@ -20,13 +20,6 @@ import {
   type Skill,
 } from "./types";
 
-/**
- * 诊断评分规则。全部为确定性纯函数 —— 无随机、无时间依赖，便于单测。
- *
- * 诚实性约束：
- * - 本模块只输出"本次诊断表现"的稳健估计，不产生 CET 预测分。
- * - 证据不足时强制降级 confidence 并把分数收缩向 50，避免把 3 道题的偶然结果当成能力结论。
- */
 
 /** 每个维度至少需要多少道有效题才算"中等置信"。 */
 const CONFIDENCE_ITEM_THRESHOLDS = { low: 0, medium: 3, high: 6 } as const;
@@ -50,6 +43,9 @@ export function scoreChoiceItem(item: DiagnosticItem, answer: DiagnosticAnswer |
   skipped: boolean;
 } {
   const max = 1;
+  if (item.type === "pending_media") {
+    return { correct: null, earned: 0, max: 0, skipped: false };
+  }
   if (!answer || answer.skipped) {
     return { correct: null, earned: 0, max, skipped: true };
   }
@@ -77,11 +73,6 @@ export function scoreChoiceItem(item: DiagnosticItem, answer: DiagnosticAnswer |
   return { correct: null, earned: 0, max, skipped: false };
 }
 
-/**
- * 主观题 / 训练题的 rubric 打分。
- * 通过关键词覆盖率估算，属于确定性本地规则，**不是 AI 批改**。
- * 结果会带 `local-rubric` 标记，UI 不得把它呈现为 AI 结论。
- */
 export function gradeWithRubric(
   text: string,
   rubricPoints: string[],
@@ -142,8 +133,8 @@ export function isCoherentAssessment(status: AssessmentStatus, mastery: MasteryL
   return mastery === "unknown";
 }
 
-export function toConfidence(gradedItems: number, skipped: number): ConfidenceLevel {
-  const effective = gradedItems - Math.min(skipped, gradedItems);
+export function toConfidence(totalItems: number, skipped: number): ConfidenceLevel {
+  const effective = totalItems - Math.min(skipped, totalItems);
   if (effective >= CONFIDENCE_ITEM_THRESHOLDS.high) return "high";
   if (effective >= CONFIDENCE_ITEM_THRESHOLDS.medium) return "medium";
   return "low";
@@ -171,7 +162,7 @@ export function hasSufficientEvidence(dimension: DiagnosticDimension, gradedItem
 const UNASSESSED_REASONS: Partial<Record<DiagnosticDimension, string>> = {
   listening:
     "CET-6 听力考的是长对话、篇章与讲座的音频理解，需要真实音频刺激才能测量。" +
-    "当前没有音频素材，因此听力尚未有效评估 —— 这既不是低分，也不是高分。",
+    "本次诊断没有提供音频，听力尚未有效评估，不计作漏答。",
 };
 
 export function scoreDimensions(
@@ -222,7 +213,7 @@ export function scoreDimensions(
     const status: AssessmentStatus = hasSufficientEvidence(dimension, graded.length)
       ? "assessed"
       : "insufficient_evidence";
-    const confidence = toConfidence(graded.length, skippedItems);
+    const confidence = toConfidence(graded.length + skippedItems, skippedItems);
     // 收缩估计：低证据时结果向 50 靠拢，防止小样本噪声当成能力。
     const adjustedRatio = (earned + PRIOR_STRENGTH * 0.5) / (maxPoints + PRIOR_STRENGTH);
     const adjustedScore = Math.round(adjustedRatio * 100);
@@ -245,13 +236,13 @@ export function scoreDimensions(
 /** 把词汇表现折进依赖词汇的计分模块。词汇权重低于模块自身表现。 */
 export function applyVocabularyInfluence(results: DimensionResult[]): DimensionResult[] {
   const vocabulary = results.find((r) => r.dimension === "vocabulary");
-  if (!vocabulary || vocabulary.confidence === "low") return results;
+  if (!vocabulary || vocabulary.status !== "assessed" || vocabulary.confidence === "low") return results;
 
   const blend = 0.25;
   return results.map((result) => {
     if (result.dimension === "vocabulary") return result;
     // 未评估维度不得被其他维度的分数"填充" —— 它必须保持 unassessed
-    if (result.status === "unassessed") return result;
+    if (result.status !== "assessed") return result;
     if (!VOCABULARY_FEEDS.includes(result.dimension as Skill)) return result;
     const blended = Math.round(result.adjustedScore * (1 - blend) + vocabulary.adjustedScore * blend);
     return {
@@ -263,34 +254,52 @@ export function applyVocabularyInfluence(results: DimensionResult[]): DimensionR
   });
 }
 
-const WEAKNESS_COPY: Record<
-  DiagnosticDimension,
-  { label: string; detail: (score: number) => string }
-> = {
-  vocabulary: {
-    label: "词汇量与词义辨析",
-    detail: (s) =>
-      `本次诊断词汇正确率约 ${s}%。词汇是阅读、翻译、写作的共同前置能力，优先补词汇的边际收益最高。`,
-  },
-  listening: {
-    label: "听力信息抓取",
-    detail: (s) =>
-      `本次诊断听力正确率约 ${s}%。听力占卷面 35%，是权重最高的两个模块之一，需要固定频次训练。`,
-  },
-  reading: {
-    label: "阅读定位与长难句",
-    detail: (s) =>
-      `本次诊断阅读正确率约 ${s}%。阅读同样占 35%，需重点训练段落主旨定位与长难句拆解。`,
-  },
-  writing: {
-    label: "写作结构与表达",
-    detail: (s) => `本次诊断写作表现约 ${s}%。建议先固定文章结构模板，再补句式和衔接表达。`,
-  },
-  translation: {
-    label: "翻译句式转换",
-    detail: (s) => `本次诊断翻译表现约 ${s}%。问题多集中在中文流水句如何切分为英文从句结构。`,
-  },
+/**
+ * 初诊的写译任务只记录作答。低层 rubric 能检查字面命中，无法判定内容质量。
+ * 保存、重读历史画像和生成建议时均走此转换，原来的作答与题目汇总不变。
+ */
+export function asDiagnosticEvidence(result: DimensionResult): DimensionResult {
+  if (result.dimension !== "writing" && result.dimension !== "translation") return result;
+  return {
+    ...result,
+    status: result.status === "unassessed" ? "unassessed" : "insufficient_evidence",
+    rawScore: 0,
+    adjustedScore: 0,
+    mastery: "unknown",
+    confidence: "low",
+    gradedItems: 0,
+    evidence: result.evidence.map((item) => ({ ...item, correct: null, earnedPoints: 0, maxPoints: 0 })),
+  };
+}
+
+export const DIAGNOSTIC_RECHECK_PERCENT = 60;
+
+const CHECK_NEXT: Record<DiagnosticDimension, string> = {
+  vocabulary: "先核对每道题的上下文或音标，再换一个例句检查是否还会选错。",
+  listening: "换一段没听过的录音，首遍作答后回听关键句。",
+  reading: "这组题来自同一篇文章。先给错题找原文依据，再用另一篇新文章核实。",
+  writing: "请批改者核对立场、论证和表达，再独立改写一段。",
+  translation: "请批改者对照原文检查信息是否完整，再遮住参考答案重译。",
 };
+
+/** 实际答题证据与模型调整值分开。汇总画像没有逐题证据时不能反推题数。 */
+export function objectiveSummary(result: DimensionResult) {
+  if (result.dimension !== "vocabulary" && result.dimension !== "reading") return null;
+  const samples = result.evidence.filter((row) => !row.skipped && row.correct !== null);
+  if (samples.length === 0 || samples.length !== result.gradedItems) return null;
+  const hits = samples.filter((row) => row.correct).length;
+  return { hits, total: samples.length, text: `本次${DIMENSION_LABELS[result.dimension]}答对 ${hits}/${samples.length} 题`, percent: hits * 100 / samples.length };
+}
+
+/** 仅按该项实际作答调整初始顺序，避免词汇混合分遮住阅读失分或造成额外加练。 */
+function practiceSignal(result: DimensionResult) {
+  return objectiveSummary(result)?.percent ?? result.adjustedScore;
+}
+
+/** 逐题写译记录来自初诊的字面检查。日常训练汇总另有自己的能力来源。 */
+function isKeywordSample(result: DimensionResult) {
+  return (result.dimension === "writing" || result.dimension === "translation") && result.evidence.length > 0;
+}
 
 /**
  * 未评估维度的说明条目（不是弱项）。
@@ -316,25 +325,22 @@ export function deriveUnassessedNotices(results: DimensionResult[]): UnassessedN
       affectedSkills: [result.dimension as Skill],
       label: `${DIMENSION_LABELS[result.dimension]}尚未有效评估`,
       detail: result.unassessedReason ?? "该维度当前缺少有效测量手段。",
-      nextStep:
-        "完成正式听力诊断（需要音频素材）后，这里会更新为真实的测量结果与置信度。",
+      nextStep: result.dimension === "listening"
+        ? "用自备六级真题听力录音，首遍连续听完再核对答案。完成整卷后，可在「阶段计划」登记听力答对数。"
+        : CHECK_NEXT[result.dimension],
     }));
 }
 
 export function deriveWeaknesses(results: DimensionResult[]): Weakness[] {
   const weaknesses: Weakness[] = [];
   for (const result of results) {
-    // 门只由 status 把守，不由 confidence 把守。
-    //
-    // 为什么（与三态契约保持一致）：一旦判定为 assessed，就表示"证据已足够支撑方向性结论"。
-    // 此时若因 confidence 低而拒绝生成弱项，会出现自相矛盾的表现：
-    // 维度卡片给出 mastery="weak" 的结论，弱项列表却说"没有识别到弱项"。
-    // 低置信度只影响结论的确定性措辞，不影响结论是否存在。
-    // 证据不足的风险已由上游的充分性判定（insufficient_evidence / unassessed）拦住了。
-    if (result.status !== "assessed") continue;
-    if (result.adjustedScore >= 65) continue;
-    const copy = WEAKNESS_COPY[result.dimension];
-    const severity = result.adjustedScore < 40 ? 3 : result.adjustedScore < 55 ? 2 : 1;
+    if (result.status !== "assessed" || isKeywordSample(result)) continue;
+    const objective = objectiveSummary(result);
+    // 一篇阅读只答两题可显示作答情况，但不据此列为弱项。
+    if (objective && result.confidence === "low") continue;
+    const observed = objective?.percent ?? result.adjustedScore;
+    if (observed >= DIAGNOSTIC_RECHECK_PERCENT) continue;
+    const severity = observed < 40 ? 3 : observed < 55 ? 2 : 1;
     const affectedSkills: Skill[] =
       result.dimension === "vocabulary" ? VOCABULARY_FEEDS : [result.dimension as Skill];
     // 低置信度的弱项保留，但在文案中标注证据强度，避免被当成定论
@@ -344,8 +350,8 @@ export function deriveWeaknesses(results: DimensionResult[]): Weakness[] {
       id: `diag:${result.dimension}`,
       dimension: result.dimension,
       affectedSkills,
-      label: copy.label,
-      detail: `${copy.detail(result.adjustedScore)}${evidenceNote}`,
+      label: `${DIMENSION_LABELS[result.dimension]} · 建议复查`,
+      detail: `${objective?.text ?? "当前估计偏低"}。${CHECK_NEXT[result.dimension]}${evidenceNote}`,
       severity,
       source: "diagnostic",
     });
@@ -385,12 +391,12 @@ export function deriveRecommendations(results: DimensionResult[]): Recommendatio
     // 未评估 / 证据不足：停在官方基准权重。
     // 关键约束：不得把"未知"读成"最差"而加权 —— 那会把 35% 的时间
     // 押在一个从未测量过的模块上，也会让用户以为听力已经被判定为弱项。
-    if (!result || result.status === "unassessed" || result.confidence === "low") {
+    if (!result || result.status !== "assessed" || result.confidence === "low" || isKeywordSample(result)) {
       raw.set(skill, base);
       continue;
     }
 
-    const gap = 60 - result.adjustedScore;
+    const gap = DIAGNOSTIC_RECHECK_PERCENT - practiceSignal(result);
     if (gap > 0) {
       weak.add(skill);
       raw.set(skill, base * (1 + Math.min(gap / 100, 0.5)));
@@ -416,16 +422,18 @@ function buildRecommendation(
 ): Recommendation {
   const base = SKILL_WEIGHTS[skill];
   let reason: string;
+  const basis = `以卷面占比 ${Math.round(base * 100)}% 为起点`;
   if (result?.status === "unassessed") {
-    reason =
-      `该模块占卷面 ${Math.round(base * 100)}%，但当前缺少有效测量手段，尚未评估。` +
-      `先按官方权重保留时间，等正式诊断后可再调整。`;
-  } else if (!result || result.confidence === "low") {
-    reason = `证据不足，先按官方分值权重（${Math.round(base * 100)}%）建立基线。`;
+    reason = `本次尚未评估该项，${basis}，不按弱项加练。`;
+  } else if (!result || result.status !== "assessed" || result.confidence === "low" || isKeywordSample(result)) {
+    const cause = skill === "writing" || skill === "translation" ? "写译质量需要人工复核" : "有效题量较少";
+    reason = `${cause}，${basis}，不额外加练。`;
   } else if (isWeak) {
-    reason = `诊断显示该模块偏弱（${result.adjustedScore}）且占卷面 ${Math.round(base * 100)}%，提高训练占比。`;
+    const summary = objectiveSummary(result);
+    reason = summary ? `${summary.text}，低于初诊练习参考线 ${DIAGNOSTIC_RECHECK_PERCENT}%，建议先用新题复查。`
+      : `当前练习估计偏弱，${basis}，暂时增加练习比重。`;
   } else {
-    reason = `诊断显示该模块相对稳固（${result.adjustedScore}），保持官方权重做维持性训练。`;
+    reason = `${basis}，本次不额外加练。请用新题继续检验。`;
   }
   return {
     skill,
