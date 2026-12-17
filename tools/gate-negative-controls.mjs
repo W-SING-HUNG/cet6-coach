@@ -975,8 +975,8 @@ function expectPlanted(planted, original) {
   function makeAuditTree(mutate) {
     const scratch = createTempDir("audit-ctl-").path;
     gitIn(scratch, ["init", "-q"]);
-    gitIn(scratch, ["config", "user.email", "maintainer@users.noreply.github.com"]);
-    gitIn(scratch, ["config", "user.name", "CET6 Coach Maintainer"]);
+    gitIn(scratch, ["config", "user.email", "fixture@example.invalid"]);
+    gitIn(scratch, ["config", "user.name", "Fixture"]);
     gitIn(scratch, ["config", "commit.gpgsign", "false"]);
     writeFileSync(join(scratch, "README.md"), "# synthetic\n", "utf8");
     gitIn(scratch, ["add", "-A"]);
@@ -991,6 +991,24 @@ function expectPlanted(planted, original) {
     const { exitCode } = runObjectAudit(scratch);
     check("control 22: audit ACCEPTS a single-branch single-root repository", exitCode === 0, `exit ${exitCode}`);
     rmSync(scratch, { recursive: true, force: true });
+  }
+
+  // Verify both sides of the GitHub account ID check in isolated repositories.
+  for (const [prefix, valid] of [["12345+fixture", true], ["fixture", false]]) {
+    const scratch = makeAuditTree((dir) => {
+      gitIn(dir, ["config", "user.email", prefix + "@users.noreply.github.com"]);
+      gitIn(dir, ["commit", "-q", "--allow-empty", "-m", "Update documentation"]);
+    });
+    try {
+      const { exitCode, output } = runObjectAudit(scratch);
+      check(
+        valid ? "audit accepts a numbered GitHub address" : "audit rejects a bare GitHub alias",
+        valid ? exitCode === 0 : exitCode !== 0 && output.includes("numeric account ID"),
+        `exit ${exitCode}`,
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   }
 
   // 23: an orphan branch that is not an ancestor of HEAD must be rejected.
@@ -1036,8 +1054,8 @@ function expectPlanted(planted, original) {
     const dir = createTempDir("audit-exempt-").path;
     try {
       gitIn(dir, ["init", "-q"]);
-      gitIn(dir, ["config", "user.email", "maintainer@users.noreply.github.com"]);
-      gitIn(dir, ["config", "user.name", "CET6 Coach Maintainer"]);
+      gitIn(dir, ["config", "user.email", "fixture@example.invalid"]);
+      gitIn(dir, ["config", "user.name", "Fixture"]);
       gitIn(dir, ["config", "commit.gpgsign", "false"]);
       mkdirSync(join(dir, "tools"), { recursive: true });
       /*

@@ -434,14 +434,11 @@ const COMPLETENESS = (() => {
    */
   const ACCEPTED_LEGACY = new Map([
     [
-      "c97db4b88cf63b30132516a6328189c749442c9a",
+      "e5af9622c22b3f7f06de5d97aceaa39c3a0a3b7a",
       new Map([
         [
           "03ee2f92ce0f2edd8e929c0e3e6ed4e818e3b0931ebd2f0e2462322de6b9fd21",
-          "merge commit already published before this rule existed; the Owner chose to " +
-            "keep the public history rather than rewrite it, so this token cannot be removed " +
-            "without a force-push. Recorded as a digest so the file itself stays free of the " +
-            "material, and so the rule remains enabled for every other commit and token.",
+          "Exact digest for the published merge of pull request #3.",
         ],
       ]),
     ],
@@ -479,7 +476,12 @@ const COMPLETENESS = (() => {
      * commit — a second code, a reworded variant, a different verdict — is still
      * refused, which is the behaviour the comment promised all along.
      */
-    const acceptedTokens = ACCEPTED_LEGACY.get(sha);
+    // Some remote branches still point to the original merge. Both objects
+    // have the same message, and only the current one satisfies the presence check.
+    const canonicalSha = sha === "c97db4b88cf63b30132516a6328189c749442c9a"
+      ? "e5af9622c22b3f7f06de5d97aceaa39c3a0a3b7a"
+      : sha;
+    const acceptedTokens = ACCEPTED_LEGACY.get(canonicalSha);
     for (const finding of findInternalStatusCodes(body)) {
       if (acceptedTokens?.has(digestToken(finding.token))) {
         seenLegacy.add(`${sha}\u0000${finding.token}`);

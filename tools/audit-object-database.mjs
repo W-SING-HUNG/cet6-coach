@@ -760,6 +760,10 @@ function record(id, title, violations, note = "") {
     }
     const address = /<([^>]+)>$/.exec(identity)?.[1] ?? "";
     const isNoreply = NOREPLY_ADDRESS.test(identity);
+    // A bare role name can resolve to an unrelated GitHub account.
+    if (isNoreply && !/^[1-9]\d*\+[^@\s]+@users\.noreply\.github\.com$/i.test(address)) {
+      violations.push({ file: "(identity)", category: "Use the GitHub noreply address with the numeric account ID" });
+    }
     const isSynthetic = /@(?:example\.(?:com|invalid|org)|localhost)$/i.test(address);
     const isPlatformCommitter = PLATFORM_MERGE_COMMITTER.test(identity);
     if (address !== "" && !isNoreply && !isSynthetic && !isPlatformCommitter) {
