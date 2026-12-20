@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { ClipboardCheck, ListChecks, Pencil, Plus, Timer, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useRunningMock } from "@/components/study-timer";
+import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
@@ -30,8 +32,8 @@ const checks = [
 ] as const;
 
 export function MockForm({
-  today, cycleId, startOn, endOn, results, taskId, elapsedMinutes, initialDate, maintenanceDate,
-}: MockProps & { taskId?: string; elapsedMinutes?: number; initialDate?: string; maintenanceDate?: string }) {
+  today, cycleId, startOn, endOn, results, taskId, elapsedMinutes, initialDate, maintenanceDate, onSaved,
+}: MockProps & { onSaved?: () => void; taskId?: string; elapsedMinutes?: number; initialDate?: string; maintenanceDate?: string }) {
   const id = useId();
   const lastDate = today < endOn ? today : endOn;
   const [date, setDate] = useState(taskId ? today : initialDate ?? lastDate);
@@ -39,6 +41,10 @@ export function MockForm({
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const live = useRunningMock();
+  const mustFinish = !!live && date === today;
+  const [dirty, setDirty] = useState(false);
+  useDraftGuard(dirty && !pending && !saved);
   const prior = results.find((item) => item.cycleId === cycleId && item.date === date);
   if (lastDate < startOn || (taskId && today > endOn)) return null;
 
@@ -48,7 +54,7 @@ export function MockForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || mustFinish) return;
     const fields = new FormData(event.currentTarget);
     const numberOf = (key: string) => {
       const raw = fields.get(key);
@@ -76,6 +82,7 @@ export function MockForm({
         if (result.ok) {
           setMinutes(null);
           setSaved(true);
+          onSaved?.();
         } else setError(result.error);
       } catch {
         setError("暂时无法确认保存结果。请刷新后查看整卷记录。");
@@ -85,7 +92,11 @@ export function MockForm({
 
   return (
     <form className="@container min-w-0 space-y-4 text-sm" onSubmit={submit}
-      onChange={() => { setError(""); setSaved(false); }}>
+      onChange={() => { setError(""); setSaved(false); setDirty(true); }}>
+      {mustFinish && <Notice tone="warn">
+        今天的模考还在计时，请停笔后再登记。
+        <Link className="ml-2 underline" href={"/practice/" + encodeURIComponent(live.id)}>回到模考</Link>
+      </Notice>}
       <p className="leading-relaxed text-content-soft">
         用自备真题和原版音频做完整卷，再对照答案。只记录答对的题数和实际作答时间，批改时间另算。
       </p>
@@ -152,11 +163,11 @@ export function MockForm({
         <Notice tone="success">
           整卷记录已保存。
           <Link href="/today" className="ml-2 font-medium underline">返回今日</Link>
-          <Link href={maintenanceDate ? "/plan#maintenance" : taskId ? "/plan#mock-log" : "#mock-comparison"}
+          <Link href={maintenanceDate ? "/plan#maintenance" : taskId ? "/plan/mocks" : "#mock-comparison"}
             className="ml-3 font-medium underline">{maintenanceDate ? "查看维持计划" : "查看整卷对照"}</Link>
         </Notice>
       ) : null}
-      <Button type="submit" loading={pending} loadingText="正在保存…" size="lg">
+      <Button type="submit" disabled={mustFinish} loading={pending} loadingText="正在保存…" size="lg">
         {prior ? "保存订正" : "保存整卷记录"}
       </Button>
     </form>
@@ -217,6 +228,7 @@ export function MockLog(props: MockProps & {
   const standard = mockStandard(props.targetScore);
   const [editing, setEditing] = useState<string | null>(null);
   const editor = useRef<HTMLDivElement>(null);
+  const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {
     if (editing) {
       editor.current?.focus({ preventScroll: true });
@@ -234,49 +246,52 @@ export function MockLog(props: MockProps & {
         {today >= startOn ? (
           <Button variant={editing ? "secondary" : "primary"} aria-expanded={editing !== null} aria-controls="mock-form"
             icon={editing ? <X className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
-            onClick={() => setEditing(editing ? null : today < endOn ? today : endOn)}>
+            onClick={() => { setJustSaved(false); setEditing(editing ? null : today < endOn ? today : endOn); }}>
             {editing ? "收起表单" : "登记整卷"}
           </Button>
         ) : null}
       </div>
       <div id="mock-form" ref={editor} tabIndex={-1} role="group" aria-label="登记或订正整卷" hidden={!editing}
         className="scroll-mt-24 rounded-md border border-edge bg-surface p-3 sm:p-5">
-        {editing ? <MockForm key={editing} {...props} initialDate={editing} /> : null}
+        {editing ? <MockForm key={editing} {...props} initialDate={editing} onSaved={() => { setEditing(null); setJustSaved(true); }} /> : null}
       </div>
-      <p id="mock-comparison" tabIndex={-1} className="scroll-mt-24 text-sm leading-relaxed text-content-soft">
-        {props.checkpointStart ? `验收看 ${formatDisplayDate(windowStart)} 至 ${formatDisplayDate(endOn)} 的最后两次整卷记录，需用不同的新卷，至少相隔 ${MOCK_STANDARD.gapDays} 天。` : null}
-        每份独立完成四部分，总用时 {standard.minMinutes}–{standard.maxMinutes} 分钟，听力至少答对 {standard.listening}/25，阅读至少答对 {standard.reading}/30，写作和翻译都通过复核。
-        按当前目标复核自报成绩，无法换算为正式考试分数。
-      </p>
-      <Notice tone={ready ? "success" : "info"} title={ready ? "本轮两次整卷验收均达标" : `最近两份中单卷达标 ${qualifying}/2`}>
-        {today > endOn && ready ? "寒假验收结果已保留。最新复测和练习量请看开学维持计划。" : message}
-      </Notice>
-      {today <= endOn ? <NextDrill guidance={props.guidance} /> : null}
-      {records.length ? (
-        <ul className="divide-y divide-edge border-y border-edge">
-          {records.map((item) => (
-            <li key={item.date} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <div className="min-w-0 text-sm leading-relaxed">
-                <p className="text-[13px] text-content-soft">{item.date} · {!props.checkpointStart || item.date < windowStart ? "前期练习" : "验收期"} · {item.elapsedMinutes} 分钟</p>
-                <h3 className="break-words font-medium text-content">{item.paper}</h3>
-                <p className="tabular text-content">听力 {item.listening}/25 · 阅读 {item.reading}/30</p>
-                <p className="text-[13px] text-content-soft">
-                  {item.fresh ? "新卷" : "已接触过"} · {item.strict ? "按考试要求完成" : "未按考试要求完成"} ·
-                  作文{item.writingPassed ? "已通过" : "未确认通过"} · 翻译{item.translationPassed ? "已通过" : "未确认通过"}
-                  {item.reviewFailed ? " · 已收到未通过的反馈" : null}
-                  {item.reviewFailed ? " · 已确认有未通过项" : null}
-                </p>
-                <RecordCheck date={item.date} assessment={props.assessment} waiting={isAwaitingReview(item, records, props.targetScore)} />
-              </div>
-              <Button variant="secondary" aria-label={`订正 ${item.date} 的记录`} aria-controls="mock-form"
-                icon={<Pencil className="size-3.5" aria-hidden />} onClick={() => {
-                  if (editing === item.date) editor.current?.focus();
-                  else setEditing(item.date);
-                }}>订正</Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <div hidden={!!editing} className="space-y-4">
+        {justSaved && <Notice tone="success">整卷记录已保存，验收结果已更新。</Notice>}
+        <p id="mock-comparison" tabIndex={-1} className="scroll-mt-24 text-sm leading-relaxed text-content-soft">
+          {props.checkpointStart ? `验收看 ${formatDisplayDate(windowStart)} 至 ${formatDisplayDate(endOn)} 的最后两次整卷记录，需用不同的新卷，至少相隔 ${MOCK_STANDARD.gapDays} 天。` : null}
+          每份独立完成四部分，总用时 {standard.minMinutes}–{standard.maxMinutes} 分钟，听力至少答对 {standard.listening}/25，阅读至少答对 {standard.reading}/30，写作和翻译都通过复核。
+          按当前目标复核自报成绩，无法换算为正式考试分数。
+        </p>
+        <Notice tone={ready ? "success" : "info"} title={ready ? "本轮两次整卷验收均达标" : `最近两份中单卷达标 ${qualifying}/2`}>
+          {today > endOn && ready ? "寒假验收结果已保留。最新复测和练习量请看开学维持计划。" : message}
+        </Notice>
+        {today <= endOn ? <NextDrill guidance={props.guidance} /> : null}
+        {records.length ? (
+          <ul className="divide-y divide-edge border-y border-edge">
+            {records.map((item) => (
+              <li key={item.date} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="min-w-0 text-sm leading-relaxed">
+                  <p className="text-[13px] text-content-soft">{item.date} · {!props.checkpointStart || item.date < windowStart ? "前期练习" : "验收期"} · {item.elapsedMinutes} 分钟</p>
+                  <h3 className="break-words font-medium text-content">{item.paper}</h3>
+                  <p className="tabular text-content">听力 {item.listening}/25 · 阅读 {item.reading}/30</p>
+                  <p className="text-[13px] text-content-soft">
+                    {item.fresh ? "新卷" : "已接触过"} · {item.strict ? "按考试要求完成" : "未按考试要求完成"} ·
+                    作文{item.writingPassed ? "已通过" : "未确认通过"} · 翻译{item.translationPassed ? "已通过" : "未确认通过"}
+                    {item.reviewFailed ? " · 已收到未通过的反馈" : null}
+                    {item.reviewFailed ? " · 已确认有未通过项" : null}
+                  </p>
+                  <RecordCheck date={item.date} assessment={props.assessment} waiting={isAwaitingReview(item, records, props.targetScore)} />
+                </div>
+                <Button variant="secondary" aria-label={`订正 ${item.date} 的记录`} aria-controls="mock-form"
+                  icon={<Pencil className="size-3.5" aria-hidden />} onClick={() => {
+                    if (editing === item.date) editor.current?.focus();
+                    else { setJustSaved(false); setEditing(item.date); }
+                  }}>订正</Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </Panel>
   );
 }

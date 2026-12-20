@@ -4,8 +4,9 @@ import { WRITTEN_EXAM_DURATION_MINUTES } from "./paper";
 import { isAwaitingReview, isMockCandidate, mockLimitations, MOCK_STANDARD } from "./full-mock";
 import type { PlannedTask } from "./planner";
 import type { StudyCycleCalendar, StudyCyclePhaseKind } from "./study-cycle";
-import type { Skill } from "./types";
+import { SKILLS, type Skill } from "./types";
 import { mockGuidance } from "./mock-guidance";
+import { continuationTask, drillSplit, type DrillContext } from "./drill-work";
 export { mockFocus } from "./mock-guidance";
 export { isTimedMock } from "./full-mock";
 
@@ -162,6 +163,7 @@ export function intensiveTasks(input: {
   targetScore?: number;
   recallDue?: boolean;
   recallCount?: number;
+  context?: DrillContext;
   done: StudyTask[];
   reviews: PlannedTask[];
   readingTask: PlannedTask | null;
@@ -216,28 +218,41 @@ export function intensiveTasks(input: {
   const dayMinutes = calendar.days.find((day) => day.date === today)?.availableMinutes ?? input.budget;
   function train(skill: Skill, minutes: number) {
     if (completed.has(skill)) return;
+    const resume = input.context?.resume[skill];
+    if (resume) {
+      const task = continuationTask(skill, resume, minutes);
+      tasks.push(task);
+      left -= task.estimatedMinutes;
+      completed.add(skill);
+      return;
+    }
     if (skill === "reading" && readingTask && readingTask.estimatedMinutes <= minutes) {
       tasks.push(readingTask);
       left -= readingTask.estimatedMinutes;
       completed.add(skill);
       return;
     }
-    const short = minutes < 30;
+    const usable = drillSplit(minutes).practice;
+    const short = usable < (skill === "reading" || skill === "listening" ? 20 : 30);
     const prompt = {
       listening: short ? "选一小段录音，先盲听并作答。核对原文后重听关键句，合上原文复述。"
         : listening[index % listening.length],
       reading: short ? "选一到三道阅读题，先独立作答。标出原文依据，再说出一个干扰项错在哪里。"
         : reading[index % reading.length],
-      writing: short ? "选一道作文题，写出一句主张和一个具体例子。检查例子能否支持主张，再改写不清楚的句子。"
+      writing: short ? usable >= 15 ? "审题、列出两条理由，独立写一个主体段。检查证据是否具体，再改写一句。"
+        : "选一道作文题，写出一句主张和一个具体例子。检查例子能否支持主张，再改写不清楚的句子。"
         : "用一道新题，30 分钟独立写 150–200 词。重点检查" + writingChecks[index % writingChecks.length],
-      translation: short ? "挑一个中文长句，拆出主干和修饰语。独立译成英文，再核对漏译和搭配。"
+      translation: short ? usable >= 15 ? "选同一段里的两到三句，独立翻译。核对漏译、时态与句间衔接，重译最难的一句。"
+        : "挑一个中文长句，拆出主干和修饰语。独立译成英文，再核对漏译和搭配。"
         : "选一段未做过的汉译英，30 分钟独立完成。重点练习" + translationChecks[index % translationChecks.length],
     }[skill];
     const title = { listening: "听力 · 首听与精听", reading: "阅读 · 限时与定位", writing: "写作 · 独立输出", translation: "翻译 · 限时汉译英" }[skill];
     const strategy = skill === "listening" || skill === "reading" ? guidance.strategies?.[skill] : null;
     const reason = skill === priority ? guidance.reason : "";
     const plan = strategy ? strategy.change + strategy.method : prompt;
-    add(skill, skill, title, minutes, reason + (short ? "今天只练一小段。" : minutes > 60 ? "分两段练，中间休息几分钟，休息不计入练习时间。" : "") + plan);
+    const slower = input.context?.extra[skill];
+    const pace = slower ? "最近几次这项常用时较长，先保证核对时间，做不完可以续练。" : "";
+    add(skill, skill, title, minutes, reason + pace + (short ? "今天只练一小段。" : "") + plan);
   }
   if (left >= 90) add("recall", "reading", "闭卷回忆与错词复现", 15,
     "用自己的错题本遮住答案复做。暂时没有错题时，选 5 个最近学过的表达，不看例句造句，最后核对用法。");
@@ -255,6 +270,14 @@ export function intensiveTasks(input: {
     skills.unshift(priority, other[index % other.length]);
   }
   if (dayMinutes >= 210) skills.push(output === "writing" ? "translation" : "writing");
+  // 先处理最早的停点，同日优先订正。每天只提升一个科目的顺序，保留轮换机会。
+  const unfinished = SKILLS.filter(skill => input.context?.resume[skill] && !completed.has(skill))
+    .sort((a, b) => {
+      const first = input.context!.resume[a]!;
+      const second = input.context!.resume[b]!;
+      return first.date.localeCompare(second.date) || Number(second.stage === "review") - Number(first.stage === "review");
+    });
+  if (unfinished[0]) skills.unshift(unfinished[0]);
   const count = left >= 120 ? 4 : left >= 35 ? 3 : left >= 20 ? 2 : 1;
   const pending = [...new Set(skills)].filter((skill) => !completed.has(skill)).slice(0, count);
   // 用扣除已练和复习后的余额分配。下一项至少留 10 分钟，够用时再给订正留 5 分钟。
@@ -264,12 +287,16 @@ export function intensiveTasks(input: {
     const share = Math.ceil((left - reserve) / remaining / 5) * 5;
     const limit = left - reserve - 10 * (remaining - 1);
     const inputSkill = skill === "listening" || skill === "reading";
-    const minutes = dayMinutes >= 150 ? (inputSkill ? 45 : 35) : dayMinutes >= 105 ? 30 : 20;
+    const minutes = inputSkill ? (dayMinutes >= 150 ? 45 : dayMinutes >= 105 ? 30 : 20)
+      : dayMinutes >= 105 ? 40 : 20;
     const strategy = inputSkill ? guidance.strategies?.[skill] : null;
     const need = strategy?.level === "rebuild" ? 20 : strategy?.level === "bridge" ? 15 : strategy?.repeat ? 10 : 5;
     // 留出其他科目的时间。小预算也用分档练法，不把缺口换算成需加班的时间。
     const extra = strategy ? Math.min(need, dayMinutes >= 180 ? 20 : dayMinutes >= 105 ? 10 : 5) : 0;
-    train(skill, Math.min(limit, Math.min(share, minutes) + extra));
+    const pace = input.context?.extra[skill] ?? 0;
+    // 有余量才练整篇写译，30 分钟输出之外另留 10 分钟复盘。
+    const slot = !inputSkill && share >= 35 && limit >= 40 ? 40 : share;
+    train(skill, Math.min(limit, Math.min(slot, minutes) + extra + pace));
   }
   add("correction", focus ?? output, "订正与隔天复做准备", Math.min(left, 55),
     (focus ? "对照本次新题与上次的同类错题，检查失误有没有重复。" : "") +

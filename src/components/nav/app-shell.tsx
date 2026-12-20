@@ -1,5 +1,6 @@
 "use client";
 
+import { ActiveClock } from "@/components/study-timer";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -51,7 +52,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const shell = shellKindOf(pathname);
   const diagnostic = pathname.startsWith("/diagnostic");
   const setup = pathname === "/onboarding";
-  const showNav = shell !== "immersive" && !diagnostic && !setup;
+  const training = (/^\/practice\/[^/]+$/.test(pathname) && !["/practice/coach", "/practice/courses", "/practice/papers"].includes(pathname))
+    || pathname.startsWith("/review/reading/") || pathname.startsWith("/practice/coach/");
+  const showNav = shell !== "immersive" && !diagnostic && !setup && !training;
   return (
     <div data-shell={shell} className={cn("flex min-h-dvh flex-col bg-surface", setup && "setup-shell")}>
       <a
@@ -71,6 +74,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
       )}
+      {showNav && <ActiveClock />}
       {diagnostic && <div className="flex justify-center pt-5 sm:pt-7"><Brand /></div>}
       <main id="main" className={cn("app-canvas flex-1", shell === "immersive" && "min-h-0")}>
         {children}

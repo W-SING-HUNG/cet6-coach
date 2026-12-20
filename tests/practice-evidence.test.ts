@@ -4,6 +4,7 @@ import { createTestDb } from "@/db/client";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
 import { submitTask } from "@/services/practice";
+import { getTodayView } from "@/services/plan";
 
 const writing = WRITING_PROMPTS[0];
 const translation = TRANSLATION_PROMPTS[0];
@@ -31,6 +32,19 @@ function setup(db: ReturnType<typeof createTestDb>) {
 }
 
 describe("本地写译只提供可核实的对照", () => {
+  it("写作花去当天全部时间时，移走未开始的任务并保留原始用时", async () => {
+    using db = createTestDb();
+    const { repos, owner, essay } = setup(db);
+    const submission = { taskId: essay, writing: "It takes time to develop a clear argument." };
+    expect((await submitTask(repos, owner, { ...submission, elapsedMinutes: 0 })).ok).toBe(false);
+    expect((await submitTask(repos, owner, { ...submission, elapsedMinutes: 60 })).ok).toBe(true);
+    const view = getTodayView(repos, owner, "2027-01-19");
+    expect(view.nextTask).toBeNull();
+    expect(view.completedMinutes).toBe(60);
+    expect(view.plannedMinutes).toBe(60);
+    expect(repos.records.getSkillEvidence(owner)).toEqual({});
+  });
+
   it("作文堆满字数和连接词也不能得到能力分、对错证据或弱项", async () => {
     using db = createTestDb();
     const { repos, owner, essay } = setup(db);

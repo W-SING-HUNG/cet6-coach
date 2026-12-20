@@ -7,6 +7,8 @@ import { listCourseCompanionViews } from "@/services/course-companion";
 import { coursesDirDisplayLabel } from "@/content/paper/paths";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { InstallGuide, ReturnToPractice } from "../library-ui";
+import { VideoShelf } from "./video-shelf";
+import { todayISO } from "@/lib/date";
 
 export const metadata = { title: "课程" };
 export const dynamic = "force-dynamic";
@@ -34,12 +36,16 @@ export default async function CoursesPage() {
       <ReturnToPractice />
       <PageHeader
         title="课程材料"
-        lead="按课程查看材料和阅读记录。点「看这段」后才会读取正文。"
+        lead="按科目找视频，或查看已安装的课程包与阅读记录。"
       />
+      <VideoShelf history={repos.records.listGuidedNotes(state.profile.id, "0001-01-01", todayISO())} />
 
       {views.length === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
-          <InstallGuide kind="course" directory={coursesDirDisplayLabel()} />
+          <details>
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-content">其他课程包 · 安装说明</summary>
+            <InstallGuide kind="course" directory={coursesDirDisplayLabel()} />
+          </details>
           <Panel>
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <BookOpenCheck aria-hidden className="size-5 text-accent" />直接练习
@@ -93,7 +99,7 @@ export default async function CoursesPage() {
         </ul>
       )}
 
-      <Panel className="bg-surface">
+      {views.length > 0 && <Panel className="bg-surface">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-content">
           <FileStack className="size-4 text-content-faint" />
           为什么正文要一段一段点开
@@ -101,7 +107,7 @@ export default async function CoursesPage() {
         <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
           你选择段落后，软件会在本机记录阅读请求。若某段涉及模考保留卷，先核对提示，再决定是否查看。
         </p>
-      </Panel>
+      </Panel>}
     </div>
   );
 }

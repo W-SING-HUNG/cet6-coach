@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowDown, ArrowRight, CalendarDays, CalendarRange, Check, ChevronDown, ClipboardCheck, Flag, Route } from "lucide-react";
+import { ArrowRight, CalendarDays, CalendarRange, Check, ChevronDown, ClipboardCheck, Flag, Route } from "lucide-react";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { examGapLabel } from "@/domain/study-cycle";
 import { formatDisplayDate, todayISO } from "@/lib/date";
@@ -14,7 +14,6 @@ import { getRecallSummary } from "@/services/drill-reminders";
 import { RecallLink } from "@/components/learning-brief";
 import { DayTime } from "./day-time";
 import { StartCycle } from "./start-cycle";
-import { MockLog } from "./mock-log";
 import { MockSchedule, TermPlan } from "./mock-schedule";
 
 export const dynamic = "force-dynamic";
@@ -63,11 +62,11 @@ export default async function PlanPage() {
       <PageHeader
         title="六级阶段计划"
         aside={view?.intensive ? (
-          <a href="#mock-log" className="group inline-flex min-h-11 items-center gap-2 rounded-sm border border-edge bg-surface-raised px-4 text-sm font-medium text-accent transition-colors hover:border-accent">
+          <Link href="/plan/mocks" className="group inline-flex min-h-11 items-center gap-2 rounded-sm border border-edge bg-surface-raised px-4 text-sm font-medium text-accent transition-colors hover:border-accent">
             <ClipboardCheck className="size-4" aria-hidden />
             {upcoming ? "查看整卷验收标准" : "登记与核对整卷"}
-            <ArrowDown className="size-4 transition-transform motion-safe:group-hover:translate-y-0.5" aria-hidden />
-          </a>
+            <ArrowRight className="size-4 transition-transform motion-safe:group-hover:translate-x-0.5" aria-hidden />
+          </Link>
         ) : null}
         lead={canceled ? "原计划开始时已到考期，自动排课已暂停。请重新选一个开始日期。" :
           view ? undefined : "寒假强化覆盖听力、阅读、写作和翻译。选好起止日期，每天从「今日」开始。休息和漏学都不会推迟截止日。"}
@@ -108,12 +107,7 @@ export default async function PlanPage() {
               </div>
             ) : <ReadingComparison view={view} />}
           </div>
-          {view.intensive ? (
-            <MockLog today={today} cycleId={view.intensive.cycleId} startOn={view.calendar.startOn}
-              targetScore={goal?.targetScore} assessment={view.intensive.assessment} guidance={view.intensive.guidance}
-              checkpointStart={view.calendar.phases.find((phase) => phase.kind === "checkpoint")?.startOn ?? null}
-              endOn={view.calendar.endOn} results={view.intensive.results} />
-          ) : null}
+
         </>
       ) : null}
       {!upcoming && setup ? (
@@ -142,7 +136,7 @@ function CycleStatus({ view, today, examDate }: { view: StudyCycleView; today: s
   const next = hideAction ? null : action ?? (active && !resting ? { href: "/today", label: "去今日计划" } : null);
 
   return (
-    <Panel aria-labelledby="cycle-status" className="grid items-center gap-5 sm:p-6 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
+    <Panel aria-labelledby="cycle-status" className="cycle-overview grid items-center gap-5 sm:p-6 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 id="cycle-status" className="flex items-center gap-2 text-xl font-semibold text-content">
@@ -253,17 +247,19 @@ function PhaseList({ view }: { view: StudyCycleView }) {
                   {milestoneLabels[milestone.status]}
                 </span>
               </div>
-              <p className="mt-1 text-[13px] text-content-soft">
+              <details open={current || milestone.status === "missed"} className="mt-1">
+              <summary className="min-h-10 cursor-pointer py-2 text-[13px] text-content-soft hover:text-accent">
                 {formatDisplayDate(phase.startOn)}
                 {phase.startOn === phase.endOn ? null : ` 至 ${formatDisplayDate(phase.endOn)}`}
                 {" · "}可用 {minutesLabel(phase.availableMinutes)}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-content-soft">{milestone.target}</p>
+              </summary>
+              <p className="text-sm leading-relaxed text-content-soft">{milestone.target}</p>
               {milestone.status !== "upcoming" ? (
                 <p className="mt-1 text-[13px] leading-relaxed text-content-soft">
                   {milestone.progress} · 已记录 {minutesLabel(activity.recordedMinutes)}
                 </p>
               ) : null}
+              </details>
             </li>
           );
         })}

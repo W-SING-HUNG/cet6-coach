@@ -30,6 +30,7 @@ test("原创短课从练习进入，先答后讲，换题、刷新和进度统�
   await expect(panel.getByText("本轮答对 1 / 2 题")).toBeVisible();
   await expect(panel.getByRole("button", { name: /换一句/ })).toHaveCount(0);
   await page.goto("/progress");
+  await page.getByRole("link", { name: "训练记录", exact: true }).click();
   await expect(page.getByRole("region", { name: "短课进度" })).toContainText("通过两轮复练 0 / 30 课");
   await expectNoHorizontalOverflow(page, "短课进度");
   expect(pageErrors).toEqual([]);

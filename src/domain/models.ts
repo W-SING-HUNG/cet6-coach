@@ -283,6 +283,13 @@ export interface NotePlan {
 export interface TaskContentRef {
   contentType: import("./types").TaskContentType;
   contentId: string;
+  /** 计划中的续练起点和本次新保存的停留位置分开，交完后可独立回看。 */
+  continuation?: import("./drill-work").Continuation;
+  resume?: import("./drill-work").ResumePoint;
+  bookmark?: import("./drill-work").Bookmark;
+  audio?: import("./drill-work").ListeningCue;
+  readingMinutes?: number;
+  readingRunId?: string;
   /** 仅已完成的闭卷练习使用。空数组表示没有核对笔记，旧版记录无此字段。 */
   recalledTaskIds?: string[];
   notePlan?: NotePlan;

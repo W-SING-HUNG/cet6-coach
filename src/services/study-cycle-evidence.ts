@@ -56,7 +56,7 @@ export function getStudyCycleEvidence(
     for (const day of activity) {
       if (day.date < startOn || day.date > endOn) continue;
       const paper = readingDays.get(day.date);
-      recordedMinutes += day.minutes + Math.round((paper?.durationSeconds ?? 0) / 60);
+      recordedMinutes += day.minutes + (paper?.minutes ?? 0);
       completedTasks += day.tasksCompleted;
       if (day.sessions > 0 || day.tasksCompleted > 0 || paper) {
         activeDays++;

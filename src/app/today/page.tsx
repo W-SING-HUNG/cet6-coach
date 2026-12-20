@@ -24,6 +24,7 @@ import { TaskList } from "./task-list";
 import { TimeAdjuster } from "./time-adjuster";
 import { WeekPulse } from "./week-pulse";
 import { cn, minutesLabel } from "@/lib/utils";
+import { drillSkill, splitLabel } from "@/domain/drill-work";
 
 export const metadata = { title: "今日" };
 export const dynamic = "force-dynamic";
@@ -81,8 +82,7 @@ export default async function TodayPage() {
           <section aria-label="接下来做什么" aria-live="polite">
             <PrimaryAction view={view} restMessage={restMessage} />
           </section>
-          {recall?.due ? <RecallLink summary={recall} /> : null}
-          <StudyCycleSummary cycle={cycle} resting={restDay} />
+
         </div>
 
         <div className="contents lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
@@ -127,7 +127,9 @@ export default async function TodayPage() {
           {!restDay ? view.warnings.map((warning) => (
             <Notice key={warning} tone="warn">{warning}</Notice>
           )) : null}
+          {recall?.due ? <RecallLink summary={recall} /> : null}
           {view.tasks.length > 0 ? <DailyTasks view={view} /> : null}
+          <StudyCycleSummary cycle={cycle} resting={restDay} />
           {tip ? <PaperTip tip={tip} /> : showExtra && !recall?.due ? (
             <CoachPick home={coachHome(repos, state.profile.id, today, state.skillProfile)} source="today" />
           ) : null}
@@ -138,6 +140,8 @@ export default async function TodayPage() {
 }
 
 function DailyTasks({ view }: { view: TodayView }) {
+  const earlier = view.tasks.filter(t => t.task.contentRef?.resume && !t.waitingToResume);
+  const visible = view.tasks.filter(t => !t.task.contentRef?.resume || t.waitingToResume);
   return (
     <Panel className="px-0 py-0 sm:px-0 sm:py-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-4 sm:px-6">
@@ -150,10 +154,12 @@ function DailyTasks({ view }: { view: TodayView }) {
       </div>
       <TaskList
         nextTaskId={view.nextTask?.task.id ?? null}
-        tasks={view.tasks.map((item) => ({
+        tasks={visible.map((item) => ({
           id: item.task.id,
           title: item.displayTitle,
           rationale: item.task.rationale,
+          carryover: item.task.title.startsWith("补做：") || Boolean(item.task.contentRef?.continuation),
+          drillId: item.task.kind === "guided_drill" ? item.task.contentRef?.contentId : undefined,
           priority: item.task.priority,
           skill: item.task.skill,
           kind: item.task.kind,
@@ -165,6 +171,10 @@ function DailyTasks({ view }: { view: TodayView }) {
           href: plannedTaskHref(item),
           isRealPaperReading: item.isRealPaperReading,
           isReadingRetest: item.task.contentRef?.contentType === "reading_retest",
+          paused: item.waitingToResume,
+          earlier: item.task.contentRef?.continuation ? earlier
+            .filter(t => t.task.contentRef?.contentId === item.task.contentRef?.contentId)
+            .map(t => ({ href: plannedTaskHref(t), minutes: t.displayMinutes ?? 0 })) : [],
         }))}
       />
     </Panel>
@@ -188,38 +198,29 @@ function TodayTime({ view, intensive, embedded }: { view: TodayView; intensive: 
 
 function TodayHeader({ view }: { view: TodayView }) {
   return (
-    <header className="relative isolate overflow-hidden rounded-[20px] bg-[#e7f1ff] px-5 py-5 sm:px-8 sm:py-7">
-      <div aria-hidden className="absolute inset-y-0 right-0 -z-20 w-[66%] bg-[url('/art/summit.webp')] bg-cover bg-position-[center_41%]" />
-      <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-r from-[#e7f1ff] from-35% via-[#e7f1ff]/95 via-55% to-transparent to-96% sm:via-[#e7f1ff]/80 sm:via-45% sm:to-70%" />
-      <p className="flex max-w-[72%] flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-[#345178]">
-        <span className="inline-flex items-center gap-1.5">
-          <CalendarDays className="size-4" aria-hidden />
+    <header className="today-heading">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-content-soft">
+          <CalendarDays className="size-4 text-[#bc622d]" aria-hidden />
           <time dateTime={view.date}>{formatDisplayDate(view.date)}</time>
-        </span>
-        <span aria-hidden className="text-[#7d98bd]">·</span>
-        <span className="max-w-[70%] [overflow-wrap:anywhere]">{view.examCountdownActive ? view.examName : "CET-6"}</span>
-      </p>
-      <h1 className="mt-2 text-[25px] leading-tight font-bold tracking-tight text-[#132d55] sm:text-[32px]">
-        {view.examCountdownActive ? `距离考试还有 ${view.daysRemaining} 天` : "六级长期备考"}
-      </h1>
-      <div className="mt-4 flex max-w-[85%] flex-wrap items-center gap-x-2.5 gap-y-2 text-xs font-medium text-[#213c65] sm:max-w-[62%] sm:text-[13px]">
-        <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/85 px-3">
-          <Target className="size-4 text-accent" aria-hidden />
-          目标 {view.targetScore} 分
-        </span>
+          <span aria-hidden>·</span>
+          <span className="max-w-full [overflow-wrap:anywhere]">{view.examCountdownActive ? view.examName : "CET-6"}</span>
+        </p>
+        <h1 className="mt-1.5 text-2xl leading-tight font-bold tracking-tight sm:text-[32px]">
+          {view.examCountdownActive ? `距离考试还有 ${view.daysRemaining} 天` : "六级长期备考"}
+        </h1>
+      </div>
+      <div className="day-metrics">
+        <span><Target aria-hidden />目标 {view.targetScore} 分</span>
         {view.examCountdownActive ? (
-          <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/85 px-3">
-            <CalendarClock className="size-4 text-accent" aria-hidden />
-            <time dateTime={view.examDate} className="tabular">{view.examDate}</time>
-          </span>
+          <span><CalendarClock aria-hidden /><time dateTime={view.examDate} className="tabular">{view.examDate}</time></span>
         ) : (
-          <Link href="/settings#study-goal-mode" className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/80 px-3 transition-colors hover:bg-white hover:text-accent">
-            <CalendarClock className="size-4 text-accent" aria-hidden />
-            设置考试日期
+          <Link href="/settings#study-goal-mode" className="text-accent hover:underline">
+            <CalendarClock aria-hidden />设置考试日期
           </Link>
         )}
         {view.totalCount > 0 ? (
-          <span className="inline-flex min-h-8 items-center gap-2 rounded-full bg-white/85 px-3">
+          <span className="gap-2">
             <span className="relative size-4" aria-hidden>
               <svg className="-rotate-90" viewBox="0 0 20 20" fill="none" strokeWidth="3">
                 <circle cx="10" cy="10" r="8" className="stroke-edge" />
@@ -231,9 +232,9 @@ function TodayHeader({ view }: { view: TodayView }) {
           </span>
         ) : null}
         {view.completedMinutes > 0 ? (
-          <span className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-white/85 px-3">
+          <span className="gap-1.5">
             <Clock className="size-4 text-accent" aria-hidden />
-            已完成约 {minutesLabel(view.completedMinutes)}
+            已用约 {minutesLabel(view.completedMinutes)}
           </span>
         ) : null}
       </div>
@@ -255,7 +256,7 @@ function DayMessage({ icon: Icon, title, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <Panel className="flex items-start gap-4 sm:px-6 sm:py-6">
+    <Panel className="today-hero day-message sm:px-7 sm:py-7">
       <span aria-hidden className={cn("grid size-11 shrink-0 place-items-center rounded-2xl",
         Icon === Moon ? "bg-[#fff1db] text-[#b26411]" : "bg-accent-soft text-accent")}>
         <Icon className="size-6" />
@@ -298,6 +299,13 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
       item.task.status === "pending" && !item.canonicalDuplicate && !item.contentReady,
     );
     const complete = view.totalCount > 0 && view.completedCount === view.totalCount;
+    if (!hasUnavailable && view.tasks.some(item => item.waitingToResume)) {
+      return <DayMessage icon={Moon} title="今天先到这里，进度已保存">
+        {view.availableMinutes - view.completedMinutes >= 5
+          ? "有时间可点「查看停点」继续，也可以等本轮下个专项日。"
+          : "今天的时间已用完。可点「查看停点」回看记录，下个专项日接着练。"}
+      </DayMessage>;
+    }
     const doneWithAvailable = hasUnavailable && view.completedCount > 0;
     const title = complete
       ? "今日计划已完成"
@@ -314,7 +322,9 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
   }
 
   const isReadingRetest = next.task.contentRef?.contentType === "reading_retest";
-  const resuming = next.task.status === "in_progress" || next.candidate?.lastRunStatus === "in_progress";
+  const continuation = next.task.contentRef?.continuation;
+  const guidedSkill = next.task.kind === "guided_drill" && drillSkill(next.task.contentRef?.contentId);
+  const resuming = continuation || next.task.status === "in_progress" || next.candidate?.lastRunStatus === "in_progress";
   const actionLabel = isReadingRetest
     ? "做今天的阅读错题"
     : next.isRealPaperReading
@@ -323,7 +333,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
   const instructions = next.task.kind === "guided_drill"
     ? next.task.contentRef?.contentId === "mock"
       ? "备好整套新卷和配套音频，严格计时。做完再核对答案，记录成绩。"
-      : "打开练习查看步骤。用自备材料完成后，记下实际用时、这次收获和下次做法。"
+      : next.task.rationale
     : isReadingRetest
     ? "先独立作答再看答案。做完这组题后，系统会按作答结果安排下次复做。"
     : next.isRealPaperReading
@@ -337,26 +347,32 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
             : "做完后提交，先看反馈，再回到今日继续。";
 
   return (
-    <Panel className="sm:px-6 sm:py-6">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-content-soft">
-        <p className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 font-semibold text-accent">
-          <Play className="size-3 fill-current" aria-hidden />下一步
-        </p>
-        {next.displayMinutes !== null && !next.displayTitle.includes(minutesLabel(next.displayMinutes)) ? (
-          <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />这项约 {minutesLabel(next.displayMinutes)}</span>
-        ) : null}
-        {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
-        {next.task.kind === "guided_drill" ? (
-          <span className="inline-flex items-center gap-1.5"><NotebookPen className="size-4" aria-hidden />自备材料</span>
-        ) : null}
-        {next.isRealPaperReading ? (
-          <span className="font-medium text-accent">真实历年真题</span>
-        ) : null}
+    <Panel className="today-hero sm:px-7 sm:py-7">
+      <div className="task-heading">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-content-soft">
+          <p className="inline-flex items-center gap-1.5 rounded-full bg-[#ffdfb1] px-2.5 py-1 font-semibold text-[#804015]">
+            <Play className="size-3 fill-current" aria-hidden />下一步
+          </p>
+          {next.displayMinutes !== null && !next.displayTitle.includes(minutesLabel(next.displayMinutes)) ? (
+            <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />这项约 {minutesLabel(next.displayMinutes)}</span>
+          ) : null}
+          {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
+          {next.task.kind === "guided_drill" ? (
+            <span className="inline-flex items-center gap-1.5"><NotebookPen className="size-4" aria-hidden />自备材料</span>
+          ) : null}
+          {next.isRealPaperReading ? (
+            <span className="font-medium text-accent">真实历年真题</span>
+          ) : null}
+        </div>
+        <h2 className="mt-4 text-xl leading-snug font-semibold text-content [overflow-wrap:anywhere] sm:text-[23px]">
+          {next.displayTitle}
+        </h2>
       </div>
-      <h2 className="mt-4 text-xl leading-snug font-semibold text-content [overflow-wrap:anywhere] sm:text-[23px]">
-        {next.displayTitle}
-      </h2>
-      <p className="mt-2 max-w-xl text-sm leading-relaxed text-content-soft">{instructions}</p>
+      {guidedSkill && <p className="mt-2 text-sm font-medium text-accent">
+        {splitLabel(next.task.estimatedMinutes, continuation?.stage === "review")}
+      </p>}
+      <p className="mt-2 max-w-xl text-sm leading-relaxed text-content-soft [overflow-wrap:anywhere]">{instructions}</p>
+      {guidedSkill && <p className="mt-2 text-[13px] leading-relaxed text-content-soft">可用纸质卷或瑞斯拜讲义。时间不够可保存停点。</p>}
       <Link
         href={plannedTaskHref(next)}
         className="group coach-button mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-accent px-6 text-[15px] font-medium text-surface-raised transition-colors hover:bg-accent-hover sm:w-auto sm:min-w-36"

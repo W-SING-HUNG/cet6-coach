@@ -3,6 +3,8 @@
 import styles from "@/app/practice/exercise.module.css";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { TimerControl, useStudyTimer } from "@/components/study-timer";
+import { studyMinutes } from "@/domain/study-clock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, CheckCircle2, Clock, Download, ListChecks, RotateCcw, XCircle } from "lucide-react";
@@ -98,13 +100,6 @@ export function TaskRunner({
   const [text, setText] = useState("");
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
 
-  // 计时起点。用 null 初始化，真实时间只在 effect 里读 ——
-  // render 期间调用 Date.now() 会让渲染结果不可预测（React 纯度规则）。
-  const startRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (startRef.current === null) startRef.current = Date.now();
-  }, []);
-
   const feedbackRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (phase !== "done") return;
@@ -115,6 +110,7 @@ export function TaskRunner({
   const alreadyDone = task.status === "completed";
   const blocked = unavailableReason !== null || content.kind === "listening_pending" || content.kind === "unsupported";
   const width = widthClassFor(task.kind);
+  const timer = useStudyTimer(task.id, "exercise", !blocked && !alreadyDone && phase !== "done");
 
   const answeredCount = useMemo(() => {
     if (content.kind === "vocabulary") {
@@ -131,15 +127,14 @@ export function TaskRunner({
   }, [content, dueItems.length]);
 
   const canLeave = useDraftGuard(!alreadyDone && phase !== "done" && answeredCount > 0);
-  const canSubmit = !blocked && answeredCount > 0 && phase === "answering";
+  const canSubmit = !!timer.minutes && !blocked && answeredCount > 0 && phase === "answering";
 
   function handleSubmit() {
     if (!canSubmit) return;
     setError(null);
     setPhase("submitting");
 
-    const startedAt = startRef.current ?? Date.now();
-    const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
+    const elapsed = studyMinutes(timer.elapsed());
 
     startTransition(async () => {
       let result;
@@ -162,6 +157,7 @@ export function TaskRunner({
         setPhase("error");
         return;
       }
+      await timer.clear();
       setFeedback(result.data);
       setPhase("done");
       // Today 状态需要真实反映这次完成，因此拉取最新服务端数据
@@ -202,6 +198,14 @@ export function TaskRunner({
   return (
     <div className={width}>
       <TaskHeader task={task} />
+      {!blocked && <div className="study-clock compact-clock sticky top-0 z-20 mt-4 flex flex-wrap items-center justify-between gap-x-2 border-y border-edge bg-surface-raised px-3 py-1">
+        <span className="text-sm text-content-soft">{timer.running ? "已用时间" : timer.minutes ? "已暂停" : "未计时"} · 目标 {task.estimatedMinutes} 分钟</span>
+        <TimerControl timer={timer} />
+        {!timer.minutes && timer.other && <p className="w-full pb-2 text-sm text-warn">
+          {timer.other.mode === "mock" ? "请先结束模考，再开始本项。" : "另一项还在计时，请先切换到本项计时。"}
+        </p>}
+        {timer.temporary && <span className="text-xs text-warn">计时只在当前页面有效</span>}
+      </div>}
 
       {blocked ? (
         content.kind === "listening_pending" ? (
@@ -232,7 +236,7 @@ export function TaskRunner({
               disabled={phase !== "answering"}
               placeholder="用英文作答"
               rows={10}
-              label="题目"
+              label={content.minWords < 150 ? "短篇练习 · 考场整篇为 150–200 词" : "题目"}
               wordTarget={{ min: content.minWords, max: content.maxWords }}
             />
           ) : null}
@@ -259,7 +263,7 @@ export function TaskRunner({
               提交后本次练习结束。未答的 {requiredCount - answeredCount} 题不计分，也不进入错题复习。
             </p>
           ) : null}
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-edge pt-4">
+          <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-edge bg-surface py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
             <div className="flex flex-wrap items-center gap-4">
               <div>
                 <p className="tabular text-sm text-content-soft" role="status">
@@ -282,7 +286,7 @@ export function TaskRunner({
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" disabled={phase === "submitting"} onClick={() => {
-                if (canLeave()) router.push("/today");
+                if (canLeave()) { void timer.pause(); router.push("/today"); }
               }}>稍后再做</Button>
               <Button
                 onClick={handleSubmit}

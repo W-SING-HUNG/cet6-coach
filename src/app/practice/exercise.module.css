@@ -13,13 +13,13 @@
 }
 
 .choice:has(input:checked) {
-  box-shadow: inset 0 0 0 0.5px var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
 @media (hover: hover) {
   .choice:hover:not(:disabled, :has(input:disabled, input:checked)) {
     border-color: var(--color-accent);
-    box-shadow: 0 2px 8px rgb(29 72 163 / 8%);
+    box-shadow: 0 2px 8px rgb(24 80 65 / 9%);
   }
 }
 
@@ -27,7 +27,7 @@
   border: 1px solid var(--color-edge);
   border-radius: 1rem;
   background-color: var(--color-surface-raised);
-  box-shadow: 0 3px 12px rgb(25 52 100 / 4%);
+  box-shadow: 0 3px 12px rgb(25 65 51 / 5%);
 }
 
 .track {

@@ -2,11 +2,13 @@ import { z } from "zod";
 import { cleanMockPaper } from "@/domain/full-mock";
 import { PAPER_CAUSES, PAPER_RESULTS, type PaperCause, type PaperPractice } from "@/domain/paper-practice";
 import { SKILLS } from "@/domain/types";
+import { validBookmark } from "@/domain/course-guide";
+import { drillSkill } from "@/domain/drill-work";
 import { studyAvailability } from "@/domain/study-availability";
 import { nowISO, todayISO } from "@/lib/date";
 import type { Repositories } from "@/repositories/ports";
 import { drillReminders, MAX_RECALL_NOTES, newNoteLimit } from "./drill-reminders";
-import { ensurePlan } from "./plan";
+import { fitAfterOverrun } from "./plan";
 
 export { drillReminders };
 
@@ -28,16 +30,33 @@ const paperEntry = z.strictObject({
 }).refine(({ skill, cause, result }) =>
   !cause || ((result === "wrong" || result === "unsure") && PAPER_CAUSES[cause]?.skill === skill));
 
-const report = z.object({
+const block = z.object({
   taskId: z.string().min(1).max(128),
   elapsedMinutes: z.number().int().min(1).max(600),
+  audio: z.strictObject({
+    set: z.number().int().min(1).max(5), seconds: z.number().int().min(0).max(7200), ended: z.boolean(),
+  }).optional(),
+  bookmark: z.strictObject({
+    video: z.string().max(16), seconds: z.number().int().positive(), watched: z.boolean(),
+  }).optional(),
+});
+const report = z.union([block.extend({
+  resume: z.strictObject({
+    stage: z.enum(["practice", "review"]),
+    position: z.string().trim().min(1).max(80).regex(/[\p{L}\p{N}]/u),
+    reflection: z.string().trim().max(160).optional(),
+    nextStep: z.string().trim().max(160).optional(),
+  }),
+  paperPractice: paperEntry.optional(),
+}).strict(), block.extend({
+  resume: z.undefined().optional(),
   recalledTaskIds: z.array(z.string().min(1).max(128)).max(MAX_RECALL_NOTES).optional(),
   missedTaskIds: z.array(z.string().min(1).max(128)).max(MAX_RECALL_NOTES).optional(),
   paperPractice: paperEntry.optional(),
   reviewIntent: z.enum(["auto", "pin", "journal"]).optional(),
   reflection: note,
   nextStep: note,
-}).refine(({ reflection, nextStep }) => reflection !== nextStep);
+}).refine(({ reflection, nextStep }) => reflection !== nextStep)]);
 
 export type GuidedDrillReport = z.input<typeof report>;
 
@@ -64,17 +83,32 @@ export function submitGuidedDrill(
 ): { ok: true } | { ok: false; error: string } {
   const parsed = report.safeParse(raw);
   if (!parsed.success) {
-    if (parsed.error.issues.some(issue => issue.path[0] === "paperPractice")) {
+    if (raw && typeof raw === "object" && "resume" in raw && raw.resume) {
+      return { ok: false, error: "请核对实际用时和续练位置，位置限 80 字。" };
+    }
+    if (raw && typeof raw === "object" && "paperPractice" in raw) {
       return { ok: false, error: "请核对卷名、题号和首答结果。错因只能选本科目对应的问题，首答与依据各限 120 字。" };
     }
     return { ok: false, error: "请填写 1 到 600 的整数分钟数，并分别写下练习收获和下次做法，每项 2 到 160 字。" };
   }
-  const { taskId, elapsedMinutes, reflection, nextStep, paperPractice, recalledTaskIds = [], missedTaskIds = [] } = parsed.data;
+  const data = parsed.data;
+  const { taskId, elapsedMinutes, paperPractice, resume, bookmark, audio } = data;
+  const recalledTaskIds = (!data.resume && data.recalledTaskIds) || [];
+  const missedTaskIds = (!data.resume && data.missedTaskIds) || [];
   return repos.transaction(() => {
     const today = todayISO();
     const active = getActiveGuidedDrill(repos, profileId, taskId, today);
     if (!active || active.kind === "mock") {
       return { ok: false, error: "这项练习已完成、已调整或需要单独登记模考。请回今日计划查看。" };
+    }
+    if (resume && (!drillSkill(active.kind) || active.task.skill !== active.kind)) {
+      return { ok: false, error: "只有分项训练可以保存续练位置。" };
+    }
+    if (bookmark && !validBookmark(active.kind, bookmark)) {
+      return { ok: false, error: "视频和科目不匹配，或停留时间超出本讲时长。" };
+    }
+    if (audio && (active.kind !== "listening" || active.task.skill !== "listening")) {
+      return { ok: false, error: "只有听力分项可以保存录音进度。" };
     }
     if (paperPractice && (paperPractice.skill !== active.kind || paperPractice.skill !== active.task.skill)) {
       return { ok: false, error: "请在对应科目的分项训练中记录这道纸质真题。" };
@@ -88,17 +122,21 @@ export function submitGuidedDrill(
       }
     }
     const checked = {
-      title: active.task.title,
+      title: resume ? active.task.title.split(" · ")[0] + (resume.stage === "review" ? " · 待复盘" : " · 待续练") : active.task.title,
       estimatedMinutes: active.task.estimatedMinutes,
       contentRef: {
         contentType: "guided_drill" as const,
         contentId: active.kind,
+        ...(active.task.contentRef?.continuation ? { continuation: active.task.contentRef.continuation } : {}),
+        ...(bookmark ? { bookmark } : {}),
+        ...(audio ? { audio } : {}),
+        ...(resume ? { resume } : {}),
         ...(active.kind === "recall" ? { recalledTaskIds } : {
           ...(paperPractice ? { paperPractice } : {}),
-          notePlan: {
-            intent: parsed.data.reviewIntent ?? ("auto" as const),
+          ...(!data.resume && { notePlan: {
+            intent: data.reviewIntent ?? ("auto" as const),
             limit: newNoteLimit(repos, profileId, today),
-          },
+          } }),
         }),
       },
     };
@@ -121,11 +159,14 @@ export function submitGuidedDrill(
       correctCount: 0,
       totalCount: 0,
       score: 0,
-      feedbackSummary: `${reflection}\n下次练习 · ${nextStep}`,
+      feedbackSummary: data.resume
+        ? [`${data.resume.stage === "review" ? "待复盘" : "下次继续"} · ${data.resume.position}`,
+          data.resume.reflection, data.resume.nextStep].filter(Boolean).join("\n")
+        : `${data.reflection}\n下次练习 · ${data.nextStep}`,
     });
     // 实际超时立即缩减余下任务。提前做完不自动追加练习。
     if (elapsedMinutes > active.task.estimatedMinutes) {
-      ensurePlan(repos, profileId, today, { force: true });
+      fitAfterOverrun(repos, profileId, active.task.planId);
     }
     return { ok: true };
   });

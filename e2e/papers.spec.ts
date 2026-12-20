@@ -46,6 +46,14 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
     for (const heading of ["写作", "听力", "阅读", "翻译"]) {
       await expect(page.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();
     }
+    // 只有能在线作答的阅读默认展开，其余大题点标题查看。
+    await expect(page.locator("#paper-reading")).toHaveAttribute("open", "");
+    for (const id of ["paper-writing", "paper-listening", "paper-translation"]) {
+      const group = page.locator("#" + id);
+      await expect(group.getByRole("link").first()).toBeHidden();
+      await group.locator("summary").click();
+      await expect(group.getByRole("link").first()).toBeVisible();
+    }
     // 8 个大题全在（含 subtype）
     for (const label of [
       "长对话",
@@ -64,6 +72,7 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
 
     // 来源与版本区块
     await expect(page.getByText("来源与版本")).toBeVisible();
+    await page.getByText("来源与版本").click();
     await expect(page.getByText("内容版本")).toBeVisible();
     await expect(page.getByText("v1", { exact: true }).first()).toBeVisible();
 
@@ -89,7 +98,8 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
     await expect(page).toHaveURL(new RegExp(`/practice/papers/[^/]+$`));
 
     // ---------------------------------------------------- 听力大题：音频引用可见
-    await page.getByRole("link", { name: "查看结构" }).nth(1).click();
+    await page.locator("#paper-listening:not([open]) > summary").click();
+    await page.locator("#paper-listening").getByRole("link", { name: "查看结构" }).first().click();
     await expect(page.locator("h1").first()).toContainText("长对话");
     await expect(page.getByText(/assets\/.*\.wav/).first()).toBeVisible();
     await expect(page.getByText("听力原文（建议做完再展开）").first()).toBeVisible();
@@ -98,7 +108,7 @@ test.describe("真题库：浏览 → 详情 → 大题结构 → 返回/刷新"
 
     // ---------------------------------------------------- 朗读题组分组保持
     await page.getByRole("link", { name: "返回试卷" }).click();
-    await page.getByRole("link", { name: "查看结构" }).nth(6).click();
+    await page.locator("#paper-reading").getByRole("link", { name: "查看结构" }).nth(2).click();
     await expect(page.locator("h1").first()).toContainText("仔细阅读");
     // 两篇文章各自成组：出现两次"文章"
     expect(await page.getByText("文章", { exact: true }).count()).toBe(2);
@@ -211,7 +221,8 @@ test.describe("真题库：响应式", () => {
       }
 
       await page.goto(`/practice/papers/${PAPER_ID}`);
-      await page.getByRole("link", { name: "查看结构" }).nth(1).click();
+      await page.locator("#paper-listening > summary").click();
+      await page.locator("#paper-listening").getByRole("link", { name: "查看结构" }).first().click();
       await expect(page.locator("h1").first()).toBeVisible();
       await expectNoHorizontalOverflow(page, `${viewport.name} section`);
       await shot(page, `${viewport.name}-section-listening`);

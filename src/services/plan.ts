@@ -1,3 +1,4 @@
+import { studyMinutes } from "@/domain/study-clock";
 import { contentRepository } from "@/content";
 import { planDay, daysUntil, type ContentCatalog, type ContentOption, type PlannerInput, type PlannedTask } from "@/domain/planner";
 import { readingRetestIdsOf } from "@/domain/reading-retest";
@@ -6,7 +7,7 @@ import { isReviewDeckTask } from "@/domain/review-deck";
 import { studyAvailability, type StudyRestReason } from "@/domain/study-availability";
 import type { DailyPlan, StudyPreferences, StudyTask, TaskContentRef } from "@/domain/models";
 import type { ContentItem } from "@/content/types";
-import type { Skill } from "@/domain/types";
+import { SKILL_LABELS, type Skill } from "@/domain/types";
 import type { Repositories } from "@/repositories/ports";
 import { addDays, isISODate, nowISO, todayISO } from "@/lib/date";
 import { availableMinutesSchema } from "@/lib/validation";
@@ -14,10 +15,11 @@ import { isReadingTargetRef, listReadingTargetCandidates, readingContentOptions,
 import { plannedReadingHref, taskHrefOf } from "@/domain/reading-target";
 import { submitReadingRun, type SubmitReadingRunInput, type SubmitReadingRunResult } from "./expert-training";
 import { listReadingRetests, type ReadingRetestSummary } from "./reading-retest";
-import { getTaskReviewItems } from "./practice";
+import { getTaskReviewItems } from "./review-deck";
 import { baselinePracticeFocus, cycleCalendar, cycleContext, cycleReadingSelection } from "./cycle-training";
 import { cycleAvailability } from "@/domain/study-cycle";
 import { intensiveTasks, mockSchedule } from "@/domain/intensive-plan";
+import { drillContext } from "@/domain/drill-work";
 import { drillReminders } from "./drill-reminders";
 import type { StudyCycle } from "@/domain/models";
 
@@ -29,6 +31,8 @@ import type { StudyCycle } from "@/domain/models";
  */
 
 export interface TodayTaskView {
+  /** 仅同一科目当前仍有效的暂存位置。 */
+  waitingToResume?: boolean;
   task: StudyTask;
   content: ContentItem | null;
   /** 内容素材是否就绪。false 时 UI 必须显示 pending 状态而不是假按钮。 */
@@ -298,20 +302,22 @@ function toTaskView(
    */
   const projection = projectReadingTask(repos, profileId, task);
   const completedReading = task.status === "completed" && isReadingTargetRef(task.contentRef?.contentType);
+  const measured = completedReading ? task.contentRef?.readingMinutes : undefined;
 
   if (projection.kind === "converged") {
     const { candidate, href } = projection;
+    const duration = measured ?? candidate.minutes;
     return {
       task,
       content: null,
       contentReady: true,
       contentPendingReason: null,
-      minutesLabel: `${candidate.minutes} 分钟`,
+      minutesLabel: `${duration} 分钟`,
       href,
       isRealPaperReading: true,
       // 用真实目标的卷次与大题名，而不是历史行里那句合成素材标题
       displayTitle: `真实真题阅读训练 · ${candidate.label}`,
-      displayMinutes: candidate.minutes,
+      displayMinutes: duration,
       canonicalKey: canonicalTargetKey(candidate),
       // 由 getTodayView 统一裁决（同一目标只认领一次）
       canonicalDuplicate: false,
@@ -321,7 +327,7 @@ function toTaskView(
        * （见那里的注释）—— 因为重复项不该计入计划负载，
        * 而"谁是重复"要到那时才知道。
        */
-      effectiveMinutes: candidate.minutes,
+      effectiveMinutes: duration,
       candidate,
     };
   }
@@ -333,7 +339,7 @@ function toTaskView(
       contentReady: false,
       contentPendingReason: projection.reason,
       // 已交卷任务保留当时的预算。待做任务缺少有效目标时没有可信时长。
-      minutesLabel: completedReading ? `${task.estimatedMinutes} 分钟` : "",
+      minutesLabel: completedReading ? `${measured ?? task.estimatedMinutes} 分钟` : "",
       href: taskHrefOf(task.id, task.contentRef),
       isRealPaperReading: true,
       /*
@@ -349,11 +355,11 @@ function toTaskView(
        * 库为空 / 内容包不可用），那是三件不同的事。
        */
       displayTitle: completedReading ? task.title : "阅读训练 · 待重新安排",
-      displayMinutes: completedReading ? task.estimatedMinutes : null,
+      displayMinutes: completedReading ? measured ?? task.estimatedMinutes : null,
       canonicalKey: null,
       canonicalDuplicate: false,
       isHistoricalCompleted: false,
-      effectiveMinutes: completedReading ? task.estimatedMinutes : null,
+      effectiveMinutes: completedReading ? measured ?? task.estimatedMinutes : null,
       candidate: null,
     };
   }
@@ -390,8 +396,8 @@ function toTaskView(
     };
   }
 
-  // 自备训练和整卷都有学习者确认的实际用时。没有关联记录的旧任务才使用原预算。
-  const minutes = task.status === "completed" && task.kind === "guided_drill"
+  // 已提交的任务使用练习记录里的用时。没有关联记录的旧任务保留预算。
+  const minutes = task.status === "completed"
     ? repos.records.getSessionForTask(profileId, task.id)?.durationMinutes ?? task.estimatedMinutes
     : task.estimatedMinutes;
   const content = resolveContent(task.contentRef);
@@ -480,23 +486,37 @@ export function submitPlannedReadingRun(
   profileId: string,
   input: SubmitReadingRunInput,
   taskId?: string,
+  confirmedMinutes?: number,
 ): SubmitReadingRunResult {
   if (!taskId) return submitReadingRun(repos, profileId, input);
+  if (confirmedMinutes !== undefined &&
+      (!Number.isSafeInteger(confirmedMinutes) || confirmedMinutes < 1 || confirmedMinutes > 600)) {
+    return { ok: false, code: "invalid", error: "本次用时请填 1 到 600 的整数分钟。" };
+  }
 
   return repos.transaction(() => {
     const run = repos.expert.getRun(input.runId);
     const planned = run?.profileId === profileId
       ? getPlannedReadingTask(repos, profileId, taskId, run.paperId, run.sectionId)
       : null;
-    const submitted = submitReadingRun(repos, profileId, input);
+    // 用户修正过的计时只用于活动量和排课，不让离开页面的时间进入答题速度证据。
+    const adjusted = planned && confirmedMinutes && input.elapsedSeconds &&
+      studyMinutes(input.elapsedSeconds) !== confirmedMinutes;
+    const submitted = submitReadingRun(repos, profileId, adjusted ? { ...input, elapsedSeconds: null } : input);
     if (submitted.ok && planned && submitted.result.summary.skipped < submitted.result.summary.total) {
       const { task, candidate } = planned;
+      const seconds = submitted.result.durationSeconds;
+      const readingMinutes = confirmedMinutes ?? (seconds === null ? undefined : studyMinutes(seconds));
       const completed = repos.plan.completeTask(task.id, submitted.result.submittedAt, {
         title: `真实真题阅读训练 · ${candidate.label}`,
         estimatedMinutes: candidate.minutes,
-        contentRef: { contentType: "reading_target", contentId: canonicalTargetKey(candidate) },
+        contentRef: { contentType: "reading_target", contentId: canonicalTargetKey(candidate),
+          ...(readingMinutes && { readingMinutes, readingRunId: submitted.result.runId }) },
       });
       if (!completed) throw new Error("今日任务状态已变化，交卷未保存。");
+      if (readingMinutes && readingMinutes > candidate.minutes) {
+        fitAfterOverrun(repos, profileId, task.planId);
+      }
     }
     return submitted;
   });
@@ -593,6 +613,7 @@ function intensiveDay(
   } : null;
   const recallCount = budget >= 5 ? drillReminders(repos, cycle.profileId, today, cycle).length : 0;
   return intensiveTasks({ calendar, today, results, targetScore, budget, done, mock, reviews, readingTask,
+    context: drillContext(repos.records.listGuidedNotes(cycle.profileId, cycle.startOn, today)),
     recallDue: recallCount > 0, recallCount });
 }
 
@@ -663,6 +684,52 @@ function dailyTraining(
 export function completedPlanMinutes(repos: Repositories, profileId: string, plan: DailyPlan | null) {
   return (plan?.tasks ?? []).reduce((sum, task) =>
     task.status === "completed" ? sum + (effectiveMinutesOf(toTaskView(repos, profileId, task)) ?? 0) : sum, 0);
+}
+
+/** 超时只压缩原清单，绝不把提前完成、刚做过的题或新的学科再塞进来。 */
+export function fitAfterOverrun(repos: Repositories, profileId: string, planId: string) {
+  const plan = repos.plan.getPlanById(planId);
+  if (!plan || plan.profileId !== profileId) return;
+  const used = completedPlanMinutes(repos, profileId, plan);
+  let left = Math.max(0, plan.availableMinutes - used);
+  const views = plan.tasks.map(task => toTaskView(repos, profileId, task));
+  const { duplicateIds } = claimCanonicalTargets(views);
+  const open = views.filter(({ task }) => !duplicateIds.has(task.id) &&
+    (task.status === "pending" || task.status === "in_progress"));
+  if (open.reduce((sum, item) => sum + (item.effectiveMinutes ?? 0), 0) <= left) return;
+  // 另一页可能已经开始计时或作答。保留原任务和编号，只给尚未开始的任务重新分配时间。
+  const active = open.filter(v => v.task.status === "in_progress");
+  const pending = open.filter(v => v.task.status === "pending");
+  const reserved = active.reduce((sum, view) => sum + (view.effectiveMinutes ?? 0), 0);
+  left = Math.max(0, left - reserved);
+  const tasks: Array<Omit<StudyTask, "id"> & { id?: string }> = [
+    ...plan.tasks.filter(t => t.status === "completed" || t.status === "skipped"),
+    ...active.map(v => v.task),
+  ];
+  // 短时优先收尾。整卷、线上题组和到期复习的题量固定，不压成几分钟。
+  const correction = pending.find(v => v.task.contentRef?.contentId === "correction");
+  let reserve = correction && left >= 5 ? Math.min(left < 15 ? left : 5, correction.task.estimatedMinutes) : 0;
+  for (const view of pending) {
+    const { task, effectiveMinutes } = view;
+    if (view === correction) reserve = 0;
+    const room = left - reserve;
+    if (effectiveMinutes === null || room <= 0) continue;
+    if (effectiveMinutes <= room) {
+      tasks.push(task);
+      left -= effectiveMinutes;
+    } else if (task.kind === "guided_drill" && task.contentRef?.contentId !== "mock" && room >= 5) {
+      const rationale = task.contentRef?.continuation ? task.rationale
+        : view === correction || task.contentRef?.contentId === "recall"
+          ? "时间有限，选一处最重要的错题，先回忆，再核对。"
+          : "只选一小段或一道题，独立做完再核对。来不及可以保存进度。";
+      tasks.push({ ...task, id: undefined, rationale, estimatedMinutes: room });
+      left -= room;
+    }
+  }
+  repos.plan.savePlan(profileId, {
+    ...plan, plannedForMinutes: Math.max(used + reserved, plan.availableMinutes - left),
+    tasks: tasks.map((task, order) => ({ ...task, order })),
+  });
 }
 
 /** 当天从阶段页主动登记整卷也要有对应任务。调用方在登记成绩的同一事务内完成它。 */
@@ -835,7 +902,14 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     task.contentRef?.contentType === "reading_retest" && task.status !== "completed"
   ) ? listReadingRetests(repos, profileId, date).due : [];
   const reviewContext = { date, pendingRetestIds: new Set(retests.map((item) => item.id)) };
-  const built = plan.tasks.map((task) => toTaskView(repos, profileId, task, reviewContext));
+  const built = plan.tasks.map((task) => {
+    const view = toTaskView(repos, profileId, task, reviewContext);
+    if (!task.contentRef?.resume) return view;
+    const latest = plan.tasks.findLast(other => other.kind === "guided_drill" && other.status !== "skipped" &&
+      other.contentRef?.contentId === task.contentRef?.contentId);
+    if (latest?.id === task.id) return { ...view, waitingToResume: true };
+    return { ...view, displayTitle: SKILL_LABELS[task.skill] + " · 已接续" };
+  });
 
   /*
    * ── 同一 canonical 目标只能被"认领"一次（F2）──
@@ -858,11 +932,12 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     .map((view) => (duplicateIds.has(view.task.id) ? { ...view, canonicalDuplicate: true } : view))
     .map((view) => ({ ...view, effectiveMinutes: effectiveMinutesOf(view) }));
 
-  const completed = plan.tasks.filter((t) => t.status === "completed");
+  // 停点只记录一段实际用时。一个专项分几次保存，分母和完成数都只算一项。
+  const completed = plan.tasks.filter(t => t.status === "completed" && !t.contentRef?.resume);
   const activeTasks = tasks.filter(({ task, canonicalDuplicate }) =>
     !canonicalDuplicate && (task.status === "pending" || task.status === "in_progress")
   );
-  const totalCount = completed.length + activeTasks.length;
+  const totalCount = completed.length + activeTasks.length + tasks.filter(t => t.waitingToResume).length;
 
   /*
    * ── 分钟数聚合必须用**有效分钟数**，不是 `task.estimatedMinutes`（F8）──
@@ -914,6 +989,8 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
   const regular = availability.minutes;
   const dueReviews = repos.review.getDueItems(profileId, date);
   const activity = repos.records.getActivity(profileId, 7, date);
+  const online = new Map(repos.expert.readingActivity(profileId, addDays(date, -6), date)
+    .map(day => [day.date, day.minutes]));
 
   const warnings = [...plan.warnings];
   /*
@@ -929,7 +1006,9 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
   );
 
   const remainingMinutes = plan.availableMinutes - completedMinutes;
-  if (plan.availableMinutes > 0 && remainingMinutes < 5 && activeTasks.length > 0) {
+  if (plan.availableMinutes > 0 && plannedMinutes > plan.availableMinutes && activeTasks.some(v => v.task.status === "in_progress")) {
+    warnings.push("已保留进行中的练习。今天时间不够，可以先保存进度，之后再继续。");
+  } else if (plan.availableMinutes > 0 && remainingMinutes < 5 && activeTasks.length > 0) {
     warnings.push("今天的计划时间已经用满，剩余任务可以顺延到明天。");
   }
 
@@ -961,7 +1040,7 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     hasDiagnostic: Boolean(profile?.basedOnDiagnosticId),
     recentActivity: activity.map((a) => ({
       date: a.date,
-      minutes: a.minutes,
+      minutes: a.minutes + (online.get(a.date) ?? 0),
       tasksCompleted: a.tasksCompleted,
     })),
     deferredMinutes: deferred,

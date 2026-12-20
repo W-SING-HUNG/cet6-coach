@@ -34,6 +34,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/states";
 import { cn, minutesLabel } from "@/lib/client-utils";
+import { TimerControl, useStudyTimer, type StudyTimer } from "@/components/study-timer";
+import { studyMinutes } from "@/domain/study-clock";
 import { ReadingClues } from "@/components/reading-clues";
 import { readingMethods } from "@/domain/coach";
 import { readingTrainingHref } from "@/domain/reading-target";
@@ -112,6 +114,7 @@ export function Reader({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(1);
   /** 移动端分段：材料还是题目。桌面端忽略。 */
   const [mobilePane, setMobilePane] = useState<"material" | "question">("question");
 
@@ -169,11 +172,46 @@ export function Reader({
   const isDone = result !== null;
   const submitting = phase === "submitting";
 
-  // 计时起点只在 effect 里读时钟 —— render 期间读时间会破坏 React 纯度
-  const startedAtRef = useRef<number | null>(null);
+  const timer = useStudyTimer(session.run.id, "reading", !isDone);
+  const positionKey = "summit-six:position:" + session.run.id;
   useEffect(() => {
-    if (startedAtRef.current === null) startedAtRef.current = Date.now();
-  }, []);
+    if (isDone) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(positionKey) || "null");
+      if (!saved || !Number.isInteger(saved.index) || saved.index < 0 || saved.index >= questionCount) return;
+      const frame = requestAnimationFrame(() => {
+        setIndex(saved.index);
+        paneScroll.current.material = Number(saved.material) || 0;
+        paneScroll.current.question = Number(saved.question) || 0;
+        const article = document.querySelector<HTMLElement>("[data-material-scroll]");
+        if (article) article.scrollTop = Number(saved.desktop) || 0;
+        if (saved.pane === "material") {
+          paneRestore.current = paneScroll.current.material;
+          setMobilePane("material");
+        } else if (saved.question) window.scrollTo({ top: paneScroll.current.question, behavior: "instant" });
+      });
+      return () => cancelAnimationFrame(frame);
+    } catch { /* 临时存储不可用时仍可作答 */ }
+  }, [isDone, positionKey, questionCount]);
+
+  useEffect(() => {
+    if (isDone || submitting) return;
+    const article = document.querySelector<HTMLElement>("[data-material-scroll]");
+    function remember() {
+      try {
+        const state = { index, pane: mobilePane, ...paneScroll.current, [mobilePane]: window.scrollY, desktop: article?.scrollTop };
+        sessionStorage.setItem(positionKey, JSON.stringify(state));
+      } catch { /* 仅作本标签页的阅读定位 */ }
+    }
+    window.addEventListener("pagehide", remember);
+    window.addEventListener("beforeunload", remember);
+    const delay = window.setTimeout(remember, 160);
+    return () => {
+      window.removeEventListener("pagehide", remember);
+      window.removeEventListener("beforeunload", remember);
+      window.clearTimeout(delay);
+    };
+  }, [index, mobilePane, positionKey, isDone, submitting]);
 
   const current = allQuestions[Math.min(index, Math.max(0, questionCount - 1))] ?? null;
 
@@ -267,14 +305,11 @@ export function Reader({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goTo, index, submitOpen, isDone]);
 
-  function handleSubmit() {
+  function handleSubmit(confirmedMinutes?: number) {
     if (isDone) return;
     setError(null);
     setSubmitOpen(false);
     setPhase("submitting");
-
-    const started = startedAtRef.current ?? Date.now();
-    const elapsedSeconds = Math.max(1, Math.round((Date.now() - started) / 1000));
 
     startTransition(async () => {
       const response = await submitReadingRunAction({
@@ -287,6 +322,7 @@ export function Reader({
           value: api.state.values[question.id] ?? null,
         })),
         elapsedSeconds,
+        confirmedMinutes,
         // 只上报"改过答案"的题。标记与排除**不在这里** —— 它们不是证据。
         changedQuestionIds: api.state.changed,
       });
@@ -297,6 +333,8 @@ export function Reader({
         return;
       }
 
+      await timer.clear();
+      try { sessionStorage.removeItem(positionKey); } catch { /* 可选缓存 */ }
       api.reset();
       setPhase("answering");
       if (taskId) {
@@ -324,6 +362,7 @@ export function Reader({
       style={{ ["--workspace-header-height" as string]: "3.25rem" }}
     >
       <TrainingHeader
+        timer={timer}
         session={session}
         result={result}
         total={questionCount}
@@ -484,9 +523,12 @@ export function Reader({
                 total={questionCount}
                 onPrev={() => goTo(index - 1)}
                 onNext={() => goTo(index + 1)}
-                canSubmit={!submitting}
+                canSubmit={!submitting && !!timer.minutes}
                 submitting={submitting}
-                onSubmit={() => setSubmitOpen(true)}
+                onSubmit={() => {
+                  setElapsedSeconds(Math.max(1, timer.elapsed()));
+                  setSubmitOpen(true);
+                }}
               />
             </section>
           </div>
@@ -495,6 +537,7 @@ export function Reader({
 
       {submitOpen && !isDone ? (
         <SubmitDialog
+          plannedMinutes={taskId && api.answeredCount ? studyMinutes(elapsedSeconds) : undefined}
           total={questionCount}
           answered={api.answeredCount}
           marked={api.markedIds.size}
@@ -537,6 +580,7 @@ export function Reader({
  * 它既显示位置又是跳转入口。同一个数字出现两遍只是噪声。
  */
 function TrainingHeader({
+  timer,
   session,
   result,
   total,
@@ -550,9 +594,11 @@ function TrainingHeader({
   total: number;
   answered: number;
   paperId: string;
+  timer: StudyTimer;
   navigatorSlot: React.ReactNode;
   markedCount: number;
 }) {
+  const duration = result && resultMinutes(result);
   const progress = total > 0 ? (answered / total) * 100 : 0;
 
   return (
@@ -569,13 +615,14 @@ function TrainingHeader({
      * 于是粘性偏移错位（分段控件要么盖住头部、要么留缝隙）。
      *
      * 现在：整行 `flex-nowrap`；身份信息 `truncate`；
-     * 低优先级元数据（卷号/日期、用时、标记数）在窄屏**隐藏**；
+     * 低优先级元数据（卷号、日期、标记数）在窄屏**隐藏**；
      * 进度保留但用紧凑写法。因此移动端始终一行、高度恒定。
      */
-    <header className="sticky top-0 z-30 h-[var(--workspace-header-height)] border-b border-edge bg-surface-raised">
-      <div className="flex h-full flex-nowrap items-center gap-2 px-2 sm:gap-3 sm:px-5 lg:px-8">
+    <header className="reading-bar sticky top-0 z-30 h-[var(--workspace-header-height)] border-b border-edge bg-surface-raised">
+      <div className="flex h-full flex-nowrap items-center gap-1 px-2 min-[360px]:gap-2 sm:gap-3 sm:px-5 lg:px-8">
         <Link
           href={`/practice/papers/${paperId}`}
+          onClick={() => { if (timer.running) void timer.pause(); }}
           aria-label="离开"
           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-[13px] text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
         >
@@ -583,8 +630,8 @@ function TrainingHeader({
           <span className="hidden sm:inline">离开</span>
         </Link>
 
-        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2">
-          <span className="truncate text-sm font-semibold text-content">
+        <div className="flex min-w-fit flex-1 flex-nowrap items-center gap-2 sm:min-w-0">
+          <span className="hidden truncate text-sm font-semibold text-content sm:inline">
             {session.sectionLabel}
           </span>
           {/*
@@ -593,7 +640,7 @@ function TrainingHeader({
           */}
           <span
             className={cn(
-              "shrink-0 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-xs font-medium sm:px-2",
+              "shrink-0 whitespace-nowrap rounded-sm border px-1 py-0.5 text-xs font-medium min-[360px]:px-1.5 sm:px-2",
               "border-accent/30 bg-accent-soft text-accent",
             )}
           >
@@ -605,20 +652,14 @@ function TrainingHeader({
           </span>
         </div>
 
-        <div className="flex shrink-0 flex-nowrap items-center gap-2 text-[12px] text-content-faint sm:gap-3">
-          {/*
-            进度必须在**移动端也可见**（它是小屏上唯一的进度来源）。
-            文案在所有视口下**统一**为 `已作答 N / M` ——
-            不按断点改文案：那会让"移动端显示什么"变成第二套契约，
-            既有 E2E 与文档都得跟着分裂。窄屏靠 `whitespace-nowrap`
-            与隐藏低优先级元数据来保证单行，而不是靠改文字。
-          */}
+        <div className="reading-controls ml-auto flex min-w-0 items-center gap-1 text-xs text-content-faint min-[360px]:gap-2 sm:gap-3">
+          {!result && <TimerControl timer={timer} />}
           <span
             className="tabular inline-flex shrink-0 items-center gap-1.5 font-medium whitespace-nowrap text-accent"
             aria-live="polite"
             aria-label={`已作答 ${answered} / ${total}`}
           >
-            <CheckCircle2 className="size-3.5" />
+            <CheckCircle2 className="hidden size-3.5 sm:block" />
             已作答 {answered} / {total}
           </span>
           {markedCount > 0 ? (
@@ -627,10 +668,10 @@ function TrainingHeader({
               标记 {markedCount}
             </span>
           ) : null}
-          {result?.durationSeconds ? (
+          {duration ? (
             <span className="tabular hidden items-center gap-1.5 lg:inline-flex">
               <Clock className="size-3.5" />
-              {minutesLabel(Math.round(result.durationSeconds / 60))}
+              {minutesLabel(duration)}
             </span>
           ) : null}
           {navigatorSlot}
@@ -1019,7 +1060,12 @@ function ReviewWorkspace({
   );
 }
 
+function resultMinutes(result: ReadingTrainingResult) {
+  return result.activityMinutes ?? (result.durationSeconds ? studyMinutes(result.durationSeconds) : null);
+}
+
 function ReviewSummary({ result }: { result: ReadingTrainingResult }) {
+  const duration = resultMinutes(result);
   const { summary } = result;
   const allCorrect = summary.correct === summary.total && summary.total > 0;
 
@@ -1060,10 +1106,10 @@ function ReviewSummary({ result }: { result: ReadingTrainingResult }) {
           <MinusCircle className="size-3.5" />
           未作答 {summary.skipped}
         </span>
-        {result.durationSeconds ? (
+        {duration ? (
           <span className="inline-flex items-center gap-1.5 text-content-faint">
             <Clock className="size-3.5" />
-            用时 {minutesLabel(Math.round(result.durationSeconds / 60))}
+            用时 {minutesLabel(duration)}
           </span>
         ) : null}
       </div>

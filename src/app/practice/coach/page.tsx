@@ -2,7 +2,7 @@ import { ArrowRight, CheckCircle2, ChevronDown, CircleDashed, RotateCcw } from "
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CoachPick } from "@/components/coach-pick";
-import { PageHeader, Panel } from "@/components/ui/panel";
+import { PageHeader } from "@/components/ui/panel";
 import { TRACK_LABELS, type CoachTrack } from "@/domain/coach";
 import { formatDisplayDate, todayISO } from "@/lib/date";
 import { getRepositories } from "@/repositories/sqlite";
@@ -43,16 +43,20 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </nav>
-      <div className={active ? "" : "grid items-start gap-5 md:grid-cols-2"}>
+      <div className={active ? "" : "grid items-start gap-3 md:grid-cols-2"}>
         {(active ? [active] : tracks).map((track) => {
           const Icon = trackIcons[track];
           const lessons = items.filter((item) => item.track === track);
           return (
-            <Panel key={track} className="min-w-0">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-content">
+            <details key={track} open={!!active || track === tracks[0]}
+              className="group/track min-w-0 rounded-xl border border-edge bg-surface-raised px-4 open:pb-4 sm:px-5">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 text-base font-semibold text-content hover:text-accent">
                 <Icon aria-hidden className="size-5 text-accent" />{TRACK_LABELS[track]}
-                <span className="ml-auto text-[13px] font-normal text-content-soft">{lessons.length} 节短课</span>
-              </h2>
+                <span className="ml-auto text-[13px] font-normal text-content-soft">
+                  已通过 {lessons.filter(item => item.phase === "passed").length} / {lessons.length}
+                </span>
+                <ChevronDown aria-hidden className="size-4 text-content-soft group-open/track:rotate-180 motion-safe:transition-transform" />
+              </summary>
               <ul className="mt-3 -mb-2 divide-y divide-edge border-t border-edge">
                 {lessons.map(({ id, title, phase, state }, index) => {
                   const Status = phase === "passed" ? CheckCircle2 : phase === "due" ? RotateCcw : CircleDashed;
@@ -75,7 +79,7 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
                   );
                 })}
               </ul>
-            </Panel>
+            </details>
           );
         })}
       </div>

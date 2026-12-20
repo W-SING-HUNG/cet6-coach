@@ -54,6 +54,7 @@ export async function submitReadingRunAction(input: {
   taskId?: string;
   responses: Array<{ questionId: string; value: string | null }>;
   elapsedSeconds: number | null;
+  confirmedMinutes?: number;
   changedQuestionIds: string[];
 }): Promise<ActionResult<{ runId: string }>> {
   const repos = getRepositories();
@@ -67,7 +68,7 @@ export async function submitReadingRunAction(input: {
       responses: input.responses,
       elapsedSeconds: input.elapsedSeconds,
       changedQuestionIds: input.changedQuestionIds,
-    }, input.taskId);
+    }, input.taskId, input.confirmedMinutes);
   } catch {
     return { ok: false, error: "这次交卷没有保存，作答仍在，可以重试。" };
   }

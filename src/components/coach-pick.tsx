@@ -18,14 +18,9 @@ export function CoachPick({ home, source }: { home: CoachHome; source: "today" |
     <section
       aria-label="三分钟短课"
       className={cn("flex min-w-0 flex-wrap items-center gap-x-6 gap-y-4 rounded-lg border p-5 sm:px-6",
-        spotlight ? "border-accent/15 bg-accent-soft sm:py-6" : "border-edge bg-surface-raised")}
+        spotlight ? "lesson-hero sm:p-7" : "border-edge bg-surface-raised")}
     >
       <div className="flex min-w-0 flex-[1_1_24rem] items-center gap-5">
-        {spotlight ? (
-          <span aria-hidden className="hidden size-16 shrink-0 -rotate-6 place-items-center rounded-lg bg-surface-raised text-accent shadow-[4px_5px_0_var(--color-accent)] sm:grid">
-            <Icon className="size-8" strokeWidth={1.8} />
-          </span>
-        ) : null}
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-accent">
             {!spotlight ? <Icon aria-hidden className="size-4" /> : null}

@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BriefcaseBusiness, Pencil, Sunrise } from "lucide-react";
 import { minutesLabel } from "@/lib/utils";
+import { StudySlider } from "./ui/study-slider";
 import { Button } from "./ui/button";
 import { Input } from "./ui/field";
 import styles from "./study-time-fields.module.css";
@@ -21,14 +22,14 @@ function scaleFor(minutes: number) {
   return minutes <= 300 ? 300 : 600;
 }
 
-function TimeSlider({ label, value, max, onChange, onEdit }: {
+function TimeSlider({ label, value, max, onChange, onEdit, disabled }: {
+  disabled: boolean;
   label: string;
   value: number;
   max: number;
   onChange: (minutes: number) => void;
   onEdit: () => void;
 }) {
-  const id = useId();
   const tickCount = max === 180 ? 3 : 5;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) => i * max / tickCount);
   const text = duration(value);
@@ -36,7 +37,7 @@ function TimeSlider({ label, value, max, onChange, onEdit }: {
   return (
     <div className={styles.row}>
       <div className={styles.caption}>
-        <label htmlFor={id}><Icon aria-hidden size={17} strokeWidth={1.7} />{label}</label>
+        <span><Icon aria-hidden size={17} strokeWidth={1.7} />{label}</span>
         <button type="button" className={styles.edit} onClick={onEdit} aria-haspopup="dialog"
           aria-label={`${label} ${text}，手动输入分钟数`}>
           <span>{text.split(/(\d+)/).map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)}</span>
@@ -44,21 +45,8 @@ function TimeSlider({ label, value, max, onChange, onEdit }: {
         </button>
       </div>
       <div className={styles.track}>
-        <div className={styles.rail} aria-hidden>
-          <div className={styles.fill} style={{ width: `${value / max * 100}%` }} />
-          {ticks.map(time => (
-            <span key={time} className={styles.tick} style={{ left: `${time / max * 100}%` }}
-              data-filled={time <= value}><span>{time ? `${time / 60}h` : "休息"}</span></span>
-          ))}
-        </div>
-        <input id={id} className={styles.slider} type="range" min={0} max={max}
-          step={value % 5 === 0 ? 5 : 1} value={value} aria-valuetext={text}
-          onChange={event => {
-            // 保留手输的任意整数。再次拖动或按方向键时回到 5 分钟刻度。
-            const next = event.currentTarget.valueAsNumber;
-            const snap = next > value ? Math.ceil : Math.floor;
-            onChange(snap(next / 5) * 5);
-          }} />
+        <StudySlider label={label} value={value} max={max} step={5} disabled={disabled}
+          valueText={text} onChange={onChange} ticks={ticks} showLabels={label === labels.weekend} />
       </div>
     </div>
   );
@@ -112,7 +100,7 @@ export function StudyTimeFields({
       </legend>
       <div className={styles.surface}>
       {(["weekday", "weekend"] as const).map(key => (
-        <TimeSlider key={key} label={labels[key]} value={values[key]} max={max}
+        <TimeSlider key={key} disabled={disabled} label={labels[key]} value={values[key]} max={max}
           onChange={change[key]} onEdit={() => edit(key)} />
       ))}
       </div>

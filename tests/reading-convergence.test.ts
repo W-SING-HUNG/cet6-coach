@@ -1554,6 +1554,36 @@ describe("今日阅读训练随真实交卷完成", () => {
     });
   });
 
+  it("长阅读按确认的用时缩减余量，休息和手填时间不进入答题速度，活动量只记一次", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { task, input } = scheduledReading(repos, profileId, paperId);
+      for (const invalid of [0, 601, 1.1, NaN]) {
+        expect(submitPlannedReadingRun(repos, profileId, input, task.task.id, invalid).ok).toBe(false);
+      }
+      const result = submitPlannedReadingRun(repos, profileId, { ...input, elapsedSeconds: 7200 }, task.task.id, 105);
+      expect(result.ok && result.result.durationSeconds).toBeNull();
+      const after = getTodayView(repos, profileId, date);
+      expect(after.completedMinutes).toBe(105);
+      expect(after.plannedMinutes).toBeLessThanOrEqual(120);
+      expect(after.tasks.filter(t => t.task.status === "completed")).toHaveLength(1);
+      expect(repos.expert.readingActivity(profileId, "2020-01-01", "2099-12-31"))
+        .toMatchObject([{ durationSeconds: 105 * 60, sessions: 1 }]);
+      expect(repos.expert.getRun(input.runId)?.durationSeconds).toBeNull();
+    });
+  });
+
+  it("短计时经手动扣除离开页面的时间后，优先用修正值，保留全部作答记录", () => {
+    withFixture(undefined, ({ repos, profileId, paperId }) => {
+      const { task, input } = scheduledReading(repos, profileId, paperId);
+      const result = submitPlannedReadingRun(repos, profileId, { ...input, elapsedSeconds: 1200 }, task.task.id, 9);
+      expect(result.ok && result.result.durationSeconds).toBeNull();
+      expect(getTodayView(repos, profileId, date).completedMinutes).toBe(9);
+      expect(repos.expert.listEventsForRun(input.runId)).toHaveLength(input.responses.length);
+      expect(repos.expert.readingActivity(profileId, "2020-01-01", "2099-12-31"))
+        .toMatchObject([{ durationSeconds: 540, sessions: 1 }]);
+    });
+  });
+
   it("同一大题交卷后，待做别名保留可见但不会成为下一步或占用预算", () => {
     withFixture(undefined, ({ repos, profileId, paperId }) => {
       const { view, task, input } = scheduledReading(repos, profileId, paperId);
@@ -1572,7 +1602,9 @@ describe("今日阅读训练随真实交卷完成", () => {
       });
       expect(after.nextTask?.task.id).not.toBe(duplicateId);
       expect(after.totalCount).toBe(view.totalCount);
-      expect(after.plannedMinutes).toBe(view.plannedMinutes);
+      // 计时 120 秒，只替换一次原大题预算，重复别名仍不占用时长。
+      expect(after.completedMinutes - view.completedMinutes).toBe(2);
+      expect(after.plannedMinutes).toBe(view.plannedMinutes - task.effectiveMinutes! + 2);
     });
   });
 

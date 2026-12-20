@@ -2,9 +2,11 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
 import { taskHrefOf } from "@/domain/reading-target";
+import { courseProgress } from "@/domain/course-guide";
 import { todayISO } from "@/lib/date";
 import { getRepositories } from "@/repositories/sqlite";
 import { getPaperGuidance } from "@/services/paper-practice";
+import { getResumeOffer } from "@/services/resume-drill";
 import { getOnboardingState } from "@/services/onboarding";
 import { newNoteLimit } from "@/services/drill-reminders";
 import { drillReminders, getActiveGuidedDrill } from "@/services/guided-drill";
@@ -32,6 +34,7 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
       return (
         <GuidedRecap
           task={detail.task}
+          offer={detail.task.contentRef?.resume ? getResumeOffer(repos, profileId, taskId) : null}
           session={repos.records.getSessionForTask(profileId, taskId)}
         />
       );
@@ -50,7 +53,11 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
     const guidance = focus ? {
       title: focus.title, evidence: focus.evidence, action: focus.action, lessonId: focus.lessonId,
     } : undefined;
-    return <GuidedDrill key={task.id} noteLimit={kind === "mock" || kind === "recall" ? undefined : newNoteLimit(repos, profileId, today)} task={task} kind={kind} mock={mock} reminders={reminders} guidance={guidance} />;
+    const course = kind === "mock" || kind === "correction" || reminders.length > 0 ? undefined
+      : { track: kind, progress: courseProgress(repos.records.listGuidedNotes(profileId, "0001-01-01", today), kind) };
+    return <GuidedDrill key={task.id} course={course}
+      noteLimit={kind === "mock" || kind === "recall" ? undefined : newNoteLimit(repos, profileId, today)}
+      task={task} kind={kind} mock={mock} reminders={reminders} guidance={guidance} />;
   }
   if (detail.task.contentRef?.contentType === "reading_retest") {
     redirect(taskHrefOf(taskId, detail.task.contentRef));

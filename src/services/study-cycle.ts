@@ -262,7 +262,7 @@ function intensiveView(
   const first = calendar.days.find((day) => day.availableMinutes > 0);
   const dayAction = calendar.days.some((day) => day.date > today && day.restReason !== "lunar-new-year")
     ? { label: "调整单日时间", href: "/plan#day-time" } : { label: "查看今日安排", href: "/today" };
-  const mockAction = { label: "查看整卷记录", href: "/plan#mock-log" };
+  const mockAction = { label: "查看整卷记录", href: "/plan/mocks" };
   if (ended) {
     const summary = missed ? `本轮已结束，还有 ${missed} 项阶段目标未达成。` : "本轮已结束。";
     return { ...view, message: summary + (assessment.ready ? "本轮整卷已达训练线。" : "本轮整卷尚未确认达标。") +

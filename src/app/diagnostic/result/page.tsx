@@ -35,6 +35,12 @@ export default async function DiagnosticResultPage() {
   if (!outcome) redirect("/diagnostic");
 
   const { abilityEvidence, review, weaknesses, recommendations, unassessedNotices, partial } = outcome;
+  const total = recommendations.reduce((sum, rec) => sum + rec.weight, 0);
+  const weights = recommendations.map(rec => total ? rec.weight * 100 / total : 0);
+  const shares = weights.map(Math.floor);
+  const remainder = total ? 100 - shares.reduce((sum, value) => sum + value, 0) : 0;
+  weights.map((value, i) => ({ i, fraction: value - shares[i] }))
+    .sort((a, b) => b.fraction - a.fraction).slice(0, remainder).forEach(({ i }) => shares[i]++);
 
   return (
     <div className="mx-auto w-full max-w-3xl">
@@ -127,14 +133,14 @@ export default async function DiagnosticResultPage() {
         </Panel>
       </section>
 
-      <section className="mt-7">
-        <h2 className="mb-3 text-lg font-semibold text-content">初始训练优先级</h2>
-        <Panel as="div">
+      <details className="mt-5 rounded-lg border border-edge bg-surface-raised px-4 open:pb-4">
+        <summary className="min-h-14 cursor-pointer py-4 font-semibold text-content hover:text-accent">初始训练优先级与时间分配</summary>
+        <div>
           <p className="mb-4 text-sm leading-relaxed text-content-soft">
             以下比例供分配练习时间时参考。实际任务还要考虑当天时间和到期复习。
           </p>
           <div className="space-y-5">
-            {recommendations.map((rec) => (
+            {recommendations.map((rec, index) => (
               <div key={rec.skill}>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold text-content">{SKILL_LABELS[rec.skill]}</span>
@@ -144,20 +150,20 @@ export default async function DiagnosticResultPage() {
                   )}>
                     {rec.priority === "core" ? "核心" : "推荐"}
                   </span>
-                  <span className="tabular ml-auto text-sm font-semibold text-content">{Math.round(rec.weight * 100)}%</span>
+                  <span className="tabular ml-auto text-sm font-semibold text-content">{shares[index]}%</span>
                 </div>
                 <div className="my-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
                   <div
                     className={cn("h-full rounded-full", rec.priority === "core" ? "bg-accent" : "bg-accent/55")}
-                    style={{ width: `${Math.round(rec.weight * 100)}%` }}
+                    style={{ width: `${shares[index]}%` }}
                   />
                 </div>
                 <p className="text-[13px] leading-relaxed text-content-soft">{rec.reason}</p>
               </div>
             ))}
           </div>
-        </Panel>
-      </section>
+        </div>
+      </details>
       <Notice className="mt-5" title="为什么进度页的数字可能不同？">
         这里展示初诊的实际正确率。进度中的能力估计会对少量作答作保守调整，阅读还会参考词汇表现。
       </Notice>

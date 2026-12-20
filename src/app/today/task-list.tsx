@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CheckCircle2, Circle, CirclePlay, Clock, Lock } from "lucide-react";
+import { BookOpen, Headphones, Languages, PenLine, ChevronDown, Brain, ClipboardCheck, CheckCircle2, Clock, Lock, PauseCircle } from "lucide-react";
 import { cn, minutesLabel } from "@/lib/utils";
 import { PRIORITY_LABELS, SKILL_LABELS, type Skill, type TaskPriority } from "@/domain/types";
 
@@ -7,6 +7,8 @@ interface TaskItem {
   id: string;
   title: string;
   rationale: string;
+  carryover: boolean;
+  drillId?: string;
   priority: TaskPriority;
   skill: Skill;
   kind: string;
@@ -17,6 +19,8 @@ interface TaskItem {
   href: string;
   isRealPaperReading: boolean;
   isReadingRetest: boolean;
+  paused?: boolean;
+  earlier?: { href: string; minutes: number }[];
   canonicalDuplicate: boolean;
 }
 
@@ -32,6 +36,12 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
         const complete = task.status === "completed";
         const skipped = task.status === "skipped";
         const next = task.id === nextTaskId;
+        const showReason = task.carryover || task.paused || task.isReadingRetest || task.kind === "review"
+          || task.status === "in_progress" || task.canonicalDuplicate || !task.contentReady || skipped;
+        const SkillIcon = task.drillId === "recall" ? Brain : task.drillId === "correction" ? ClipboardCheck
+          : task.skill === "reading" ? BookOpen : task.skill === "listening" ? Headphones
+          : task.skill === "writing" ? PenLine : Languages;
+        const Icon = task.paused ? PauseCircle : complete ? CheckCircle2 : task.contentReady || skipped ? SkillIcon : Lock;
 
         return (
           <li
@@ -43,16 +53,8 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
               !complete && task.contentReady && !skipped && !task.canonicalDuplicate && "focus-within:bg-accent-soft/60 hover:bg-accent-soft/60",
             )}
           >
-            <span className="mt-0.5 hidden shrink-0 min-[375px]:block" aria-hidden="true">
-              {complete ? (
-                <CheckCircle2 className="size-[18px] text-succ" />
-              ) : next ? (
-                <CirclePlay className="size-[18px] text-accent" />
-              ) : task.contentReady || skipped ? (
-                <Circle className="size-[18px] text-edge-strong" />
-              ) : (
-                <Lock className="size-[18px] text-warn/70" />
-              )}
+            <span className="track-glyph task-icon" data-track={task.drillId === "recall" ? "vocabulary" : task.skill} aria-hidden>
+              <Icon className="size-5" />
             </span>
 
             <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -69,19 +71,41 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
                 ) : null}
               </div>
 
-              <p className="mt-1.5 text-[13px] leading-relaxed text-content-faint">
-                {task.estimatedMinutes !== null && !task.title.includes(minutesLabel(task.estimatedMinutes)) ? (
-                  <>
-                    <Clock className="mr-1 inline size-3 align-[-1px]" aria-hidden="true" />
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 text-[13px] leading-relaxed text-content-soft">
+                {task.estimatedMinutes !== null && !task.title.includes(minutesLabel(task.estimatedMinutes)) && (
+                  <span className="whitespace-nowrap">
+                    <Clock className="mr-1 inline size-3 align-[-1px]" aria-hidden />
+                    {!!task.earlier?.length && (complete ? "本段 " : "接下来 ")}
                     {minutesLabel(task.estimatedMinutes)}
-                    <span className="mx-1.5">·</span>
-                  </>
-                ) : null}
-                <span className={complete ? "text-content-faint" : "text-content-soft"}>
-                  {complete ? doneCopy(task) : task.rationale}
-                </span>
-              </p>
+                  </span>
+                )}
+                {complete ? <span>{doneCopy(task)}</span> : showReason ? (
+                  <span>{task.rationale}</span>
+                ) : (
+                  <details className="group min-w-0">
+                    <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-content-soft hover:text-accent">
+                      任务说明
+                      <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180 motion-safe:transition-transform" />
+                    </summary>
+                    <p className="pb-2">{task.rationale}</p>
+                  </details>
+                )}
+              </div>
 
+              {!!task.earlier?.length && (
+                <details className="mt-1 text-[13px]">
+                  <summary className="cursor-pointer py-2 text-content-soft">
+                    前 {task.earlier.length} 段 · 已用 {minutesLabel(task.earlier.reduce((sum, row) => sum + row.minutes, 0))}
+                  </summary>
+                  <div className="flex flex-wrap gap-x-3">
+                    {task.earlier.map((row, i) => (
+                      <Link key={row.href} className="inline-flex min-h-10 items-center text-accent hover:underline" href={row.href}>
+                        第 {i + 1} 段 · {minutesLabel(row.minutes)}
+                      </Link>
+                    ))}
+                  </div>
+                </details>
+              )}
               {!task.contentReady && task.pendingReason && !complete && !skipped ? (
                 <p className="mt-1.5 rounded-sm border border-warn/25 bg-warn-soft px-2 py-1.5 text-[12px] leading-relaxed text-warn">
                   {task.pendingReason}
@@ -92,7 +116,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
             <div className="shrink-0 self-center">
               {complete && task.kind === "guided_drill" ? (
                 <Link className="inline-flex min-h-10 items-center text-[13px] font-medium text-accent hover:underline"
-                  href={task.href}>回看记录</Link>
+                  href={task.href}>{task.paused ? "查看停点" : "回看记录"}</Link>
               ) : complete ? (
                 <span className="rounded-sm bg-succ/10 px-2 py-1 text-xs font-medium text-succ">
                   已完成
@@ -141,6 +165,7 @@ function PriorityTag({ priority }: { priority: TaskPriority }) {
 }
 
 function doneCopy(task: TaskItem): string {
+  if (task.paused) return "有余量时可从停点继续。";
   if (task.isReadingRetest) return "已记录复做结果。";
   const messages: Record<string, string> = {
     reading_comprehension: "已保存作答和错题。",

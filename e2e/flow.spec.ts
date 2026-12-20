@@ -51,36 +51,40 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
 
     const weekday = page.getByRole("slider", { name: "工作日每天" });
     const weekend = page.getByRole("slider", { name: "周末每天" });
-    await expect(weekday).toHaveValue("60");
-    await expect(weekend).toHaveValue("120");
+    await expect(weekday).toHaveAttribute("aria-valuenow", "60");
+    await expect(weekend).toHaveAttribute("aria-valuenow", "120");
     await expect(page.getByText("每周约 7 小时", { exact: true })).toBeVisible();
 
-    // 直接拖动原生滑杆，检查另一项保持不变。默认周日休息，只计一次周末时长。
-    const box = await weekday.boundingBox();
+    // 直接拖动滑杆，检查另一项保持不变。默认周日休息，只计一次周末时长。
+    const box = await page.locator("[data-study-slider]").filter({ has: weekday }).boundingBox();
     if (!box) throw new Error("未找到工作日滑杆");
     const y = box.y + box.height / 2;
     await page.mouse.move(box.x + box.width / 3, y);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2, y, { steps: 6 });
     await page.mouse.up();
-    await expect(weekday).toHaveValue("90");
+    await expect(weekday).toHaveAttribute("aria-valuenow", "90");
     await expect(weekday).toHaveAttribute("aria-valuetext", "1 小时 30 分钟");
-    await expect(weekend).toHaveValue("120");
+    await expect(weekend).toHaveAttribute("aria-valuenow", "120");
     await expect(page.getByText("每周约 9 小时 30 分钟")).toBeVisible();
     await weekday.press("Home");
     await expect(weekday).toHaveAttribute("aria-valuetext", "休息");
     await weekday.press("ArrowRight");
-    await expect(weekday).toHaveValue("5");
-    await weekday.fill("60");
+    await expect(weekday).toHaveAttribute("aria-valuenow", "5");
+    await weekday.press("PageUp");
+    await weekday.press("ArrowRight");
+    await expect(weekday).toHaveAttribute("aria-valuenow", "60");
 
     // 在首次设置的外层表单中，手输回车只确认时长，不能直接进入诊断。
     const dialog = page.getByRole("dialog");
     await page.getByRole("button", { name: /周末每天.*手动输入/ }).click();
     await dialog.getByRole("textbox").fill("130");
     await dialog.getByRole("textbox").press("Enter");
-    await expect(weekend).toHaveValue("130");
+    await expect(weekend).toHaveAttribute("aria-valuenow", "130");
     await expect(page).toHaveURL(/\/onboarding$/);
-    await weekend.fill("120");
+    await weekend.press("ArrowLeft");
+    await weekend.press("ArrowLeft");
+    await expect(weekend).toHaveAttribute("aria-valuenow", "120");
 
     await shot(page, "flow-01-onboarding");
     await expectNoHorizontalOverflow(page, "onboarding");
@@ -230,6 +234,25 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expect(page.locator("body")).not.toContainText(CET6_EXAM_DATE);
 
     await shot(page, "flow-08-today-reloaded");
+
+    // 预览时不重排，取消恢复，确认后跨刷新保留。
+    const range = page.getByRole("slider", { name: "调整今天可用的分钟数" });
+    const minutes = Number(await range.getAttribute("aria-valuenow"));
+    const key = minutes > 90 ? "ArrowLeft" : "ArrowRight";
+    const preview = String(minutes + (minutes > 90 ? -1 : 1));
+    await range.press(key);
+    await expect(range).toHaveAttribute("aria-valuenow", preview);
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(range).toHaveAttribute("aria-valuenow", String(minutes));
+    await range.press(key);
+    await page.getByRole("button", { name: "应用", exact: true }).click();
+    await expect(page.getByText("已更新今天的计划。", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(range).toHaveAttribute("aria-valuenow", preview);
+    await range.press(key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft");
+    await page.getByRole("button", { name: "应用", exact: true }).click();
+    await expect(page.getByText("已更新今天的计划。", { exact: true })).toBeVisible();
+    await expect(range).toHaveAttribute("aria-valuenow", String(minutes));
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);

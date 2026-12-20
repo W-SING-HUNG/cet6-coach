@@ -25,8 +25,8 @@ export function TrackLinks({ home }: { home: CoachHome }) {
         return (
           <li key={track}>
             <Link href={`/practice/coach?track=${track}`}
-              className="group flex h-full flex-col items-center gap-2 rounded-lg border border-edge bg-surface-raised px-1 py-4 transition-colors hover:border-accent/40 sm:flex-row sm:justify-start sm:gap-3 sm:px-4">
-              <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent-soft text-accent transition-colors group-hover:bg-accent group-hover:text-surface-raised">
+              className="track-card group flex h-full flex-col items-center gap-2 rounded-lg border border-edge bg-surface-raised px-1 py-4 transition-colors hover:border-accent/40 sm:flex-row sm:justify-start sm:gap-3 sm:px-4">
+              <span className="track-glyph" data-track={track}>
                 <Icon aria-hidden className="size-5 motion-safe:transition-transform motion-safe:group-hover:-rotate-6" />
               </span>
               <span className="min-w-0 text-center sm:text-left">
@@ -67,7 +67,7 @@ export function PaperGuide({ cycle, today }: { cycle: StudyCycle | null; today: 
           : scheduled && cycle ? `${formatDisplayDate(cycle.startOn)} 开始后，可在阶段计划里登记整卷。`
           : "想记录整卷表现，可以先在阶段计划里安排集中训练。"}
       </p>
-      <Link href={scheduled ? "/plan#mock-log" : "/plan"}
+      <Link href={scheduled ? "/plan/mocks" : "/plan"}
         className="group mt-3 inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent-soft px-4 text-sm font-medium text-accent hover:bg-accent/15">
         <CalendarCheck2 aria-hidden className="size-4" />
         {canLog ? "前往整卷验收" : scheduled ? "看验收标准" : "了解阶段计划"}
@@ -95,11 +95,13 @@ export function InstallGuide({ kind, directory }: { kind: "course" | "content"; 
         <div>
           <h2 className="text-lg font-semibold text-content">{paper ? "还没有导入任何试卷" : "还没有导入任何课程包"}</h2>
           <p className="mt-0.5 text-[13px] text-content-soft">
-            {paper ? "真题需自行提供。这是真实状态，不是功能缺失。" : "可以自行导入已获使用许可的课程包。"}
+            {paper ? "纸质卷可以直接练。在线答题需先导入试卷包。" : "可以自行导入已获使用许可的课程包。"}
           </p>
         </div>
       </div>
-      <p className="mt-5 border-t border-edge pt-4 text-sm leading-relaxed text-content-soft">
+      <details className="mt-4 border-t border-edge text-sm">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-accent">查看{label}包导入步骤</summary>
+      <p className="text-sm leading-relaxed text-content-soft">
         请使用规范的{label}包，不能直接导入 PDF。把包放到下方目录，在程序根目录按顺序运行命令。遇到报错先停止，成功导入后刷新本页。
       </p>
       <code className="mt-2 block rounded-sm bg-surface px-3 py-2.5 text-[13px] break-all text-content">{directory}</code>
@@ -112,6 +114,7 @@ export function InstallGuide({ kind, directory }: { kind: "course" | "content"; 
         ))}
       </ol>
       <p className="text-[13px] text-content-soft">包格式见 <code className="break-all">{paper ? "docs/past-paper-package.md" : "docs/course-package.md"}</code></p>
+      </details>
     </Panel>
   );
 }

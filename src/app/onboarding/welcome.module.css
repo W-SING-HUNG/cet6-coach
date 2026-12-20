@@ -6,18 +6,21 @@
 }
 .scene {
   position: sticky;
-  top: 0;
-  height: 100dvh;
-  padding: clamp(30px,5.5vh,68px) clamp(32px,4.7vw,96px);
-  color: #0e2b59;
-  background: #caeaff url('/art/summit.webp') center 43% / cover no-repeat;
+  top: 20px;
+  height: calc(100dvh - 40px);
+  min-height: 590px;
+  margin: 20px 0 20px 20px;
+  border-radius: 26px;
+  padding: clamp(26px,5vh,70px) clamp(30px,3.8vw,80px);
+  color: var(--color-content);
+  background: #ffe8bf url('/art/summit.webp') center 36% / cover no-repeat;
 }
 .signature { display: flex; align-items: center; gap: 14px; }
 .signature > :first-child { font-size: 1.35rem; }
 .signature > :last-child {
-  border-left: 1px solid #789ec590;
+  border-left: 1px solid #825b3250;
   padding-left: 14px;
-  color: #284a78;
+  color: #57523d;
   font-size: .8125rem;
   line-height: 1.1;
   font-weight: 650;
@@ -25,20 +28,20 @@
   letter-spacing: .11em;
 }
 .motto {
-  font-size: clamp(36px,min(4.15vw,6.4vh),72px);
+  font-size: clamp(36px,min(3.8vw,6.1vh),72px);
   line-height: 1.29;
   font-weight: 800;
   letter-spacing: -.045em;
-  margin-top: 7.5vh;
+  margin-top: 5.2vh;
 }
-.motto span { color: var(--color-accent); }
+.motto span { color: #d9682b; }
 .setup {
   display: flex;
   justify-content: center;
   flex-direction: column;
   padding: clamp(24px,4vh,64px) clamp(32px,5vw,100px);
 }
-.inner { width: 100%; margin-inline: auto; max-width: 548px; }
+.inner { width: 100%; margin-inline: auto; max-width: 520px; }
 .steps, .steps li, .steps span, .dates label, .hint { display: flex; align-items: center; }
 .steps { font-size: 14px; font-weight: 500; color: var(--color-content-faint); }
 .steps li { gap: 9px; white-space: nowrap; }
@@ -48,7 +51,7 @@
 }
 .steps span {
   width: 26px; height: 26px; justify-content: center; border-radius: 50%;
-  background: #eff3f9;
+  background: #eff3ef;
   font-size: 13px; font-weight: 650;
 }
 .steps li[aria-current] { color: var(--color-accent); font-weight: 650; }
@@ -74,16 +77,16 @@
 .dates input { width: 17px; height: 17px; flex: none; }
 .dates label:has(:checked) {
   border-color: var(--color-accent);
-  color: #164dd1;
+  color: var(--color-accent-hover);
   font-weight: 600;
-  background-color: #f1f6ff;
+  background-color: var(--color-accent-soft);
   box-shadow: inset 0 0 0 .5px var(--color-accent);
 }
 .identity { display: grid; grid-template-columns: 1fr 1.2fr; gap: .875rem; }
 .identity label { font-weight: 600; font-size: 15px; }
 .identity :is(input,button) { height: 44px; }
 .identity button { white-space: nowrap; }
-.identity button[aria-pressed=false] { border-color: #cddcff; color: #2353d4; background: #f1f6ff; }
+.identity button[aria-pressed=false] { border-color: #bed9ce; color: var(--color-accent); background: var(--color-accent-soft); }
 .identity button[aria-pressed=false]:hover { border-color: var(--color-accent); }
 .identity :global(.score-hint) { font-size: 12px; color: var(--color-content-faint); }
 .hint { gap: .45rem; margin-top: 12px; font-size: 13px; line-height: 1.65; color: var(--color-content-faint); }
@@ -93,28 +96,32 @@
   font-size: 1rem;
   min-height: 52px;
   border-radius: 14px;
-  background: linear-gradient(105deg,#163c8d,#2155c4 64%,#2664db);
-  box-shadow: inset 0 1px 0 #ffffff35, 0 5px 14px -6px #0d399770;
+  background: linear-gradient(105deg,#115b4f,#106657 64%,#187665);
+  box-shadow: inset 0 1px 0 #ffffff35, 0 5px 14px -6px #10493870;
 }
 .submit button:hover { filter: brightness(1.08); }
 .submit button svg { transition: transform .18s; }
 .submit button:hover svg { transform: translateX(4px); }
 @media (min-width: 901px) and (min-aspect-ratio: 17/9) {
-  .scene { background-size: 100% 100%; }
+  .scene { background-position: center 32%; }
   .motto { margin-top: 5vh; }
 }
 @media (max-width: 900px) {
   .layout { display: block; }
   .scene {
     position: relative;
+    top: 0;
+    margin: 0;
+    min-height: 0;
+    border-radius: 0;
     height: 126px;
     padding: 0 6vw;
     display: flex;
     align-items: center;
-    background-position: right 57%;
-    background-size: 65% auto;
+    background-position: right 46%;
+    background-size: 56% auto;
   }
-  .scene::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to right,#d5edff 36%,transparent 70%); }
+  .scene::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to right,#ffebc8 36%,transparent 70%); }
   .signature { position: relative; align-items: flex-start; flex-direction: column; gap: 3px; }
   .signature > :last-child { padding-left: 50px; font-size: 12px; border: 0; }
   .motto { display: none; }
@@ -122,8 +129,8 @@
   .header { margin-block: 24px; }
 }
 @media (max-width: 540px) {
-  .scene { height: 137px; background-size: 86% auto; padding-bottom: 20px; }
-  .scene::before { background: linear-gradient(90deg,#d5edff 12%,#d5edffde 30%,transparent 67%); }
+  .scene { height: 137px; background-size: 74% auto; padding-bottom: 20px; }
+  .scene::before { background: linear-gradient(90deg,#ffebc8 12%,#ffebc8de 30%,transparent 67%); }
   .setup { position: relative; margin-top: -21px; border-radius: 23px 23px 0 0; background: white; box-shadow: 0 -8px 28px #162f5212; }
   .signature > :first-child { font-size: 1.1rem; }
   .signature > :last-child { padding-left: 42px; }
@@ -144,7 +151,7 @@
   .setup { padding-block: 22px; }
   .header { margin-block: 17px; }
   .form { gap: 16px; }
-  .scene { background-position: right 51%; }
+  .scene { background-position: right 47%; }
   .submit button { min-height: 48px; }
 }
 @media (min-width: 374px) and (max-width: 540px) {
@@ -157,8 +164,8 @@
   .setup { padding-block: 22px; }
   .form { gap: 16px; }
   .header { margin-block: 22px; }
-  .motto { margin-top: 6vh; }
-  .scene { background-position: center 57%; }
+  .motto { margin-top: 4vh; }
+  .scene { background-position: center 32%; }
 }
 @media (max-width: 355px) {
   .dates { grid-template-columns: 1fr; }

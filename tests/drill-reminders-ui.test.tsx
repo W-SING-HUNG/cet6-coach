@@ -36,3 +36,51 @@ it("展开答案不记进度，保存练习只提交勾选过的笔记", async (
     taskId: "today-recall", recalledTaskIds: ["first"], elapsedMinutes: 7,
   }));
 });
+
+it("分项停点连同视频位置和草稿一起提交，不需要编造练习收获", async () => {
+  vi.mocked(saveGuidedDrillAction).mockClear();
+  const user = userEvent.setup();
+  const { courseProgress, COURSE_GUIDES } = await import("@/domain/course-guide");
+  render(<GuidedDrill kind="reading" task={{
+    id: "reading", planId: "today", kind: "guided_drill", skill: "reading", priority: "core",
+    title: "阅读", rationale: "先限时，再核对", estimatedMinutes: 30,
+    contentRef: { contentType: "guided_drill", contentId: "reading" }, status: "pending", completedAt: null, order: 0,
+  }} reminders={[]} course={{ track: "reading", progress: courseProgress([], "reading") }} />);
+  expect(screen.getByText("练习 22 分钟 · 复盘 8 分钟")).toBeDefined();
+  await user.click(screen.getByText("瑞斯拜 · 讲义与视频"));
+  const video = screen.getByLabelText("看到");
+  await user.type(video, "99:00");
+  expect(screen.getByText(/请填本讲/)).toBeDefined();
+  await user.clear(video);
+  await user.type(video, "08:42");
+  await user.click(screen.getByRole("button", { name: "直接记录" }));
+  await user.type(screen.getByLabelText(/实际用时/), "55");
+  await user.type(screen.getByLabelText(/这次学到了什么/), "还没看最后一段");
+  await user.click(screen.getByRole("button", { name: "待复盘" }));
+  await user.type(screen.getByLabelText(/下次复盘哪一题/), "第 3 题");
+  expect(saveGuidedDrillAction).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "保存进度，下次继续" }));
+  expect(saveGuidedDrillAction).toHaveBeenCalledExactlyOnceWith({
+    taskId: "reading", elapsedMinutes: 55,
+    resume: { stage: "review", position: "第 3 题", reflection: "还没看最后一段", nextStep: "" },
+    bookmark: { video: COURSE_GUIDES.reading.videos[0].id, seconds: 522, watched: false },
+  });
+});
+
+it("确认交卷时可扣除中断用时，越界分钟禁止提交", async () => {
+  const user = userEvent.setup();
+  const { SubmitDialog } = await import("@/app/practice/papers/[paperId]/train/[sectionId]/submit-dialog");
+  const confirm = vi.fn();
+  render(<SubmitDialog total={3} answered={3} marked={0} unansweredIndexes={[]} pending={false}
+    onJump={vi.fn()} onCancel={vi.fn()} onConfirm={confirm} plannedMinutes={45} />);
+  const time = screen.getByLabelText("实际用时（分钟）");
+  const submit = screen.getByRole("button", { name: /确认交卷/ });
+  await user.clear(time);
+  await user.type(time, "601");
+  await user.click(submit);
+  expect(confirm).not.toHaveBeenCalled();
+  await user.clear(time);
+  await user.type(time, "35");
+  await user.click(submit);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(35);
+});

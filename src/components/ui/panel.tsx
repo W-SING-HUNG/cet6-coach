@@ -40,6 +40,13 @@ export function PanelHeader({
   );
 }
 
+const chapters = new Map([
+  ["六级阶段计划", "Study plan"], ["整卷登记与复核", "Exam log"], ["练习", "Practice"],
+  ["复习队列", "Review"], ["进度", "Progress"], ["设置", "Preferences"],
+  ["课程材料", "Materials"], ["真题库", "Exam papers"], ["三分钟短课", "Lessons"],
+  ["你的能力画像", "Assessment"],
+]);
+
 /** 页面标题区。用于每个顶层路由的第一屏。 */
 export function PageHeader({
   eyebrow,
@@ -52,9 +59,11 @@ export function PageHeader({
   lead?: ReactNode;
   aside?: ReactNode;
 }) {
+  const chapter = typeof title === "string" ? chapters.get(title) : undefined;
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+    <header className="page-title flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="min-w-0">
+        {chapter && !eyebrow && <p lang="en" aria-hidden className="section-label">{chapter}</p>}
         {eyebrow ? (
           <p className="mb-2 text-[12px] font-semibold tracking-wide text-accent">{eyebrow}</p>
         ) : null}

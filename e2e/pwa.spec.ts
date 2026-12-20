@@ -22,8 +22,8 @@ test.describe("PWA foundation", () => {
     expect(manifest.short_name).toBe("Summit Six");
     expect(manifest.start_url).toBe("/");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#f5f7fc");
-    expect(manifest.background_color).toBe("#f5f7fc");
+    expect(manifest.theme_color).toBe("#f6f7f3");
+    expect(manifest.background_color).toBe("#f6f7f3");
     expect(manifest.lang).toBe("zh-CN");
     expect(Array.isArray(manifest.icons)).toBe(true);
   });

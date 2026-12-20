@@ -145,7 +145,7 @@ export function OnboardingForm({
             ? DEFAULT_WEEKLY_REST_DAY : existing.preferences.weeklyRestDay}
           onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
         <p className={styles.hint}><Coffee aria-hidden />
-          {!existing ? "周日默认休息。" : "休息日可在设置里调整。"}点蓝色时长可直接输入分钟数。
+          {!existing ? "周日默认休息。" : "休息日可在设置里调整。"}点时长数字可直接输入分钟数。
         </p>
       </div>
 

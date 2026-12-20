@@ -217,19 +217,31 @@ export class SqliteExpertRepository implements ExpertRepository {
   }
 
   readingActivity(profileId: string, from: ISODate, through: ISODate) {
+    // 按交卷编号合并计划里的用时，避免手填的分钟和原计时重复累计。原始测量留在 learning_run。
     return allRows(
       this.db,
-      `SELECT date(submitted_at, 'localtime') AS day,
-              SUM(duration_seconds) AS duration_seconds, COUNT(*) AS sessions
-       FROM learning_run
+      `WITH planned AS (
+         SELECT json_extract(t.content_ref, '$.readingRunId') AS run_id,
+                MAX(json_extract(t.content_ref, '$.readingMinutes')) AS minutes
+         FROM study_task t JOIN daily_plan p ON t.plan_id = p.id
+         WHERE p.profile_id = ? AND t.kind = 'reading_comprehension' AND t.status = 'completed'
+           AND json_valid(t.content_ref) AND json_extract(t.content_ref, '$.readingRunId') IS NOT NULL
+         GROUP BY run_id
+       )
+       SELECT date(submitted_at, 'localtime') AS day,
+              SUM(COALESCE(planned.minutes * 60, duration_seconds)) AS duration_seconds,
+              SUM(COALESCE(planned.minutes, (duration_seconds + 59) / 60, 0)) AS minutes,
+              COUNT(*) AS sessions
+       FROM learning_run LEFT JOIN planned ON planned.run_id = learning_run.id
        WHERE profile_id = ? AND status = 'completed' AND section_type IN (?, ?, ?)
          AND date(submitted_at, 'localtime') BETWEEN ? AND ?
        GROUP BY day
        ORDER BY day`,
-      [profileId, ...TRAINABLE_READING_SECTIONS, from, through],
+      [profileId, profileId, ...TRAINABLE_READING_SECTIONS, from, through],
     ).map((row) => ({
       date: toText(row.day),
       durationSeconds: toInt(row.duration_seconds),
+      minutes: toInt(row.minutes),
       sessions: toInt(row.sessions),
     }));
   }

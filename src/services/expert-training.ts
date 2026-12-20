@@ -59,6 +59,8 @@ export interface ReadingTrainingResult {
   runId: string;
   submittedAt: string;
   durationSeconds: number | null;
+  /** 计划登记用时与客观计时独立，手动修正不进入速度证据。 */
+  activityMinutes?: number;
   summary: ScoreSummary;
   summaryText: string;
   questions: GradedQuestionView[];

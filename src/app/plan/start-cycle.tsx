@@ -254,7 +254,9 @@ export function StartCycle({
                 : "请准备一组从没做过的阅读题，答完后核对正确率和用时。"}
               到期会列出未达成的目标，下一轮由你决定何时开始。
             </p>
-            <ol className="mt-5">
+            <details className="mt-3 border-t border-edge">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-accent">查看 {preview.phases.length} 个阶段的目标与时长</summary>
+            <ol className="mt-2">
               {preview.phases.map((phase) => (
                 <li key={phase.kind} className="relative pb-5 pl-11 last:pb-0 not-last:before:absolute not-last:before:inset-y-0 not-last:before:left-4 not-last:before:border-l not-last:before:border-edge">
                   <span className="absolute top-0 left-0 grid size-8 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent" aria-hidden>
@@ -270,6 +272,7 @@ export function StartCycle({
                 </li>
               ))}
             </ol>
+            </details>
           </div>
           {intensive ? <MockSchedule slots={schedule} targetScore={targetScore} calendar={preview} today={today} results={[]} /> : null}
         </section>

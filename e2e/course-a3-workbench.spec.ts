@@ -155,7 +155,7 @@ test.describe("A3 · 受控课程接入", () => {
     await page.goto(handoff.a3Url);
 
     await expect(page.locator("h1")).toContainText("课程正式接入");
-    await expect(page.locator(".badge")).toContainText("三项各自单独确认");
+    await expect(page.locator(".badge")).toContainText("三项操作分别确认");
     await expect(page).not.toHaveURL(/#token=/);
 
     // 三张独立执行卡必须各自在场

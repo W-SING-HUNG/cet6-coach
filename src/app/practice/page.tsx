@@ -62,6 +62,7 @@ export default async function PracticePage() {
   const trainable = readingTargets.filter((paper) => isPaperStartableForPractice(paper));
   const reserved = readingTargets.filter((paper) => isPaperReservedForMock(paper));
 
+  const item = view.nextTask ?? pendingTasks[0];
   const home = coachHome(repos, state.profile.id, today, state.skillProfile);
   const cycle = repos.studyCycles.getLatest(state.profile.id);
   const RestIcon = view.restReason ? Coffee : ListChecks;
@@ -95,7 +96,7 @@ export default async function PracticePage() {
             <h2 id="planned-heading" className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold text-content">
               <CalendarDays className="size-5 text-accent" aria-hidden />今天计划里的训练
               {pendingTasks.length > 0 ? (
-                <span className="ml-auto text-sm font-normal text-content-soft">待练 {pendingTasks.length} 项</span>
+                <Link className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm font-medium text-accent" href="/today">全部 {pendingTasks.length} 项 <ArrowRight className="size-4" aria-hidden /></Link>
               ) : null}
             </h2>
             {pendingTasks.length === 0 ? (
@@ -116,70 +117,45 @@ export default async function PracticePage() {
                 </Link>
               </Panel>
             ) : (
-              <ul className="overflow-hidden rounded-lg border border-edge bg-surface-raised">
-                {pendingTasks.map((item, index) => (
-                  <li
-                    key={item.task.id}
-                    className={`flex items-center justify-between gap-3 px-4 py-4 transition-colors hover:bg-surface ${
-                      index !== pendingTasks.length - 1 ? "border-b border-edge" : ""
-                    }`}
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-surface-raised px-4 py-4">
+                <div className="min-w-0">
+                  <p className="text-[14px] font-medium text-content">{item.displayTitle}</p>
+                  <p className="mt-0.5 text-[12px] text-content-faint">
+                    {item.task.priority === "core"
+                      ? "核心"
+                      : item.task.priority === "recommended"
+                        ? "推荐"
+                        : "可选"}
+                    {item.displayMinutes !== null ? (
+                      <> · {minutesLabel(item.displayMinutes)}</>
+                    ) : null}
+                    {item.isRealPaperReading ? " · 真实历年真题" : ""}
+                  </p>
+                  {!item.contentReady && item.contentPendingReason ? (
+                    <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-warn">
+                      {item.contentPendingReason}
+                    </p>
+                  ) : null}
+                </div>
+                {!item.contentReady ? (
+                  <span className="shrink-0 rounded-sm border border-warn/25 bg-warn-soft px-2 py-1 text-[11px] text-warn">
+                    不可用
+                  </span>
+                ) : item.canonicalDuplicate ? (
+                  <span className="shrink-0 rounded-sm border border-edge-strong bg-surface px-2 py-1 text-[11px] text-content-faint">
+                    已排入今日
+                  </span>
+                ) : (
+                  <Link
+                    href={plannedTaskHref(item)}
+                    className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm bg-accent-soft px-3 text-sm font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
                   >
-                    <div className="min-w-0">
-                      {/*
-                        标题/时长用**投影后**的字段（F7），不是 `task.title` /
-                        `task.estimatedMinutes`。
-
-                        历史合成阅读任务在 Today 上已经被投影成真实真题目标；
-                        若这里继续读原始字段，同一条任务在 /practice 上会显示成
-                        「阅读训练 12 分钟」—— 而点下去的其实是某个真题大题。
-                        同一个数据源，两页不能说两套话。
-                      */}
-                      <p className="text-[14px] font-medium text-content">{item.displayTitle}</p>
-                      <p className="mt-0.5 text-[12px] text-content-faint">
-                        {item.task.priority === "core"
-                          ? "核心"
-                          : item.task.priority === "recommended"
-                            ? "推荐"
-                            : "可选"}
-                        {/* 没有可信时长时只显示优先级与来源，不编造数字 */}
-                        {item.displayMinutes !== null ? (
-                          <> · {minutesLabel(item.displayMinutes)}</>
-                        ) : null}
-                        {item.isRealPaperReading ? " · 真实历年真题" : ""}
-                      </p>
-                      {!item.contentReady && item.contentPendingReason ? (
-                        <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-warn">
-                          {item.contentPendingReason}
-                        </p>
-                      ) : null}
-                    </div>
-                    {/*
-                      动作的唯一裁决顺序（与 Today 一致）：
-                      1. 不可执行 → 说明状态，不给 CTA（含不可用的投影阅读任务）
-                      2. 同一 canonical 目标已被更优先的一条占用 → 不给第二个 CTA
-                      3. 否则给一个指向 canonical 目标的入口
-                    */}
-                    {!item.contentReady ? (
-                      <span className="shrink-0 rounded-sm border border-warn/25 bg-warn-soft px-2 py-1 text-[11px] text-warn">
-                        不可用
-                      </span>
-                    ) : item.canonicalDuplicate ? (
-                      <span className="shrink-0 rounded-sm border border-edge-strong bg-surface px-2 py-1 text-[11px] text-content-faint">
-                        与上一条同一部分
-                      </span>
-                    ) : (
-                      <Link
-                        href={plannedTaskHref(item)}
-                        className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm bg-accent-soft px-3 text-sm font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
-                      >
-                        {item.task.status === "in_progress" ? "继续" : "开始"}
-                        <span className="sr-only">{item.displayTitle}</span>
-                        <ArrowRight aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
-                      </Link>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                    {item.task.status === "in_progress" ? "继续" : "开始"}
+                    <span className="sr-only">{item.displayTitle}</span>
+                    <ArrowRight aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
+                  </Link>
+                )}
+              </div>
             )}
           </section>
 

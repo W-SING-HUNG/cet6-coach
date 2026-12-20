@@ -1,3 +1,4 @@
+import { formatISODate } from "@/lib/date";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Info, Play } from "lucide-react";
@@ -69,6 +70,10 @@ export default async function TrainPage({
 
   // 会话可用：工作区接管整屏
   if (training.ok && (!training.session.result || !planned)) {
+    const { result } = training.session;
+    const minutes = result ? repos.plan.getPlan(profileId, formatISODate(new Date(result.submittedAt)))
+      ?.tasks.find(task => task.contentRef?.readingRunId === result.runId)?.contentRef?.readingMinutes : undefined;
+    const session = result && minutes ? { ...training.session, result: { ...result, activityMinutes: minutes } } : training.session;
     return (
       <div className="min-h-dvh bg-surface">
         {error ? (
@@ -78,7 +83,7 @@ export default async function TrainPage({
             </Notice>
           </div>
         ) : null}
-        <Reader paperId={paperId} sectionId={sectionId} session={training.session} taskId={planned?.task.id} />
+        <Reader key={session.run.id} paperId={paperId} sectionId={sectionId} session={session} taskId={planned?.task.id} />
       </div>
     );
   }

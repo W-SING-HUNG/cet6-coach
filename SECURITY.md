@@ -108,13 +108,11 @@ Stating the model makes it possible to judge whether something is a deviation.
 6. **Content never enters the repository.** Enforced by `.gitignore`, by the
    export allowlist, and by a hash-fingerprint scan of every tracked file.
 
-## Handling of this repository's own history
+## Reporting exposed material
 
-This repository is a curated public source distribution with fresh Git history.
-It is not a mirror of any internal development repository. If you find a leftover
-artefact — private content, personal data, internal notes, or third-party material
-without redistribution rights — treat it as a security report and use the private
-channel above. Do not paste the material into a public issue.
+If you find personal data, credentials, private study content or material
+without redistribution rights, use the private reporting channel above.
+Keep the affected material out of public issues.
 
 ## Dependency update policy
 

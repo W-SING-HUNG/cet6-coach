@@ -13,7 +13,7 @@ export async function saveFullMockAction(input: unknown, taskId?: string, expect
   if (!onboarded || !profile) return { ok: false as const, error: "请先完成初始设置。" };
   const result = saveFullMock(repos, profile.id, todayISO(), input, taskId, expected);
   if (result.ok) {
-    for (const path of ["/plan", "/today", "/practice", "/progress", "/coach"]) revalidatePath(path);
+    for (const path of ["/plan", "/plan/mocks", "/today", "/practice", "/progress", "/coach"]) revalidatePath(path);
     if (taskId) revalidatePath(`/practice/${taskId}`);
   }
   return result;

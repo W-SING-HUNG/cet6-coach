@@ -60,7 +60,7 @@ export const taskSubmissionSchema = z.object({
   /** 复习任务勾选 */
   reviewedItemIds: z.array(z.string()).default([]),
   /** 实际用时（分钟），由前端计时得出；缺失时用估算值 */
-  elapsedMinutes: z.coerce.number().min(0).max(600).optional(),
+  elapsedMinutes: z.coerce.number().int().min(1).max(600).optional(),
 });
 
 export type TaskSubmission = z.infer<typeof taskSubmissionSchema>;

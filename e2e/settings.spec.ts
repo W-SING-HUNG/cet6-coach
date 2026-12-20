@@ -65,7 +65,8 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
 
     /* ── 记录学习时间的当前值，用于证明两组设置互相独立 ── */
     const weekday = preferences.getByRole("slider", { name: "工作日每天" });
-    const weekdayBefore = await weekday.inputValue();
+    const weekdayBefore = await weekday.getAttribute("aria-valuenow");
+    if (!weekdayBefore) throw new Error("缺少工作日时间");
 
     /* ── 确定了下一场考试后，可以恢复按日期备考 ── */
     const studyMode = goalSection.getByLabel("备考方式");
@@ -101,7 +102,7 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     await expect(goalSectionAfter.getByLabel("考试日期")).toHaveValue(newExamDate);
 
     /* ── 学习时间没有被这次保存影响 ── */
-    await expect(weekday, "改考试目标不应改动学习时间").toHaveValue(weekdayBefore);
+    await expect(weekday, "改考试目标不应改动学习时间").toHaveAttribute("aria-valuenow", weekdayBefore);
 
     await goalSectionAfter.getByLabel("备考方式").selectOption("ongoing");
     await goalSectionAfter.getByRole("button", { name: "保存目标" }).click();
@@ -126,12 +127,13 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
 
     const weekday = preferences.getByRole("slider", { name: "工作日每天" });
     const weekend = preferences.getByRole("slider", { name: "周末每天" });
-    const before = await weekday.inputValue();
-    const weekendBefore = await weekend.inputValue();
+    const before = await weekday.getAttribute("aria-valuenow");
+    const weekendBefore = await weekend.getAttribute("aria-valuenow");
+    if (!before || !weekendBefore) throw new Error("常规时间未显示");
     await weekday.press(before === "0" ? "ArrowRight" : "ArrowLeft");
     await expect(saveTimes).toBeEnabled();
     await preferences.getByRole("button", { name: "撤销修改" }).click();
-    await expect(weekday).toHaveValue(before);
+    await expect(weekday).toHaveAttribute("aria-valuenow", before);
     await expect(saveTimes).toBeDisabled();
 
     // 手输支持非整档分钟数。越界、空值和取消都不能写入。
@@ -148,13 +150,13 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     await input.fill("600");
     await expect(apply).toBeEnabled();
     await input.press("Escape");
-    await expect(weekday).toHaveValue(before);
+    await expect(weekday).toHaveAttribute("aria-valuenow", before);
     await expect(saveTimes).toBeDisabled();
     const target = before === "77" ? "83" : "77";
     await edit.click();
     await input.fill(target);
     await apply.click();
-    await expect(weekday).toHaveValue(target);
+    await expect(weekday).toHaveAttribute("aria-valuenow", target);
     await expect(saveTimes).toBeEnabled();
     await saveTimes.click();
     await expect(preferences.getByText("常规时间已保存，今日计划已重建。")).toBeVisible({ timeout: 30_000 });
@@ -162,8 +164,8 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
 
-    await expect(weekday, "刷新后保留手输的精确分钟数").toHaveValue(target);
-    await expect(weekend).toHaveValue(weekendBefore);
+    await expect(weekday, "刷新后保留手输的精确分钟数").toHaveAttribute("aria-valuenow", target);
+    await expect(weekend).toHaveAttribute("aria-valuenow", weekendBefore);
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);

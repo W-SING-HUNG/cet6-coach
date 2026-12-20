@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
-import { BookOpenCheck, ChevronDown, Database, FileCheck } from "lucide-react";
+import { ArrowDown, BookOpenCheck, ChevronDown, Database, FileCheck } from "lucide-react";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { SettingsForms } from "./settings-forms";
 import { DEFAULT_ONBOARDING } from "@/services/onboarding";
@@ -33,9 +33,20 @@ export default async function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="设置" lead="目标和时间分别保存。只想调整今天的任务，可以直接在「今日」修改。" />
+      <PageHeader title="设置" lead="目标和时间分别保存。临时改时间可去「今日」。"
+        aside={
+          <nav aria-label="设置分区" className="flex items-center gap-5 text-sm font-medium text-accent">
+            <a href="#time-preferences" className="inline-flex min-h-10 items-center gap-1 hover:underline">
+              时间与休息日 <ArrowDown className="size-4" aria-hidden />
+            </a>
+            <a href="#study-help" className="inline-flex min-h-10 items-center gap-1 hover:underline">
+              使用说明 <ArrowDown className="size-4" aria-hidden />
+            </a>
+          </nav>
+        }
+      />
       <SettingsForms profile={state.profile} goal={state.goal} defaults={DEFAULT_ONBOARDING} today={todayISO()} />
-      <Panel>
+      <Panel id="study-help" className="scroll-mt-24">
         <h2 className="mb-2 text-lg font-semibold">使用说明</h2>
         <div className="divide-y divide-edge">
           <Help title="训练建议依据" icon={BookOpenCheck}>

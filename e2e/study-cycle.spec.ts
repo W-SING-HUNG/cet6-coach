@@ -136,6 +136,8 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
   await startButton.click();
   const intensiveEnd = addDays(startOn, 41);
   await expect(currentCycle.locator(`time[datetime="${intensiveEnd}"]`)).toBeVisible();
+  await page.getByRole("link", { name: "登记与核对整卷" }).click();
+  await expect(page).toHaveURL(/\/plan\/mocks$/);
   const log = page.locator("#mock-log");
   const paper = "寒假自测样卷甲";
   await log.getByRole("button", { name: "登记整卷" }).click();
@@ -199,6 +201,7 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
     await correction.getByRole("link", { name: "回看记录" }).click();
     await expect(page.getByText(/复听时专门记录/)).toBeVisible();
     await page.goto("/progress");
+    await page.getByRole("link", { name: "训练记录", exact: true }).click();
     await expect(page.getByRole("region", { name: "强化复盘笔记" }).getByText("整卷复盘与订正")).toBeVisible();
     await page.goto("/today");
     await page.getByRole("button", { name: /^(今天没时间|今天就到这里)$/ }).click();
@@ -207,6 +210,7 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
   await page.goto("/plan");
   await expect(currentCycle.getByText(/今天休息/)).toBeVisible();
   await expect(currentCycle.locator(`time[datetime="${intensiveEnd}"]`)).toBeVisible();
+  await page.getByRole("link", { name: "登记与核对整卷" }).click();
   await expect(savedPaper).toBeVisible();
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

@@ -266,6 +266,7 @@ test.describe("真实真题阅读训练：开始 → 作答 → 交卷 → 反�
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/progress");
+    await page.getByRole("link", { name: "训练记录", exact: true }).click();
     const history = page.getByRole("region", { name: "最近完成的阅读训练" });
     const completed = history.getByRole("listitem").filter({ hasText: "长篇阅读" }).first();
     await expect(completed).toContainText(/首次记录|重练/);

@@ -506,7 +506,7 @@ describe("真实真题阅读训练：开始 → 作答 → 提交 → 回看", (
       ]);
       expect(repos.expert.listCompletedReadingRuns(profileId, 1)[0]?.repeated).toBe(true);
       expect(repos.expert.readingActivity(profileId, "2026-01-05", "2026-01-05")).toEqual([
-        { date: "2026-01-05", durationSeconds: 90, sessions: 2 },
+        { date: "2026-01-05", durationSeconds: 90, minutes: 2, sessions: 2 },
       ]);
       expect(repos.expert.readingActivity(profileId, "2026-01-01", "2026-01-04")).toEqual([]);
     } finally {

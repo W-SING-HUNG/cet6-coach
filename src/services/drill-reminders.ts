@@ -88,7 +88,7 @@ function selectDaily(rows: GuidedNote[]) {
   const byDate = new Map<string, GuidedNote[]>();
   const selected = new Set<string>();
   for (const row of rows) {
-    if (row.contentId === "recall") continue;
+    if (row.contentId === "recall" || row.resume) continue;
     if (!row.notePlan || row.notePlan.intent === "pin") selected.add(row.taskId);
     const group = byDate.get(row.date) ?? [];
     group.push(row);
@@ -122,6 +122,7 @@ export function getReviewLibrary(repos: Repositories, profileId: string, today: 
   const byDate = new Map<string, string[]>();
   const checks: Array<RecallCheck & { taskId: string }> = [...repos.records.listNoteChecks(profileId, today)];
   for (const row of rows) {
+    if (row.resume) continue;
     if (row.contentId === "recall") {
       // 无逐条勾选字段的旧版只显示过第 1/3/7 天的笔记，不能顺手消掉其他积压项。
       const ids = row.recalledTaskIds ?? [1, 3, 7].flatMap(gap => byDate.get(addDays(row.date, -gap)) ?? []);

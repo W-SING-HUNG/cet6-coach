@@ -109,7 +109,7 @@ function GoalForm({
   }
 
   return (
-    <Panel onChangeCapture={() => setStatus(null)}>
+    <Panel className="preference-card" onChangeCapture={() => setStatus(null)}>
       <h2 className="mb-4 flex items-center gap-2.5 text-lg font-semibold">
         <Target className="size-5 text-accent" aria-hidden /> 考试目标
       </h2>
@@ -136,7 +136,7 @@ function GoalForm({
         <TargetScoreField id="study-goal-score" value={targetScore} onChange={(score) => { setTargetScore(score); setStatus(null); }} />
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-edge pt-4">
+      <div className={"mt-5 flex flex-wrap items-center gap-3 border-t border-edge py-3" + (dirty ? " sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 bg-surface-raised sm:bottom-0" : "")}>
         <Button
           onClick={submit}
           loading={pending}
@@ -212,12 +212,12 @@ function PreferencesForm({ profile, today }: { profile: LearnerProfile; today: s
   }
 
   return (
-    <Panel onChangeCapture={() => setStatus(null)}>
+    <Panel id="time-preferences" className="preference-card scroll-mt-24" onChangeCapture={() => setStatus(null)}>
       <h2 className="mb-4 flex items-center gap-2.5 text-lg font-semibold">
         <CalendarClock className="size-5 text-accent" aria-hidden /> 常规可投入时间
       </h2>
       <p className="mb-4 text-[13px] leading-relaxed text-content-soft">
-        点蓝色时长可输入分钟数。每周合计已扣除固定休息日，不含临时调休和寒假强化安排。
+        点时长数字可输入分钟数。每周合计已扣除固定休息日，不含临时调休和寒假强化安排。
       </p>
 
       <div className="grid gap-5 sm:grid-cols-2">
@@ -256,7 +256,7 @@ function PreferencesForm({ profile, today }: { profile: LearnerProfile; today: s
         </ul>
       ) : null}
 
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-edge pt-4">
+      <div className={"mt-5 flex flex-wrap items-center gap-3 border-t border-edge py-3" + (dirty ? " sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 bg-surface-raised sm:bottom-0" : "")}>
         <Button
           onClick={submit}
           loading={pending}

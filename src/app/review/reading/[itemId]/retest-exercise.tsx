@@ -2,11 +2,12 @@
 
 import styles from "@/app/practice/exercise.module.css";
 
+import { TimerControl, useStudyTimer } from "@/components/study-timer";
 import { ReadingClues } from "@/components/reading-clues";
 import { readingMethods } from "@/domain/coach";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { StimulusPane } from "@/app/practice/papers/[paperId]/train/[sectionId]/stimulus-pane";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
@@ -43,9 +44,21 @@ export function RetestExercise({
   group: TrainingGroupView;
   question: TrainingQuestionView;
 }) {
+  const [pane, setPane] = useState<"question" | "material">("question");
+  const positions = useRef({ question: 0, material: 0 });
+  const tabs = useRef<HTMLDivElement>(null);
+  function switchPane(next: typeof pane) {
+    if (next === pane) return;
+    positions.current[pane] = window.scrollY;
+    setPane(next);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: positions.current[next] || tabs.current?.offsetTop || 0, behavior: "instant" });
+    });
+  }
   const [choiceId, setChoiceId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RetestResult | null>(null);
+  const timer = useStudyTimer("retest:" + itemId, "reading", !result);
   const [pending, startTransition] = useTransition();
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const choices = choicesFor(question, group);
@@ -65,7 +78,10 @@ export function RetestExercise({
     startTransition(async () => {
       try {
         const response = await submitReadingRetestAction({ itemId, attemptKey, choiceId, taskId });
-        if (response.ok) setResult(response);
+        if (response.ok) {
+          setResult(response);
+          await timer.clear();
+        }
         else setError(response.error);
       } catch {
         setError("本次复做暂时未能提交。你可以重试，或返回查看是否已保存。");
@@ -81,11 +97,20 @@ export function RetestExercise({
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-6">
-      <Panel className="min-w-0 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:self-start" aria-labelledby="retest-question">
+      <div ref={tabs} role="group" aria-label="复做内容" className="sticky top-0 z-20 grid grid-cols-[1fr_1fr_auto] gap-1 rounded-xl border border-edge bg-surface-raised p-1 shadow-sm lg:hidden">
+        {(["question", "material"] as const).map(value =>
+          <button key={value} type="button" aria-pressed={pane === value} onClick={() => switchPane(value)}
+            className="min-h-11 rounded-lg text-sm font-semibold text-content-soft transition-colors aria-pressed:bg-accent-soft aria-pressed:text-accent">
+            {value === "question" ? result ? "复做结果" : "题目与作答" : "查看原文"}
+          </button>)}
+        {!result && <div className="flex px-1"><TimerControl timer={timer} /></div>}
+      </div>
+      <Panel className={cn("min-w-0 lg:sticky lg:top-5 lg:col-start-2 lg:row-start-1 lg:self-start", pane !== "question" && "hidden lg:block")} aria-labelledby="retest-question">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="retest-question" tabIndex={-1} className="scroll-mt-24 text-base font-semibold text-accent">
             {question.number === null ? "本次复做" : `第 ${question.number} 题`}
           </h2>
+          {!result && <div className="hidden lg:flex"><TimerControl timer={timer} /></div>}
           {progress && !result ? (
             <div className="tabular text-[13px] text-content-soft">
               今日已做 {progress.answered}/{progress.total} 题
@@ -137,9 +162,6 @@ export function RetestExercise({
           <form className="mt-4 space-y-4" onSubmit={submit}>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] text-content-soft">
               <p>先回忆做题思路，再从原文找依据、选答案。预计 2–4 分钟。</p>
-              <a href="#retest-material" className="inline-flex min-h-10 items-center gap-1.5 font-medium text-accent hover:underline lg:hidden">
-                查看原文 <ArrowDown aria-hidden="true" className="size-3.5" />
-              </a>
             </div>
 
             <fieldset aria-describedby="retest-prompt" disabled={pending} className="min-w-0">
@@ -184,14 +206,11 @@ export function RetestExercise({
         )}
       </Panel>
 
-      <Panel className="min-w-0 lg:col-start-1 lg:row-start-1" aria-labelledby="retest-material">
-        <div className="sticky top-0 z-10 mb-3 flex items-center justify-between gap-3 bg-surface-raised sm:top-[72px] lg:static">
+      <Panel className={cn("min-w-0 lg:col-start-1 lg:row-start-1", pane !== "material" && "hidden lg:block")} aria-labelledby="retest-material">
+        <div className="mb-3">
           <h2 id="retest-material" tabIndex={-1} className="scroll-mt-24 text-base font-semibold text-content">
             原文
           </h2>
-          <a href="#retest-question" className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-accent hover:underline lg:hidden">
-            回到题目 <ArrowUp aria-hidden="true" className="size-3.5" />
-          </a>
         </div>
         <StimulusPane session={{ groups: [group] }} activeQuestion={question} />
       </Panel>

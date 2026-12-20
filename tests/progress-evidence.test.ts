@@ -132,7 +132,8 @@ describe("练习记录和能力证据分开处理", () => {
       profileId, taskId: null, contentItemId: "two", answerText: null, choiceId: "a", correct: false, score: 0,
       feedback: "", errorTags: ["vocab.confusable_pair"], createdAt: now,
     }]);
-    const html = renderToStaticMarkup(await ProgressPage());
+    const html = (await Promise.all(["summary", "records", "analysis"].map(async tab =>
+      renderToStaticMarkup(await ProgressPage({ searchParams: Promise.resolve({ tab }) }))))).join("");
     expect(html).toContain("易混词辨析");
     expect(html).toContain("词汇练习");
     expect(html).not.toContain("vocab.confusable_pair");
@@ -160,7 +161,8 @@ describe("练习记录和能力证据分开处理", () => {
         listening: 24, reading: 28, writingPassed: false, translationPassed: true,
       });
     }
-    const html = renderToStaticMarkup(await ProgressPage());
+    const html = (await Promise.all(["summary", "records", "analysis"].map(async tab =>
+      renderToStaticMarkup(await ProgressPage({ searchParams: Promise.resolve({ tab }) }))))).join("");
     expect(html).toContain("最近整卷 · 自报");
     expect(html).toContain("练习样卷2");
     expect(html).toContain("练习样卷1");

@@ -30,12 +30,15 @@ These ship in the application bundle or run on the server.
 | `next` | 16.4.6 | MIT | <https://nextjs.org> |
 | `react` | 19.2.8 | MIT | <https://react.dev> |
 | `react-dom` | 19.2.8 | MIT | <https://react.dev> |
-| `zod` | 4.6.5 | MIT | <https://zod.dev> |
+| `zod` | 4.6.7 | MIT | <https://zod.dev> |
 | `ts-fsrs` | 5.4.2 | MIT | <https://github.com/open-spaced-repetition/ts-fsrs> |
 | `lucide-react` | 1.48.0 | ISC | <https://lucide.dev> |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | <https://github.com/joe-bell/cva> |
 | `clsx` | 2.1.1 | MIT | <https://github.com/lukeed/clsx> |
 | `tailwind-merge` | 3.7.0 | MIT | <https://github.com/dcastil/tailwind-merge> |
+| `@radix-ui/react-accordion` | 1.3.6 | MIT | <https://www.radix-ui.com/primitives/docs/components/accordion> |
+| `@radix-ui/react-dialog` | 1.3.6 | MIT | <https://www.radix-ui.com/primitives/docs/components/dialog> |
+| `@radix-ui/react-slider` | 1.7.1 | MIT | <https://www.radix-ui.com/primitives/docs/components/slider> |
 
 ## Direct development dependencies
 
@@ -67,23 +70,23 @@ package's `LICENSE` file inside `node_modules/pdfjs-dist/`.
 
 ## Transitive dependency licences
 
-The lockfile resolves 420 distinct packages. Grouped by declared licence:
+The Linux x64 installation contains 451 distinct packages. Platform-specific binaries vary by host.
 
 | Licence | Count | Example packages |
 | --- | --- | --- |
-| MIT | 356 | `@babel/*`, `chai`, `jsdom`, `vite`, `vitest`, `zod`, `vite`'s `rolldown` |
-| Apache-2.0 | 26 | `typescript`, `@playwright/test`, `pdfjs-dist`, `@swc/helpers`, `sharp`, `class-variance-authority` |
+| MIT | 385 | `@babel/*`, `chai`, `jsdom`, `vite`, `vitest`, `zod`, `vite`'s `rolldown` |
+| Apache-2.0 | 27 | `typescript`, `@playwright/test`, `pdfjs-dist`, `@swc/helpers`, `sharp`, `class-variance-authority` |
 | ISC | 14 | `lucide-react`, `semver`, `minimatch`, `graceful-fs` |
 | BSD-2-Clause | 9 | `entities`, `espree`, `estraverse`, `uri-js` |
-| MPL-2.0 | 3 | `axe-core`, `lightningcss`, `lightningcss-win32-x64-msvc` |
+| MPL-2.0 | 3 | `axe-core`, `lightningcss`, `lightningcss-linux-x64-gnu` |
 | BSD-3-Clause | 3 | `esquery`, `source-map-js`, `tough-cookie` |
 | MIT-0 | 2 | `@csstools/color-helpers`, `@csstools/css-syntax-patches-for-csstree` |
 | CC0-1.0 | 2 | `language-subtag-registry`, `mdn-data` |
 | 0BSD | 1 | `tslib` |
 | Python-2.0 | 1 | `argparse` |
 | CC-BY-4.0 | 1 | `caniuse-lite` |
-| BlueOak-1.0.0 | 1 | `lru-cache` |
-| Apache-2.0 AND LGPL-3.0-or-later | 1 | `@img/sharp-win32-x64` |
+| BlueOak-1.0.0 | 2 | `lru-cache` |
+| LGPL-3.0-or-later | 1 | `@img/sharp-libvips-linux-x64` |
 
 Every dependency's full licence text is present in its own directory under
 `node_modules/`. Include those files when redistributing a built artifact.
@@ -121,21 +124,36 @@ Every dependency's full licence text is present in its own directory under
 - **`Python-2.0`** (`argparse`) is an MIT-compatible permissive licence and is
   used only through a build tool.
 
+### Radix Primitives
+
+MIT License
+
+Copyright (c) 2022 WorkOS
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Fonts, icons and images
 
-- UI icons come from **`lucide-react`** (ISC). No icon font is bundled.
-- **`public/`** contains only assets authored for this project, and no vector
-  artwork: a service worker, `favicon.ico`, and four PWA icons
-  (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`,
-  `apple-touch-icon.png`) generated programmatically by
-  `scripts/generate-icons.mjs`. That script writes the PNG bytes itself from
-  arithmetic — no source image is read, and no image library is a dependency —
-  so the icons are reproducible (`pnpm icons` regenerates them byte for byte)
-  and carry no third-party licence.
-- **No third-party screenshots, product photography or icon sets are
-  distributed.** This matters: the internal development repository used
-  reference screenshots of commercial products during design research, and those
-  are deliberately absent here — they were never licensed for redistribution.
+- Interface icons use **`lucide-react`** (ISC).
+- The application icons and favicon are generated by `scripts/generate-icons.mjs`.
+- The mountain and study desk illustrations are bundled locally in
+  `public/art/summit.webp` and `public/art/journal.webp`.
 
 ## Study content
 

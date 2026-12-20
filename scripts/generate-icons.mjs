@@ -7,7 +7,7 @@
  * - 引入 sharp / canvas 会带来原生编译依赖，与本项目"零原生依赖"的取向冲突。
  * 几何图形用纯像素计算 + 内置 zlib 生成，可复现、可 diff、可 review。
  *
- * 视觉：蓝色书页与山峰，橙色日出。
+ * 视觉：松绿色书页与山峰，橙色日出。
  */
 
 import { deflateSync } from "node:zlib";
@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = join(HERE, "..", "public", "icons");
 
-const PAPER = [40, 91, 232];
-const INK = [255, 255, 255];
-const ACCENT = [255, 186, 86];
+const PAPER = [17, 79, 69];
+const INK = [255, 253, 243];
+const ACCENT = [255, 163, 75];
 
 // --- PNG 编码 ---------------------------------------------------------------
 

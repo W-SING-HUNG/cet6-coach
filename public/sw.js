@@ -13,7 +13,7 @@
  * 完整离线优先能力留到 Phase 2，届时再评估引入构建期插件的收益。
  */
 
-const CACHE = "cet6-shell-v2";
+const CACHE = "cet6-shell-v3";
 
 /** 只预缓存确定不会过期的静态资源。 */
 const PRECACHE = [

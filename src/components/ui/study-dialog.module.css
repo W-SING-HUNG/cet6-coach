@@ -1,0 +1,51 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(9 35 30 / 38%);
+  z-index: 60;
+}
+.panel {
+  position: fixed;
+  z-index: 61;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 94dvh;
+  background: var(--color-surface-raised);
+  border-radius: 24px 24px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow: 0 18px 65px -16px #031e1966;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.navigator { max-height: 78dvh; }
+@media (min-width: 640px) {
+  .sheet {
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(100dvh - 40px);
+    max-width: 32rem;
+    border-radius: 22px;
+    padding: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .navigator {
+    inset: 3.7rem 1.5rem auto auto;
+    width: 24rem;
+    max-height: min(77dvh, 35rem);
+    border-radius: 20px;
+    padding: 0;
+    transform-origin: 90% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .backdrop { animation: shade .16s ease-out; }
+  .panel { animation: appear .21s cubic-bezier(.2,.75,.3,1); }
+  @keyframes appear {
+    from { transform: translateY(12px); opacity: .4; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes shade { from { opacity: 0; } to { opacity: 1; } }
+}

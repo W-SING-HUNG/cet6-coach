@@ -5,6 +5,7 @@ import { CalendarDays, ChevronDown, GraduationCap, History, SlidersHorizontal } 
 import { useId, useState, useTransition } from "react";
 import { saveMaintenanceAction } from "@/app/plan/maintenance-actions";
 import { MockForm } from "@/app/plan/mock-log";
+import { StudySlider } from "@/components/ui/study-slider";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
@@ -61,15 +62,15 @@ function Settings({ view }: Props) {
         } });
       }}>
         <fieldset className="min-w-0 space-y-3" disabled={pending}>
-          <Field htmlFor={id + "days"} label="每周目标" suffix={days === null ? `自动 · ${autoDays} 次` : `${days} 次`}>
-            <input id={id + "days"} type="range" className="h-7 w-full cursor-pointer accent-accent" min={1} max={5}
-              value={days ?? autoDays} aria-valuetext={`每周 ${days ?? autoDays} 次`}
-              onChange={event => setDays(event.target.valueAsNumber)} />
+          <Field label="每周目标" suffix={days === null ? "自动 · " + autoDays + " 次" : days + " 次"}>
+            <StudySlider label="每周目标" min={1} max={5} ticks={[1, 2, 3, 4, 5]} disabled={pending}
+              value={days ?? autoDays} valueText={"每周 " + (days ?? autoDays) + " 次"}
+              onChange={value => { setDays(value); clear(); }} />
           </Field>
-          <Field htmlFor={id + "minutes"} label="每次专项" suffix={minutes === null ? `自动 · ${autoMinutes} 分钟` : `${minutes} 分钟`}>
-            <input id={id + "minutes"} type="range" className="h-7 w-full cursor-pointer accent-accent" min={5} max={90} step={5}
-              value={minutes ?? autoMinutes} aria-valuetext={`${minutes ?? autoMinutes} 分钟`}
-              onChange={event => setMinutes(event.target.valueAsNumber)} />
+          <Field label="每次专项" suffix={minutes === null ? "自动 · " + autoMinutes + " 分钟" : minutes + " 分钟"}>
+            <StudySlider label="每次专项" min={5} max={90} step={5} disabled={pending}
+              value={minutes ?? autoMinutes} valueText={(minutes ?? autoMinutes) + " 分钟"}
+              onChange={value => { setMinutes(value); clear(); }} />
           </Field>
           <button type="button" className="min-h-9 font-medium text-accent hover:underline" onClick={() => {
             setDays(null); setMinutes(null); clear();
@@ -206,7 +207,7 @@ export function MaintenancePanel({ view, compact }: { view: MaintenanceView | nu
         {view.due > 6 ? `到期 ${view.due} 条，先复习 6 条 →` : `去复习 ${view.due} 条到期笔记 →`}
       </Link> : null}
       {view.waiting.map(row => <Link key={row.date} className="block break-words font-medium text-accent hover:underline"
-        href={row.winter ? "/plan#mock-log" : "/plan#maintenance-history"}>补填批改结果 · {row.date} · {row.paper}</Link>)}
+        href={row.winter ? "/plan/mocks" : "/plan#maintenance-history"}>补填批改结果 · {row.date} · {row.paper}</Link>)}
       {!compact && <>
         {active && <div className="space-y-2">
           {view.nextMockOn ? <p className="font-medium text-content">下次整卷 · {formatDisplayDate(view.nextMockOn)}</p> :

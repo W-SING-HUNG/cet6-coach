@@ -63,8 +63,8 @@ export default async function PastPapersPage({
 
       {library.counts.total === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
-          <InstallGuide kind="content" directory={library.papersDirLabel} />
           <PaperGuide cycle={repos.studyCycles.getLatest(state.profile.id)} today={todayISO()} />
+          <InstallGuide kind="content" directory={library.papersDirLabel} />
         </div>
       ) : (
         <>

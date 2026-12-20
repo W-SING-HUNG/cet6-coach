@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { Check, Clock, Minus, Moon, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Notice } from "@/components/ui/states";
 import { Input } from "@/components/ui/field";
+import { StudySlider } from "@/components/ui/study-slider";
 import { Button } from "@/components/ui/button";
 import { setTodayMinutesAction, regeneratePlanAction } from "@/app/actions";
 import { cn, minutesLabel } from "@/lib/utils";
 
-const PRESETS = [10, 20, 30, 45, 60, 90] as const;
-const INTENSIVE_PRESETS = [20, 45, 60, 90, 130, 150, 180, 210] as const;
+const PRESETS = [30, 60, 90] as const;
+const INTENSIVE_PRESETS = [60, 90, 180] as const;
 
 export function TimeAdjuster({
   date,
@@ -33,11 +34,15 @@ export function TimeAdjuster({
   completedMinutes: number;
 }) {
   const router = useRouter();
+  const [expanded, setExpanded] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [shown, setShown] = useOptimistic(availableMinutes);
   const [draft, setDraft] = useState<string | null>(null);
+  const [selection, setSelection] = useState<number | null>(null);
+  const display = selection ?? shown;
+  const rangeMax = Math.max(intensive ? 240 : 180, Math.ceil(shown / 60) * 60);
   const editButton = useRef<HTMLButtonElement>(null);
   const remaining = Math.max(0, plannedMinutes - completedMinutes);
   const valid = draft !== "" && Number.isInteger(Number(draft)) && Number(draft) >= 0 && Number(draft) <= 600;
@@ -50,6 +55,7 @@ export function TimeAdjuster({
   // null 恢复常规时间，undefined 只重排，显式 0 表示结束今天。
   function apply(minutes?: number | null) {
     if (pending) return;
+    setSelection(null);
     setError(null);
     setNotice("");
     if (draft !== null) closeEditor();
@@ -72,44 +78,46 @@ export function TimeAdjuster({
   }
 
   return (
-    <div className={embedded ? "pt-3" : "coach-panel rounded-lg border border-edge bg-surface-raised p-4 sm:p-5"}>
-      <h2 className="flex items-center gap-2 text-base font-semibold text-content">
+    <div className={embedded ? "time-control pt-3" : "time-control coach-panel rounded-lg border border-edge bg-surface-raised px-4 py-2 lg:p-5"}>
+      <h2 className="flex items-center gap-2 text-base max-lg:sr-only font-semibold text-content">
         <Clock className="size-5 text-accent" aria-hidden />
         今天有多少时间
       </h2>
-      <div className="mt-3 flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 lg:mt-3">
         <button
           type="button"
-          disabled={pending || draft !== null || shown === 0}
+          disabled={pending || selection !== null || draft !== null || shown === 0}
           onClick={() => apply(Math.max(0, shown - 10))}
           aria-label="减少 10 分钟"
-          className="grid size-10 place-items-center rounded-full bg-surface text-content-soft transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
+          className="grid size-11 place-items-center rounded-full bg-surface text-content-soft transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
         >
           <Minus className="size-4" aria-hidden />
         </button>
         <button
           ref={editButton}
           type="button"
-          aria-label={`当前 ${shown} 分钟，手动输入时间`}
+          aria-label={`当前 ${display} 分钟，手动输入时间`}
           aria-expanded={draft !== null}
           disabled={pending}
           onClick={() => {
             setNotice("");
             setError(null);
-            setDraft(draft === null ? String(availableMinutes) : null);
+            setSelection(null);
+            setDraft(draft === null ? String(display) : null);
           }}
-          className="group inline-flex min-h-11 items-baseline gap-1.5 rounded-sm px-2 transition-colors hover:bg-accent-soft"
+          className="group inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-sm sm:px-2 transition-colors hover:bg-accent-soft"
         >
-          <span key={shown} className="reveal tabular text-3xl leading-none font-semibold text-content">{shown}</span>
+          <span className="text-[13px] text-content-soft lg:hidden">今日可用</span>
+          <span className="tabular text-2xl leading-none lg:text-3xl font-semibold text-content">{display}</span>
           <span className="text-[13px] text-content-soft">分钟</span>
-          <Pencil className="size-3.5 text-content-faint group-hover:text-accent" aria-hidden />
+          <Pencil className="hidden size-3.5 text-content-faint min-[375px]:block group-hover:text-accent" aria-hidden />
         </button>
         <button
           type="button"
-          disabled={pending || draft !== null || shown >= 600}
+          disabled={pending || selection !== null || draft !== null || shown >= 600}
           onClick={() => apply(Math.min(600, shown + 10))}
           aria-label="增加 10 分钟"
-          className="grid size-10 place-items-center rounded-full bg-surface text-content-soft transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
+          className="grid size-11 place-items-center rounded-full bg-surface text-content-soft transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
         >
           <Plus className="size-4" aria-hidden />
         </button>
@@ -146,35 +154,58 @@ export function TimeAdjuster({
           </p>
         </form>
       ) : (
-        <div className={cn("mt-3 grid gap-1.5", intensive ? "grid-cols-4" : "grid-cols-3")}>
-          {(intensive ? INTENSIVE_PRESETS : PRESETS).map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              disabled={pending}
-              aria-pressed={shown === preset}
-              onClick={() => apply(preset)}
-              className={cn(
-                "tabular min-h-10 rounded-sm border text-xs font-medium transition-colors",
-                shown === preset
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-edge text-content-soft hover:border-accent/60 hover:text-accent",
-                pending && "cursor-not-allowed opacity-55",
-              )}
-            >
-              {preset} 分钟
-            </button>
-          ))}
+        <div className={cn("mt-2", !expanded && "max-lg:hidden")}>
+          <StudySlider label="调整今天可用的分钟数" max={rangeMax}
+            value={display} valueText={display === 0 ? "今天休息" : minutesLabel(display)}
+            ticks={Array.from({ length: 1 + rangeMax / 60 }, (_, i) => i * 60)}
+            disabled={pending}
+            onChange={value => {
+              setSelection(value === shown ? null : value);
+              setNotice("");
+              setError(null);
+            }}
+            onCancel={() => setSelection(null)}
+          />
+          {selection !== null ? (
+            <div className="mt-1 flex items-center justify-between gap-1 text-xs text-content-soft">
+              <span>原定 {shown} 分钟</span>
+              <Button variant="ghost" onClick={() => setSelection(null)}>取消</Button>
+              <Button onClick={() => apply(selection)}>{selection ? "应用" : "今天休息"}</Button>
+            </div>
+          ) : (
+            <div className="mt-1 grid grid-cols-3 gap-2">
+              {(intensive ? INTENSIVE_PRESETS : PRESETS).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={pending}
+                  aria-pressed={shown === preset}
+                  onClick={() => apply(preset)}
+                  className={cn(
+                    "tabular min-h-10 rounded-sm border text-xs font-medium transition-colors",
+                    shown === preset
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-edge text-content-soft hover:border-accent/60 hover:text-accent",
+                    pending && "cursor-not-allowed opacity-55",
+                  )}
+                >
+                  {preset} 分钟
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 lg:mt-3">
+        <button type="button" aria-expanded={expanded} className="min-h-11 text-[13px] font-medium text-accent lg:hidden"
+          onClick={() => { setSelection(null); setExpanded(!expanded); }}>{expanded ? "收起选项" : "调整今日时间"}</button>
         <button
           type="button"
-          disabled={pending || draft !== null || shown === 0}
+          disabled={pending || selection !== null || draft !== null || shown === 0}
           aria-pressed={shown === 0}
           onClick={() => apply(0)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
         >
           <Moon className="size-4" aria-hidden />
           {completedMinutes > 0 ? "今天就到这里" : "今天没时间"}
@@ -182,9 +213,9 @@ export function TimeAdjuster({
         {shown !== regularMinutes ? (
           <button
             type="button"
-            disabled={pending || draft !== null}
+            disabled={pending || selection !== null || draft !== null}
             onClick={() => apply(null)}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-sm text-[13px] font-medium text-accent hover:underline disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] font-medium text-accent hover:underline disabled:opacity-50"
           >
             <RotateCcw className="size-3.5" aria-hidden />
             {regularMinutes === 0 ? "恢复今天休息" : "恢复常规时间"}
@@ -192,16 +223,16 @@ export function TimeAdjuster({
         ) : null}
       </div>
 
-      <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+      <p className={cn("mt-2 text-[13px] leading-relaxed text-content-soft", !expanded && "max-lg:hidden")}>
         {isShortDay && shown > 0
           ? "今天时间少，先做排得下的重点任务。"
           : completedMinutes > 0
             ? "今天的总时间包含已经完成的练习。"
-            : "选择时长或点击数字输入，只会调整今天。"}
+            : "拖动滑杆或点击数字，只调整今天。"}
         {shown !== regularMinutes && regularMinutes > 0 ? `常规 ${regularMinutes} 分钟。` : null}
       </p>
 
-      <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]">
+      <dl className={cn("mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
         <div>
           <dt className="text-content-faint">计划占用</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
@@ -215,14 +246,14 @@ export function TimeAdjuster({
         {pending ? "正在更新今天的计划…" : notice}
       </p>
       {error ? <Notice tone="danger" className="mt-3">{error}</Notice> : null}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+      <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1", !expanded && "max-lg:hidden")}>
         <Link href="/settings#study-weekly-rest" className="inline-flex min-h-9 items-center text-xs font-medium text-accent hover:underline">
           {intensive ? "调整每周休息日" : "设置常规时间和休息日"}
         </Link>
         {availableMinutes > 0 ? (
           <button
             type="button"
-            disabled={pending || draft !== null}
+            disabled={pending || selection !== null || draft !== null}
             onClick={() => apply()}
             className="min-h-9 text-xs text-content-soft hover:underline disabled:opacity-50"
           >

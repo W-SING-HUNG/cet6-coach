@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, Clock, Headphones, Info, Languages, Lock, PenLine, Play } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Clock, Headphones, Info, Languages, Lock, PenLine, Play } from "lucide-react";
 import { getRepositories } from "@/repositories/sqlite";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperDetailView } from "@/services/papers";
@@ -38,7 +38,6 @@ const PARTS = {
   翻译: { icon: Languages, id: "paper-translation" },
 };
 const JUMPS = [
-  ...Object.entries(PARTS).map(([title, part]) => ({ title, id: part.id })),
   { title: "调整用途", id: "paper-pool" },
   { title: "核对来源", id: "paper-source" },
 ];
@@ -147,22 +146,21 @@ export default async function PaperDetailPage({ params }: { params: Promise<{ pa
       ) : null}
 
       <section className="mt-6">
-        <div className="mb-5 flex flex-wrap gap-2">
-          {JUMPS.map(({ title, id }) => (
-            <a href={`#${id}`} key={id}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-sm border border-edge bg-surface-raised px-3 text-sm font-medium text-content-soft transition-colors hover:border-accent/40 hover:text-accent">
-              {title}
-            </a>
-          ))}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div>
+            <h2 className="font-semibold text-content">试卷结构</h2>
+            <p className="text-xs text-content-faint">笔试共 {WRITTEN_EXAM_DURATION_MINUTES} 分钟</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {JUMPS.map(({ title, id }) => (
+              <a href={`#${id}`} key={id}
+                className="inline-flex min-h-10 items-center text-[13px] font-medium text-accent hover:underline">
+                {title}
+              </a>
+            ))}
+          </div>
         </div>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-tight text-content">试卷结构</h2>
-          <p className="text-[12px] text-content-faint">
-            官方笔试共 {WRITTEN_EXAM_DURATION_MINUTES} 分钟 · 按官方顺序列出
-          </p>
-        </div>
-
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid items-start gap-3 lg:gap-4">
           <StructureBlock
             title="写作"
             types={["writing"]}
@@ -312,12 +310,13 @@ function PaperMeta({ detail }: { detail: PaperDetail }) {
   ];
 
   return (
-    <Panel id="paper-source" className="mt-6 scroll-mt-24">
-      <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight text-content">
+    <details className="group mt-5 rounded-xl border border-edge bg-surface-raised px-4 open:pb-4 sm:px-6">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 text-[15px] font-semibold tracking-tight text-content hover:text-accent">
         <Info className="size-4 text-content-faint" />
         来源与版本
-      </h2>
-      <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <ChevronDown className="ml-auto size-4 text-content-soft group-open:rotate-180 motion-safe:transition-transform" aria-hidden />
+      </summary>
+      <dl id="paper-source" className="grid scroll-mt-36 gap-x-6 gap-y-2 sm:grid-cols-2">
         {rows.map((row) => (
           <div key={row.label} className="flex items-baseline justify-between gap-3 border-b border-edge pb-2 text-[13px]">
             <dt className="shrink-0 text-content-faint">{row.label}</dt>
@@ -325,7 +324,7 @@ function PaperMeta({ detail }: { detail: PaperDetail }) {
           </div>
         ))}
       </dl>
-    </Panel>
+    </details>
   );
 }
 
@@ -349,12 +348,19 @@ function StructureBlock({
 
   const { icon: Icon, id } = PARTS[title];
   return (
-    <div id={id} className="min-w-0 scroll-mt-24">
-      <h3 className="mb-2.5 flex items-center gap-2 text-base font-semibold text-content">
-        <Icon aria-hidden className="size-5 text-accent" />
-        {title}
-      </h3>
-      <ul className="overflow-hidden rounded-lg border border-edge bg-surface-raised">
+    <details id={id} open={title === "阅读" && sections.length > 0}
+      className="group min-w-0 scroll-mt-24 rounded-lg border border-edge bg-surface-raised open:border-accent/30">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-2 transition-colors hover:bg-surface-sunken sm:px-5">
+        <span className="track-glyph task-icon" aria-hidden data-track={sectionSkill(types[0])}>
+          <Icon className="size-5" />
+        </span>
+        <h3 className="text-base font-semibold text-content">{title}</h3>
+        <span className="ml-auto text-xs text-content-soft">
+          {sections.length === 0 ? "暂无内容" : title === "阅读" && startable ? sections.length + " 大题可训练" : sections.length + " 大题"}
+        </span>
+        <ChevronDown className="size-4 text-content-soft group-open:rotate-180 motion-safe:transition-transform" aria-hidden />
+      </summary>
+      <ul className="overflow-hidden rounded-b-lg border-t border-edge">
         {types.map((type) => {
           const section = sections.find((item) => item.type === type);
           const present = presentTypes.has(type);
@@ -363,12 +369,12 @@ function StructureBlock({
             : 0;
 
           return (
-            <li key={type} className="border-b border-edge px-4 py-4 transition-colors last:border-b-0 hover:bg-surface">
+            <li key={type} className="border-b border-edge px-4 py-3 transition-colors last:border-b-0 sm:px-5 hover:bg-surface">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0">
                   <p className="text-[14px] text-content">
                     {GROUP_LABELS[type]}
-                    <span className="ml-2 font-mono text-[11px] text-content-faint">
+                    <span className="ml-2 text-xs text-content-faint">
                       官方 {SECTION_QUESTION_COUNTS[type]} 题 · 占卷面 {percent(SECTION_SCORE_WEIGHTS[type])} ·{" "}
                       {SKILL_LABELS[sectionSkill(type)]}
                     </span>
@@ -434,6 +440,6 @@ function StructureBlock({
           听力占卷面 35%。若试卷附带音频，进入对应部分即可播放。
         </p>
       ) : null}
-    </div>
+    </details>
   );
 }

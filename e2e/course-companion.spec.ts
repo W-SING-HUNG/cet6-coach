@@ -462,3 +462,21 @@ test.describe("课程伴随界面 · 安全负向（真实浏览器请求）", (
     expect(payload.risk?.fingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
 });
+
+test("手机课程目录按科目切换，支持键盘导航且保留学习停点入口", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/practice/courses");
+  const shelf = page.getByRole("region", { name: "瑞斯拜选讲" });
+  const reading = shelf.getByRole("button", { name: /^阅读/ });
+  const listening = shelf.getByRole("button", { name: /^听力/ });
+  await reading.click();
+  await expect(reading).toHaveAttribute("aria-expanded", "true");
+  await expect(shelf.getByRole("link", { name: /查看完整合集/ })).toBeVisible();
+  await reading.press("ArrowDown");
+  await expect(listening).toBeFocused();
+  await listening.press("Enter");
+  await expect(reading).toHaveAttribute("aria-expanded", "false");
+  await expect(listening).toHaveAttribute("aria-expanded", "true");
+  await expect(shelf.getByRole("link", { name: /查看完整合集/ })).toHaveCount(1);
+  await expectNoHorizontalOverflow(page, "课程目录");
+});

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import brand from "@/brand.json";
 import "./globals.css";
+import "./study.css";
 import { AppShell } from "@/components/nav/app-shell";
 
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f5f7fc",
+  themeColor: "#f6f7f3",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

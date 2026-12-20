@@ -173,11 +173,9 @@ export interface RecordRepository {
   listRecentSessions(profileId: string, limit: number): StudySession[];
   getSessionForTask(profileId: string, taskId: string): StudySession | null;
   /** 按计划日读取本轮已完成的自备练习及闭卷核对记录。 */
-  listGuidedNotes(profileId: string, startOn: ISODate, through: ISODate): Array<{
+  listGuidedNotes(profileId: string, startOn: ISODate, through: ISODate): Array<import("@/domain/drill-work").DrillHistory & {
     taskId: string;
-    date: ISODate;
     title: string;
-    contentId: string;
     recalledTaskIds?: string[];
     notePlan?: import("@/domain/models").NotePlan;
     paperPractice?: import("@/domain/paper-practice").PaperPractice;
@@ -451,6 +449,7 @@ export interface ExpertRepository {
   readingActivity(profileId: string, from: ISODate, through: ISODate): Array<{
     date: ISODate;
     durationSeconds: number;
+    minutes: number;
     sessions: number;
   }>;
 

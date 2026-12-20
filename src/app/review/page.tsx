@@ -43,7 +43,7 @@ export default async function ReviewPage({
           lead={nextItem ? "一题一题做。每次提交后，先看答案和下次复做日期，再继续。" : undefined}
         />
         {review && nextItem ? (
-          <Panel className="flex flex-col gap-4" aria-labelledby="next-review-heading">
+          <Panel className="next-review flex flex-col gap-4" aria-labelledby="next-review-heading">
             <div>
               <p className="tabular text-[13px] text-content-soft">
                 今日安排 {review.total} 题 · 已做 {review.answered} 题 · 全组预计 {review.task.estimatedMinutes} 分钟
@@ -88,7 +88,7 @@ export default async function ReviewPage({
         title="复习队列"
         lead="从「今日」按时间完成当天的安排。有余力时，也可以在这里选一题加练。"
         aside={
-          <dl className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-lg border border-edge bg-surface-raised px-5 py-3">
+          <dl className="review-counts grid grid-cols-3 divide-x divide-edge rounded-lg border border-edge bg-surface-raised py-4 text-center">
             <Metric label="阅读待复做" value={reading.due.length} />
             <Metric label="即将到期" value={reading.upcoming.length} />
             <Metric label="阅读已完成" value={reading.completedCount} />
@@ -254,8 +254,8 @@ function ReviewStep({ icon: Icon, title, note }: { icon: LucideIcon; title: stri
 function Metric({ label, value }: { label: string; value: number }) {
   return (
     <div>
-      <dt className="text-[13px] text-content-soft">{label}</dt>
-      <dd className="tabular mt-0.5 text-[25px] leading-none font-semibold text-content">{value}</dd>
+      <dt className="px-1 text-xs text-content-soft sm:px-6 sm:text-[13px]">{label}</dt>
+      <dd className="tabular mt-2 text-[26px] leading-none font-semibold tracking-tight">{value}</dd>
     </div>
   );
 }

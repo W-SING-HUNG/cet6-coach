@@ -800,7 +800,7 @@ class SqliteRecordRepository implements RecordRepository {
   listGuidedNotes(profileId: string, startOn: ISODate, through: ISODate) {
     // finished_at 是 UTC，向两侧各多查一天以使用时间索引，归属日期以本地计划日为准。
     const rows = allRows(this.db,
-      `SELECT p.plan_date, t.id, t.title, t.content_ref, s.feedback_summary
+      `SELECT p.plan_date, t.id, t.title, t.content_ref, s.feedback_summary, t.estimated_minutes, s.duration_minutes
        FROM study_session s
        JOIN study_task t ON t.id = s.task_id
        JOIN daily_plan p ON p.id = t.plan_id AND p.profile_id = s.profile_id
@@ -814,6 +814,10 @@ class SqliteRecordRepository implements RecordRepository {
       if (ref?.contentType !== "guided_drill" || ref.contentId === "mock") return [];
       return [{
         taskId: toText(row.id), date: toText(row.plan_date), title: toText(row.title),
+        ...(ref.resume ? { resume: ref.resume } : {}),
+        ...(ref.bookmark ? { bookmark: ref.bookmark } : {}),
+        ...(ref.audio ? { audio: ref.audio } : {}),
+        ...(!ref.continuation ? { plannedMinutes: toInt(row.estimated_minutes), elapsedMinutes: toInt(row.duration_minutes) } : {}),
         ...(ref.paperPractice ? { paperPractice: ref.paperPractice } : {}),
         ...(ref.notePlan ? { notePlan: ref.notePlan } : {}),
         contentId: ref.contentId, recalledTaskIds: ref.recalledTaskIds, note: toText(row.feedback_summary),
@@ -843,6 +847,8 @@ class SqliteRecordRepository implements RecordRepository {
        FROM study_task t
        JOIN daily_plan p ON p.id = t.plan_id
        WHERE p.profile_id = ? AND t.status = 'completed' AND t.completed_at IS NOT NULL
+         AND CASE WHEN t.kind = 'guided_drill' AND json_valid(t.content_ref)
+           THEN json_extract(t.content_ref, '$.resume') IS NULL ELSE 1 END
        GROUP BY day`,
       [profileId],
     );

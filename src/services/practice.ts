@@ -1,12 +1,14 @@
 import { contentRepository, type ContentItem } from "@/content";
-import { isReviewDeckTask, reviewDeckIdsOf, REVIEW_MINUTES_PER_ITEM } from "@/domain/review-deck";
+import { isReviewDeckTask } from "@/domain/review-deck";
 import { countEnglishWords, describeWordCount, type TextSelfCheck } from "@/domain/text-self-check";
-import type { ISODate, Skill } from "@/domain/types";
-import type { ReviewItem, StudyTask } from "@/domain/models";
+import type { Skill } from "@/domain/types";
+import type { StudyTask } from "@/domain/models";
 import type { Repositories } from "@/repositories/ports";
 import { addDays, nowISO, todayISO } from "@/lib/date";
 import { taskSubmissionSchema, type TaskSubmission } from "@/lib/validation";
 import { applyPracticeEvidence, enqueueReviewForWrongAnswer, recordPracticeWeaknesses } from "./profile";
+import { getTaskReviewItems } from "./review-deck";
+import { fitAfterOverrun } from "./plan";
 import { isReadingTargetRef, projectReadingTask } from "./reading-plan";
 
 /**
@@ -74,23 +76,7 @@ export type SubmitTaskResult =
   | { ok: true; feedback: SubmissionFeedback }
   | { ok: false; error: string };
 
-export function getTaskReviewItems(
-  repos: Repositories, profileId: string, task: StudyTask, date: ISODate,
-): ReviewItem[] {
-  if (!isReviewDeckTask(task)) return [];
-  const limit = Math.floor(task.estimatedMinutes / REVIEW_MINUTES_PER_ITEM);
-  if (limit <= 0) return [];
-  const ids = reviewDeckIdsOf(task.contentRef);
-  if (ids?.length === 0) return [];
-  const due = repos.review.getDueItems(profileId, date);
-  if (ids === null) return due.slice(0, limit);
-
-  const byId = new Map(due.map((item) => [item.id, item]));
-  return ids.slice(0, limit).flatMap((id) => {
-    const item = byId.get(id);
-    return item ? [item] : [];
-  });
-}
+export { getTaskReviewItems };
 
 function submitReviewDeck(
   repos: Repositories, profileId: string, task: StudyTask, input: TaskSubmission,
@@ -132,6 +118,7 @@ function submitReviewDeck(
       feedbackSummary: summary,
     });
 
+    if (durationMinutes > task.estimatedMinutes) fitAfterOverrun(repos, profileId, task.planId);
     return {
       ok: true,
       feedback: {
@@ -275,6 +262,9 @@ export async function submitTask(
       feedbackSummary: graded.summary,
     });
 
+    if (input.elapsedMinutes && input.elapsedMinutes > task.estimatedMinutes) {
+      fitAfterOverrun(repos, profileId, task.planId);
+    }
     // 写译仅记录练习和用时。没有客观题就不写答题、能力或复习证据。
     if (!graded.details.length) return { newWeaknesses: [], reviewItemsCreated: 0 };
 

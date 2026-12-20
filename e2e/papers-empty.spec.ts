@@ -49,9 +49,11 @@ test.describe("空私有内容库：诚实的空状态", () => {
 
     await expect(page.locator("h1").first()).toContainText("真题库");
     await expect(page.getByText("还没有导入任何试卷")).toBeVisible();
-    // 必须如实说明这是真实状态而不是功能缺失
-    await expect(page.getByText(/这是真实状态，不是功能缺失/)).toBeVisible();
+    // 说明纸质卷可以直接练，在线答题需先导入。默认收起命令行步骤。
+    await expect(page.getByText("纸质卷可以直接练。在线答题需先导入试卷包。")).toBeVisible();
+    await expect(page.getByText("pnpm content:validate")).toBeHidden();
     // 必须给出可操作的下一步与目录位置
+    await page.getByText("查看试卷包导入步骤").click();
     await expect(page.getByText("pnpm content:validate")).toBeVisible();
     await expect(page.getByText("pnpm content:import", { exact: true })).toBeVisible();
     await expect(page.getByText("pnpm content:import --commit", { exact: true })).toBeVisible();

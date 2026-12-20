@@ -155,7 +155,18 @@ test.describe("回答工作区 v2：一题焦点与常驻导航", () => {
     */
     const cells = dialog.locator("button[data-cell]");
     const cellCount = await cells.count();
-    expect(cellCount, "导航器没有题目格子").toBeGreaterThan(0);
+    expect(cellCount, "导航器没有题目格子").toBeGreaterThan(1);
+    await expect(dialog.locator('[data-cell][aria-current="true"]')).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(cells.first()).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(cells.nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(cells.last()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(dialog).toBeVisible();
 
     // 无障碍名称必须说明题号与状态（不能只有数字）
     const firstLabel = await cells.first().getAttribute("aria-label");
@@ -369,6 +380,9 @@ test.describe("回答工作区 v2：交卷确认", () => {
     await page.getByRole("button", { name: "交卷", exact: true }).click();
 
     const dialog = page.getByRole("dialog", { name: "确认交卷？" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "继续作答" })).toBeFocused();
+    await page.mouse.click(8, 8);
     await expect(dialog).toBeVisible();
 
     // 统计三项并列
