@@ -1,6 +1,6 @@
 # Contributing to Summit Six
 
-Use Node.js 24 and the package manager pinned in `package.json`. Install dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev`. Open [the local app](http://127.0.0.1:3100).
+Use Node.js 24 and the package manager pinned in `package.json`. Install dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev`. Open [the account edition](http://127.0.0.1:3110). For the [personal edition](http://127.0.0.1:3100), run `pnpm dev:personal`. Run `pnpm e2e:accounts` after a production build for account, entitlement and study-isolation checks.
 
 ## Designing a change
 

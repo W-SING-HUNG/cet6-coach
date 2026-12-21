@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 
 /**
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 /** 入口分流：未 onboarding → onboarding；未诊断 → diagnostic；否则 Today。 */
 export default async function RootPage() {
-  const state = getOnboardingState(getRepositories());
+  const state = getOnboardingState(await getRepositories());
   if (!state.onboarded) redirect("/onboarding");
   if (!state.skillProfile?.basedOnDiagnosticId) redirect("/diagnostic");
   redirect("/today");

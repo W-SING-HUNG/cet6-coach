@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getRepositories } from "@/repositories/sqlite";
+import { getWriteRepositories } from "@/lib/study-request";
 import { setPaperPool } from "@/services/papers";
 import { PAPER_POOLS, type PaperPool } from "@/domain/paper";
 import type { ActionResult } from "@/types/actions";
@@ -17,9 +17,9 @@ import type { ActionResult } from "@/types/actions";
 export async function setPaperPoolAction(input: {
   paperId: string;
   pool: string;
-}): Promise<ActionResult<{ paperId: string; pool: PaperPool }>> {
-  const repos = getRepositories();
-  const profileId = repos.learner.getProfile()?.id ?? null;
+}, sourceSession?: string): Promise<ActionResult<{ paperId: string; pool: PaperPool }>> {
+  const repos = await getWriteRepositories(sourceSession);
+    const profileId = repos.learner.getProfile()?.id ?? null;
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
 
   if (!PAPER_POOLS.includes(input.pool as PaperPool)) {

@@ -1,6 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories, getViewer } from "@/lib/study-request";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
 import { createPaperCatalog } from "@/content/paper";
 import { parseRangeHeader } from "@/lib/http-range";
 
@@ -39,7 +40,8 @@ export async function GET(
     return notFound();
   }
 
-  const catalog = createPaperCatalog(getRepositories());
+  if (accountsEnabled() && !(await getViewer())) return notFound();
+  const catalog = createPaperCatalog(await getRepositories());
   const resolved = catalog.resolveAssetPath(paperId, assetId);
   if (!resolved) return notFound();
 

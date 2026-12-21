@@ -5,7 +5,7 @@ import { PageHeader, Panel } from "@/components/ui/panel";
 import { examGapLabel } from "@/domain/study-cycle";
 import { formatDisplayDate, todayISO } from "@/lib/date";
 import { cn, minutesLabel, percent } from "@/lib/utils";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { cycleExamDate, getStudyCycleView, type StudyCycleView } from "@/services/study-cycle";
 import type { StudyCycleSection } from "@/services/study-cycle-evidence";
@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "六级阶段计划" };
 
 export default async function PlanPage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const { onboarded, profile, goal } = getOnboardingState(repos);
   if (!onboarded || !profile) redirect("/onboarding");
 

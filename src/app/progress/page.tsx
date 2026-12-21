@@ -1,3 +1,4 @@
+import { learningActivity } from "@/services/learning-activity";
 import { PaperTip, RecallProgress } from "@/components/learning-brief";
 import { getRecallSummary } from "@/services/drill-reminders";
 import { getPaperGuidance } from "@/services/paper-practice";
@@ -9,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PageHeader, Panel } from "@/components/ui/panel";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getDiagnosticOutcome } from "@/services/diagnostic";
 import { MOCK_STANDARD, mockLimitations, pendingReviews } from "@/domain/full-mock";
@@ -39,7 +40,7 @@ const skillIcons = { listening: Headphones, reading: BookOpen, writing: PenLine,
 export default async function ProgressPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
   const selected = tab === "records" || tab === "analysis" ? tab : "summary";
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
@@ -54,16 +55,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   const recentFrom = addDays(today, 1 - MOCK_STANDARD.windowDays);
   const coach = coachHome(repos, profileId, today, skillProfile);
   const outcome = getDiagnosticOutcome(repos, profileId);
-  const readingDays = new Map(repos.expert.readingActivity(profileId, addDays(today, -27), today)
-    .map((day) => [day.date, day]));
-  const activity = repos.records.getActivity(profileId, 28, today).map((day) => {
-    const reading = readingDays.get(day.date);
-    return {
-      ...day,
-      minutes: day.minutes + (reading?.minutes ?? 0),
-      sessions: day.sessions + (reading?.sessions ?? 0),
-    };
-  });
+  const activity = learningActivity(repos, profileId, today);
   const readingHistory = repos.expert.listCompletedReadingRuns(profileId, 10);
   const attempts = repos.records.listRecentAttempts(profileId, 60);
   const sessions = repos.records.listRecentSessions(profileId, 60);

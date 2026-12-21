@@ -1,5 +1,6 @@
 "use client";
 
+import { studySession } from "@/lib/study-session";
 import { useState } from "react";
 import { Eye, RefreshCw, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -127,7 +128,7 @@ export function RevealSegmentButton({
     try {
       const response = await fetch(REVEAL_ROUTE_PATH, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-study-session": studySession() ?? "" },
         credentials: "same-origin",
         body: JSON.stringify({
           courseId,

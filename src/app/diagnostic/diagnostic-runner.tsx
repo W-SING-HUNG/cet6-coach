@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -91,7 +92,7 @@ export function DiagnosticRunner({ items }: { items: RunnerItem[] }) {
 
     startTransition(async () => {
       try {
-        const started = await startDiagnosticAction();
+        const started = await startDiagnosticAction(...sessionArgs());
         if (!started.ok) {
           setError(started.error);
           setPhase("idle");
@@ -111,7 +112,7 @@ export function DiagnosticRunner({ items }: { items: RunnerItem[] }) {
           };
         });
 
-        const result = await submitDiagnosticAction({ sessionId: started.data.sessionId, answers: payload });
+        const result = await submitDiagnosticAction({ sessionId: started.data.sessionId, answers: payload }, ...sessionArgs());
         if (!result.ok) {
           setError(result.error);
           setPhase("idle");

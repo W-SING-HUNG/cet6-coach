@@ -123,14 +123,24 @@ function applyInvariants(db: DatabaseSync): void {
   }
 }
 
-export function openDatabase(file: string): DatabaseSync {
+export function openDatabase(file: string, memberId?: string): DatabaseSync {
   if (file !== ":memory:") {
     mkdirSync(dirname(file), { recursive: true });
   }
   const db = new DatabaseSync(file);
 
-  // PRAGMA 必须在任何事务之外执行：journal_mode 无法在事务内切换。
-  db.exec(SCHEMA_PRAGMAS);
+  try {
+    if (memberId && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").get()) {
+      // Never adopt a pre-existing personal database or another member's workspace.
+      const marker = db.prepare("SELECT value FROM schema_meta WHERE key='member_id'").get();
+      if (marker?.value !== memberId) throw Error("账号和学习库不匹配。");
+    }
+    // PRAGMA 必须在任何事务之外执行，journal_mode 无法在事务内切换。
+    db.exec(SCHEMA_PRAGMAS);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   // ---- 版本守卫：先于任何 DDL/DML 判定 ----
   const current = readSchemaVersion(db);
@@ -150,6 +160,11 @@ export function openDatabase(file: string): DatabaseSync {
   try {
     transaction(db, () => {
       db.exec(SCHEMA_SQL);
+      if (memberId) {
+        db.prepare("INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('member_id', ?)").run(memberId);
+        const marker = db.prepare("SELECT value FROM schema_meta WHERE key='member_id'").get();
+        if (marker?.value !== memberId) throw Error("账号和学习库不匹配。");
+      }
       applied = applyMigrations(db);
       applyInvariants(db);
       db.prepare(
@@ -168,6 +183,7 @@ export function openDatabase(file: string): DatabaseSync {
 }
 
 export function getDb(): DatabaseSync {
+  if (process.env.SUMMIT_MODE === "accounts") throw Error("账号版不能打开默认学习库。");
   if (!globalThis.__cet6Db) {
     globalThis.__cet6Db = openDatabase(getDbFile());
   }

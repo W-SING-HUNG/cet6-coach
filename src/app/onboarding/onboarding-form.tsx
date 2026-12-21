@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Clock3, Coffee, UserRound } from "lucide-react";
@@ -79,7 +80,7 @@ export function OnboardingForm({
 
     startTransition(async () => {
       try {
-        const result = await submitOnboardingAction(values);
+        const result = await submitOnboardingAction(values, ...sessionArgs());
         if (!result.ok) {
           setServerError(result.error);
           return;

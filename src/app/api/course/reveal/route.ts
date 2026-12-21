@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories, getViewer } from "@/lib/study-request";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
 import { getOnboardingState } from "@/services/onboarding";
 import { revealCourseSegment } from "@/services/course-exposure";
 import { REVEAL_ROUTE_PATH } from "@/lib/course-reveal-route";
@@ -94,8 +95,13 @@ export async function POST(request: Request): Promise<Response> {
     return rejected(explainLocalRejection(guard.reason));
   }
 
-  // ── 守卫 3：必须已登录（单学习者应用；未登录说明请求不是来自正常使用路径）──
-  const repos = getRepositories();
+  if (accountsEnabled()) {
+    const viewer = await getViewer();
+    if (!viewer || viewer.session !== request.headers.get("x-study-session")) {
+      return rejected("账号已切换或登录已过期，请重新打开课程。");
+    }
+  }
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) {
     return NextResponse.json(

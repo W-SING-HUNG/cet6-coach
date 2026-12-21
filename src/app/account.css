@@ -1,0 +1,338 @@
+/* Account access */
+.member-auth {
+  display: grid;
+  grid-template-columns: minmax(0, 48fr) minmax(460px, 52fr);
+  min-height: 100dvh;
+  background: white;
+}
+.member-scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.65rem, 4.5vh, 4.5rem);
+  margin: 20px 0 20px 20px;
+  padding: clamp(32px, 5vh, 64px) clamp(32px, 4vw, 76px);
+  border-radius: 26px;
+  background: linear-gradient(178deg,#fff0d5ae, #ffeccd62 32%,transparent 52%), #fae4bb url("/art/summit.webp") center / cover;
+}
+.member-signature, .member-back, .member-settings-link, .member-copy, .member-btn,
+.member-avatar-link, .member-link, .member-icon, .member-switch, .member-setup-link, .member-round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+}
+.member-signature { justify-content: start; gap: 1rem; }
+.member-signature > :last-child {
+  border-left: 1px solid #89624566;
+  padding-inline-start: 1rem;
+  color: #635235;
+  font-size: .77rem;
+  font-weight: 650;
+  letter-spacing: .13em;
+}
+.member-caption h2 {
+  font-size: clamp(38px, min(4.1vw, 6.3vh), 72px);
+  line-height: 1.32;
+  font-weight: 750;
+  letter-spacing: -.046em;
+}
+.member-caption h2 span { color: #d86125; }
+.member-caption p { margin-top: 1rem; color: #25453b; font-weight: 520; }
+.member-access { display: grid; place-items: center; padding: 48px 40px; }
+.member-access-inner { width: 100%; max-width: 386px; min-width: 0; }
+.member-form { display: grid; gap: 1.25rem; min-width: 0; }
+.member-form h1, .member-heading h1 {
+  font-size: clamp(28px, 2.5vw, 36px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -.04em;
+}
+.member-intro { margin-bottom: .7rem; }
+.member-intro p, .member-recovery p, .member-heading p {
+  margin-top: .65rem;
+  font-size: .94rem;
+  line-height: 1.74;
+  color: var(--color-content-soft);
+}
+.member-form .member-note {
+  font-size: .82rem;
+  line-height: 1.72;
+  color: var(--color-content-faint);
+}
+.member-switch { font-size: .9375rem; gap: .3rem; color: var(--color-content-soft); }
+.member-link, .member-copy {
+  font-size: .9rem;
+  color: var(--color-accent);
+  font-weight: 600;
+  line-height: 1.6;
+  gap: .25rem;
+  padding-block: .6rem;
+  margin-block: -.6rem;
+}
+.member-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.member-input { display: grid; gap: .5rem; min-width: 0; }
+.member-input label { font-size: .925rem; font-weight: 570; }
+.member-input input, .member-input select {
+  display: block;
+  width: 100%;
+  min-height: 50px;
+  min-width: 0;
+  border: 1px solid #bfcfc7;
+  border-radius: 13px;
+  background-color: #fff;
+  padding: 10px 14px;
+  transition: border-color .18s, box-shadow .18s;
+}
+.member-input input:hover, .member-input select:hover { border-color: #779d90; }
+.member-input input:focus, .member-input select:focus {
+  outline: 0;
+  box-shadow: 0 0 0 4px #12645715;
+  border-color: var(--color-accent);
+}
+.member-input input::placeholder { color: #74827c; }
+.member-password { position: relative; }
+.member-password input { padding-right: 3.25rem; }
+.member-password button, .member-round {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--color-content-soft);
+}
+.member-password button { position: absolute; top: 50%; transform: translateY(-50%); right: 4px; }
+.member-error { color: var(--color-danger); font-size: .875rem; }
+.member-btn {
+  font-size: .95rem;
+  font-weight: 600;
+  min-height: 46px;
+  padding: .72rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  line-height: 1.5;
+  color: white;
+  background: var(--color-accent);
+  transition: background .16s, box-shadow .16s, transform .16s;
+}
+.member-form > .member-btn { min-height: 50px; margin-top: .35rem; }
+.member-btn:hover:not(:disabled) { background: #094f44; box-shadow: 0 6px 14px -7px #17402b77; }
+.member-btn:active:not(:disabled) { transform: translateY(1px); }
+.member-btn:disabled { opacity: .65; cursor: wait; }
+.member-btn.secondary { background: white; color: var(--color-accent); border-color: #c6d6cd; }
+.member-btn.secondary:hover:not(:disabled), .member-round:hover { background: #edf5ed; box-shadow: none; }
+.member-btn.danger { color: white; background: var(--color-danger); }
+.member-btn.danger:hover:not(:disabled) { background: #922534; }
+.member-icon {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+.member-recovery > p { font-size: .87rem; margin: 0; }
+.member-recovery h1:focus { outline: none; }
+.member-secret { background: #eff6f0; border-radius: 16px; padding: 16px; text-align: center; min-width: 0; }
+.member-secret code { font-size: 1.05rem; display: block; overflow-wrap: anywhere; line-height: 1.6; white-space: pre-wrap; user-select: all; }
+.member-secret .member-copy { margin-top: .15rem; }
+@media (max-width: 868px) {
+  .member-auth { display: block; }
+  .member-scene {
+    margin: 0; border-radius: 0;
+    min-height: clamp(125px, 21vh, 230px); padding: 26px 7vw;
+    justify-content: center;
+    background: linear-gradient(to right,#ffebc7 22%, #ffebc7da 40%,transparent 70%), #fae4bb url("/art/summit.webp") right 49% / 86% auto no-repeat;
+  }
+  .member-signature { flex-direction: column; align-items: flex-start; gap: .15rem; }
+  .member-signature .coach-brand { font-size: 1.4rem; }
+  .member-signature > :last-child { border: 0; padding-left: 43px; font-size: .7rem; }
+  .member-caption { display: none; }
+  .member-access { padding: clamp(32px, 6vh, 64px) max(20px,6vw); }
+  .member-intro { margin-bottom: .4rem; }
+}
+@media (max-height: 730px) and (max-width: 868px) {
+  .member-scene { min-height: 90px; padding-block: 16px; }
+  .member-access { padding-block: 24px; }
+  .member-form { gap: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .member-btn, .member-input input, .member-input select { transition: none; }
+}
+
+
+/* Member navigation and account controls */
+.member-space { min-height: 100dvh; padding-bottom: max(2rem,env(safe-area-inset-bottom)); }
+.member-bound { max-width: 1020px; margin-inline: auto; padding-inline: clamp(20px,5vw,48px); }
+.member-top { background: #fffffd; border-bottom: 1px solid var(--color-edge); }
+.member-top .member-bound, .member-admin-title, .member-settings-link {
+  display: flex; gap: .9rem; align-items: center; justify-content: space-between;
+}
+.member-top div.member-bound { min-height: 84px; }
+.member-top .coach-brand { font-size: 1.5rem; }
+.member-back, .member-setup-link {
+  font-size: .875rem; font-weight: 550; min-height: 44px; color: var(--color-accent);
+}
+.member-setup-link {
+  position: absolute; z-index: 10; top: 18px; right: 23px;
+  background: #ffffffea; border: 1px solid var(--color-edge);
+  padding-inline: 15px; border-radius: 40px;
+}
+.member-setup-link ~ .app-canvas { min-width: 0; }
+@media (min-width: 901px) { .setup-shell .member-setup-link ~ .app-canvas > div > div:last-child { padding-top: max(74px, 6vh); } }
+.member-top nav.member-bound { justify-content: flex-start; gap: clamp(16px,4vw,40px); }
+.member-top nav a {
+  min-height: 46px; display: flex; align-items: center; justify-content: center;
+  font-size: .95rem; font-weight: 530; color: var(--color-content-soft);
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.member-top nav a:hover, .member-top nav a[aria-current] { color: var(--color-accent); }
+.member-top nav a[aria-current] { border-color: currentColor; }
+.member-avatar-link { height: 44px; width: 44px; flex-shrink: 0; }
+.member-avatar-link span, .member-monogram {
+  width: 34px; aspect-ratio: 1; flex-shrink: 0;
+  display: grid; place-items: center;
+  background: #d8eee1; color: #185746;
+  font-size: 1rem; font-weight: 640; border-radius: 50%;
+}
+.member-avatar-link span[data-pro=true] { box-shadow: 0 0 0 2px #fff,0 0 0 3.5px #d68c37; }
+.coach-row.with-member { gap: clamp(10px,3vw,42px); }
+.with-member > .sm\:hidden { margin-left: auto; }
+.member-settings-link {
+  padding: 16px 20px; border: 1px solid var(--color-edge);
+  border-radius: 18px; background: white; font-weight: 600;
+}
+.member-settings-link > span:first-child { min-width: 0; }
+.member-settings-link > span:last-child { flex-shrink: 0; font-size: .88rem; color: var(--color-accent); }
+.member-body { display: grid; gap: 1.35rem; margin-top: clamp(24px,5vh,54px); grid-template-columns: minmax(0,1fr); }
+.member-panel, .member-profile, .member-metrics {
+  min-width: 0;
+  background: #fff;
+  border-radius: 22px;
+  padding: clamp(20px,3vw,30px);
+  border: 1px solid var(--color-edge);
+  box-shadow: 0 5px 16px -15px #1a3c3140;
+}
+.member-profile, .member-person, .member-subscription { display: flex; align-items: center; gap: 18px; }
+.member-profile { justify-content: space-between; background: linear-gradient(112deg,#fff 40%,#f5faf3); }
+.member-person { min-width: 0; }
+.member-monogram { width: 66px; font-size: 1.7rem; color: #f6fff5; background: #105d51; }
+.member-person h1 { font-size: 1.45rem; line-height: 1.35; font-weight: 660; overflow-wrap: anywhere; }
+.member-person p, .member-panel > p, .member-small {
+  font-size: .91rem; color: var(--color-content-soft); line-height: 1.65; overflow-wrap: anywhere;
+}
+.member-small { font-size: .815rem; color: var(--color-content-faint); }
+.member-subscription {
+  flex-shrink: 0; justify-content: space-between; padding: 16px 20px; min-width: 256px;
+  border: 1px solid #e3d7b9; background: linear-gradient(110deg,#fff3d8,#ffedd2b3),url("/art/summit.webp") center 47% / cover;
+  border-radius: 16px; transition: border-color .18s;
+}
+.member-subscription:hover { border-color: #c98a4f; }
+.member-subscription b { font-family: Georgia,serif; font-size: 1.2rem; }
+.member-subscription small { display: block; color: #564625; font-size: .8rem; }
+.member-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; align-items: start; }
+.member-modal { overflow-y: auto; overscroll-behavior: contain; padding: 24px; }
+.member-panel h2, .member-modal-title { font-size: 1.16rem; font-weight: 650; letter-spacing: -.02em; }
+.member-modal-title { display: flex; align-items: center; justify-content: space-between; margin: -8px -10px 14px 0; }
+.member-rows { margin-top: .8rem; }
+.member-rows > * + * { border-top: 1px solid #e8ede8; }
+.member-row { width: 100%; min-height: 56px; display: flex; align-items: center; padding-block: .65rem; gap: .8rem; text-align: left; font-size: .95rem; }
+.member-row:not(li):hover { color: var(--color-accent-hover); background: #f6f9f5; border-radius: 6px; }
+.member-row > svg { flex-shrink: 0; }
+.member-badge {
+  display: inline-flex; vertical-align: middle; background: #e1f1e6; color: #186447;
+  padding: .22rem .6rem; border-radius: 99px; font-size: .75rem; line-height: 1.6; font-weight: 550;
+}
+.member-badge[data-muted=true] { background: #eef1eb; color: var(--color-content-soft); }
+.member-heading p { max-width: 64ch; }
+.member-plans { align-items: stretch; }
+.member-plans .member-panel { display: flex; flex-direction: column; }
+.member-plans h2 { font: 600 2.2rem/1.2 Georgia,serif; display: flex; align-items: center; gap: 12px; letter-spacing: -.04em; }
+.member-plans h2 span { font-family: var(--font-sans); letter-spacing: normal; }
+.member-plans .member-panel > p { margin-block: 8px 22px; }
+.member-plans ul { flex: 1; margin-bottom: 2rem; }
+.member-panel.member-plan-pro {
+  border-color: #8fbc9e; background: linear-gradient(105deg,#fbfff8 35%,#fffffe22), linear-gradient(to top,#fafff8 59%,#ffffff00 85%),
+    url("/art/summit.webp") 100% -55px / 67% auto no-repeat,#fbfff9;
+}
+.member-locked {
+  padding-block: clamp(36px,7vh,72px); display: flex; gap: 1.35rem;
+  align-items: center; text-align: center; flex-direction: column;
+}
+.member-locked p { max-width: 26rem; }
+.member-locked h1 { font-weight: 660; font-size: 1.6rem; }
+.member-tabs, .member-pager, .report-buttons, .member-search { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.member-tabs { background: #f1f4ef; width: fit-content; border-radius: 16px; padding: 4px; margin-bottom: 20px; gap: 2px; }
+.member-tabs a, .member-pager > * { min-height: 44px; padding: 10px 18px; font-size: .92rem; color: #495f59; }
+.member-tabs a[aria-current] { border-radius: 12px; color: var(--color-accent); font-weight: 580; box-shadow: 0 1px 4px #233c3520; background: #fff; }
+.member-search .member-input { flex: 1; max-width: 420px; }
+.member-search input { min-height: 46px; }
+.member-pager { justify-content: center; margin-top: 20px; }
+.member-pager button, .member-pager a { color: var(--color-accent); font-weight: 600; }
+.member-pager button:disabled { opacity: .5; }
+.member-empty { text-align: center; margin: 2rem 0 1.25rem; }
+.member-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); row-gap: 1rem; }
+.member-metrics dt { color: var(--color-content-soft); font-size: .865rem; }
+.member-metrics dd { font-size: 1.78rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.member-metrics > div + div { border-left: 1px solid var(--color-edge); padding-left: clamp(20px,4vw,42px); }
+.report-chart { margin-top: 1rem; display: grid; gap: 1.1rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.report-bar { background: var(--color-surface-sunken); margin-block: .5rem .3rem; height: 10px; border-radius: 999px; overflow: hidden; }
+.report-bar div { background: #77ac91; height: 100%; border-radius: 999px; }
+.report-chart li:last-child .report-bar div { background: var(--color-accent); }
+.member-suggestion > p { font-size: .95rem; margin-block: .75rem; }
+.member-suggestion h3 { font-weight: 620; }
+.member-suggestion hr { margin-block: 1.5rem; border-color: var(--color-edge); }
+.member-suggestion p.member-small { font-size: .83rem; }
+@media (max-width: 900px) {
+  .coach-row.with-member { gap: 12px; }
+  .member-setup-link { top: 18px; right: 5vw; font-size: .8rem; padding-inline: 12px; min-height: 40px; }
+}
+@media (max-width: 760px) {
+  .member-pair { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .member-profile { flex-direction: column; align-items: stretch; }
+  .member-subscription { min-width: 0; }
+  .member-admin-title { flex-wrap: wrap; }
+  .member-plans ul { margin-bottom: 1.5rem; gap: 8px; }
+  .member-row { font-size: .88rem; gap: .6rem; }
+  .member-top .coach-brand { font-size: 1.26rem; }
+  .member-top div.member-bound { min-height: 68px; }
+  .member-body { gap: 14px; }
+  .member-monogram { width: 52px; font-size: 1.25rem; }
+}
+@media (max-width: 639px) {
+  .member-top nav.member-bound { justify-content: space-between; gap: .35rem; }
+  .member-top nav a { font-size: .88rem; }
+  .member-tabs a, .member-pager > * { padding-inline: 10px; font-size: .83rem; }
+  .member-tabs { border-radius: 13px; }
+  .member-panel, .member-profile, .member-metrics { padding: 17px; border-radius: 18px; }
+  .member-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .member-metrics > div:nth-child(odd) { padding: 0; border: 0; }
+  .member-metrics dd { font-size: 1.4rem; }
+  .member-modal { padding: 20px; }
+  .member-setup-link { top: 16px; }
+}
+@media (max-width: 380px) {
+  .member-bound { padding-inline: 14px; }
+  .member-top nav a { font-size: .805rem; }
+  .member-modal { padding: 16px; }
+  .member-row { gap: 7px; font-size: .81rem; }
+  .member-badge { padding-inline: .45rem; }
+  .member-setup-link { padding-inline: 9px; }
+  .coach-row.with-member { gap: 4px; padding-inline: 12px; }
+  .with-member .coach-brand { font-size: 1.16rem; }
+  .member-admin-title .member-btn { padding-inline: 12px; font-size: .86rem; }
+  .member-tabs a { padding-inline: 8px; }
+}
+@media print {
+  .member-top, .report-buttons, .member-suggestion .member-link { display: none; }
+  .member-space { min-height: auto; }
+  .member-body { max-width: none; padding: 0; margin: 0; }
+  .member-metrics { grid-template-columns: repeat(4,1fr); }
+  .member-panel, .member-metrics { break-inside: avoid; padding: 14px; }
+  .report-bar { print-color-adjust: exact; }
+}
+
+@media (max-width: 480px) {
+  .member-diagnostic-brand { justify-content: start; padding-inline: 5vw; }
+  .member-diagnostic-brand .coach-brand { font-size: 1.23rem; }
+}

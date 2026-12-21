@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { ArrowRight, CalendarDays, Route, SlidersHorizontal } from "lucide-react";
@@ -97,7 +98,7 @@ export function StartCycle({
     startTransition(async () => {
       try {
         const confirmed = options && reserve ? { ...options, reservedMockDates: approvedDates } : options;
-        const result = await startStudyCycleAction(startOn, expectedStartOn, confirmed, expectedCycleId);
+        const result = await startStudyCycleAction(startOn, expectedStartOn, confirmed, expectedCycleId, ...sessionArgs());
         if (!result.ok) setError(result.error);
       } catch {
         setError("暂时无法确认是否已保存。请刷新页面查看本轮安排。");

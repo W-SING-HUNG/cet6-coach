@@ -3,9 +3,7 @@
  *
  * ── 这个模块存在的唯一理由 ──
  *
- * 本产品是一个**单人、本机**的应用：它的全部内容是私有课程材料与私有真题包，
- * 服务只监听回环。因此"这个请求是不是来自本机浏览器"是一条真实的安全边界，
- * 而不是仪式。
+ * 账号版与个人版分别监听独立的本机端口。每个进程只信任当前版本的规范来源。
  *
  * ── 为什么判据必须是「精确同一来源」，而不是「都是回环」 ──
  *
@@ -45,7 +43,8 @@ export const LOOPBACK_HOSTNAMES = ["127.0.0.1", "localhost", "[::1]", "::1"] as 
  */
 export const LOOPBACK_HOST = "127.0.0.1" as const;
 
-const DEFAULT_LOCAL_ORIGIN = "http://127.0.0.1:3100";
+const DEFAULT_LOCAL_ORIGIN = "http://127.0.0.1:3110";
+const PERSONAL_LOCAL_ORIGIN = "http://127.0.0.1:3100";
 
 function configuredLocalOrigin(): string {
   const explicit = process.env.CET6_LOCAL_ORIGIN?.trim();
@@ -65,7 +64,7 @@ function configuredLocalOrigin(): string {
     }
   }
 
-  return DEFAULT_LOCAL_ORIGIN;
+  return process.env.SUMMIT_MODE === "accounts" ? DEFAULT_LOCAL_ORIGIN : PERSONAL_LOCAL_ORIGIN;
 }
 
 /** 本应用的可信来源（协议 + 主机名 + 端口）。 */

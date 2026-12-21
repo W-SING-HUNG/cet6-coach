@@ -17,7 +17,7 @@ import {
   PenLine,
   Play,
 } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getTodayView, plannedTaskHref } from "@/services/plan";
 import { getPaperLibrary } from "@/services/papers";
@@ -40,7 +40,7 @@ const resourceLink = "inline-flex min-h-11 items-center gap-2 rounded-sm border 
 
 /** 当天计划和自选短课各有入口。真题区只呈现训练池可用的题组。 */
 export default async function PracticePage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

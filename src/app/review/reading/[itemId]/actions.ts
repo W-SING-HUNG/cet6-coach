@@ -1,7 +1,7 @@
 "use server";
 
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getWriteRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPlannedReadingReview } from "@/services/plan";
 import { submitReadingRetest, type ReadingRetestResult } from "@/services/reading-retest";
@@ -12,7 +12,9 @@ type SubmitResult =
 
 export async function submitReadingRetestAction(
   input: { itemId: string; attemptKey: string; choiceId: string; taskId?: string },
+  sourceSession?: string,
 ): Promise<SubmitResult> {
+  const repos = await getWriteRepositories(sourceSession);
   if (
     typeof input?.itemId !== "string" || !input.itemId ||
     typeof input.choiceId !== "string" || !input.choiceId
@@ -23,7 +25,6 @@ export async function submitReadingRetestAction(
     return { ok: false, error: "这项复做安排已变更。请回到今日计划。" };
   }
 
-  const repos = getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) {
     return { ok: false, error: "请先完成初始设置。" };

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { getRepositories } from "@/repositories/sqlite";
+import Link from "next/link";
+import { getViewer, getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { ArrowDown, BookOpenCheck, ChevronDown, Database, FileCheck } from "lucide-react";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -22,10 +23,11 @@ export const dynamic = "force-dynamic";
  * 拉满 1440 只会让标签与输入框之间隔着半米。这是"任务决定宽度"的正面例子。
  */
 export default async function SettingsPage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
+  const viewer = await getViewer();
   const startupBackup = process.env.SUMMIT_STARTUP_BACKUP;
   const savedAt = startupBackup && /^\d{13}$/.test(startupBackup)
     ? new Date(Number(startupBackup)).toLocaleString("zh-CN", { hour12: false })
@@ -45,6 +47,7 @@ export default async function SettingsPage() {
           </nav>
         }
       />
+      {viewer && <Link href="/account" className="member-settings-link"><span className="min-w-0"><span className="block truncate">{state.profile.displayName}</span><span className="block truncate text-sm font-normal text-content-soft">{viewer.email}</span></span><span className="shrink-0">管理账号 →</span></Link>}
       <SettingsForms profile={state.profile} goal={state.goal} defaults={DEFAULT_ONBOARDING} today={todayISO()} />
       <Panel id="study-help" className="scroll-mt-24">
         <h2 className="mb-2 text-lg font-semibold">使用说明</h2>
@@ -54,6 +57,11 @@ export default async function SettingsPage() {
             <p>纸质卷按你登记的题数、用时和复核结果给出建议。在「阶段计划」可以查看判断依据和订正记录。答对题数不能直接换算成六级成绩。</p>
           </Help>
           <Help title="数据与存储" icon={Database}>
+            {viewer ? <>
+              <p>学习进度按账号保存在这台电脑。退出后再登录同一账号可以接着学。</p>
+              <p>更换电脑前请关闭程序，妥善备份整个 data/accounts 目录。账号密码和恢复密钥请单独保管。</p>
+              <p>练习草稿和计时保留在当前浏览器。共用电脑时请使用独立的浏览器用户并在用完后退出。</p>
+            </> : <>
             <p>学习记录默认存放在本机 <code>data/cet6.db</code>，没有云端同步。</p>
             {startupBackup === "custom" ? (
               <p>当前使用自定义学习库，请单独备份。下方恢复工具仅适用于默认学习库。</p>
@@ -69,6 +77,7 @@ export default async function SettingsPage() {
             <p>同一台电脑上的备份无法防止硬盘损坏，也不包含自备材料或下载的原稿。请定期关闭应用，将整个程序文件夹和原稿另存到安全的外部设备。</p>
             <p>日常写作和翻译只保存练习时间及反馈摘要。离开反馈页前，请点「下载原稿」保存文本。初诊作答可在诊断结果里回看。</p>
             <p>使用默认启动器时，请在同一台电脑打开 <code className="break-all">http://127.0.0.1:3100</code>。</p>
+            </>}
           </Help>
           <Help title="材料和批改" icon={FileCheck}>
             <p>自备真题、原声和答案，完成纸质整卷后登记听读答对数。作文和翻译收到批改意见后，在原卷上更新复核结果。</p>

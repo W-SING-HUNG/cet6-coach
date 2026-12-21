@@ -14,7 +14,8 @@ import { backupErrorMessage, defaultStudyPath, saveStudySnapshot } from "./study
 
 const ENTRY = fileURLToPath(import.meta.url);
 const HOST = "127.0.0.1";
-export const PORT = 3100;
+const accounts = process.argv.includes("--accounts");
+export const PORT = accounts ? 3110 : 3100;
 const ORIGIN = "http://" + HOST + ":" + PORT;
 const STAMP = ".next/coach-launch.json";
 const windows = process.platform === "win32";
@@ -147,7 +148,7 @@ function backupWhileRunning(root) {
 async function prepareBuild(root, pkg) {
   const guard = await reservePort(PORT);
   try {
-    const backup = backupBeforeLaunch(root);
+    const backup = accounts ? "accounts" : backupBeforeLaunch(root);
     if (backup === "custom") console.log("使用自定义学习库。请自行备份，默认库不受影响。");
     prepare(root, pkg);
     const key = buildKey(root);
@@ -178,7 +179,8 @@ async function waitForApp(signal) {
     const home = await fetch(ORIGIN + "/", options);
     await home.body?.cancel();
     const location = home.headers.get("location");
-    if (home.status !== 307 || !["/today", "/diagnostic", "/onboarding"].includes(location)) {
+    const destinations = accounts ? ["/login"] : ["/today", "/diagnostic", "/onboarding"];
+    if (home.status !== 307 || !destinations.includes(location)) {
       throw Error("应用首页暂时无法使用。请保留上方的错误信息，不要删除学习数据。");
     }
     return;
@@ -193,8 +195,9 @@ async function start() {
   checkRuntime(process.versions.node, pkg.packageManager);
   const backup = await prepareBuild(root, pkg);
   console.log(`正在启动 ${brand.name}…`);
+  const mode = accounts ? (await import("./member-start.mjs")).accountLaunch(PORT) : { SUMMIT_MODE: "personal" };
   const server = spawnNextProcess(["start", "-H", HOST, "-p", String(PORT)],
-    { env: { NODE_ENV: "production", CET6_LOCAL_ORIGIN: ORIGIN, SUMMIT_STARTUP_BACKUP: backup } });
+    { env: { ...mode, NODE_ENV: "production", CET6_LOCAL_ORIGIN: ORIGIN, SUMMIT_STARTUP_BACKUP: backup } });
   const done = once(server, "exit");
   let timer;
   const controller = new AbortController();
@@ -203,7 +206,7 @@ async function start() {
   process.once("SIGINT", stop);
   try {
     await Promise.race([waitForApp(controller.signal), done.then(() => { throw Error("服务已提前退出。"); })]);
-    if (backup !== "custom") {
+    if (!accounts && backup !== "custom") {
       timer = setInterval(() => backupWhileRunning(root), 15 * 60_000).unref();
     }
     console.log(`${brand.name} 已就绪。请在本机浏览器打开 ${ORIGIN}\n学习时保持此窗口打开。按 Ctrl+C 停止。`);

@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { ChevronDown, NotebookPen } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -136,7 +137,7 @@ function NoteItem({ item, today, mode, onSaved }: {
           ...(outcome === "transfer" ? {
             paper: String(data.get("paper")), question: String(data.get("question")), evidence: String(data.get("evidence")),
           } : {}),
-        });
+        }, ...sessionArgs());
         if (!result.ok) { setError(result.error); return; }
         const next = result.nextOn ? formatDisplayDate(result.nextOn) + " 再复习。" :
           result.checkOn ? formatDisplayDate(result.checkOn) + " 起可换题验证。" : "已通过间隔复测。";
@@ -180,7 +181,7 @@ function NoteItem({ item, today, mode, onSaved }: {
                 setError("");
                 startTransition(async () => {
                   try {
-                    if (await addToReviewAction(item.id, today)) {
+                    if (await addToReviewAction(item.id, today, ...sessionArgs())) {
                       onSaved("已加入复习，明天起可核对。遇休息日可顺延。");
                       return;
                     }

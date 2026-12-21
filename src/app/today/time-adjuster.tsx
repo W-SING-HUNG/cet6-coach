@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -63,8 +64,8 @@ export function TimeAdjuster({
       if (minutes !== undefined) setShown(minutes ?? regularMinutes);
       try {
         const result = minutes === undefined
-          ? await regeneratePlanAction(date)
-          : await setTodayMinutesAction(minutes, { date, minutes: availableMinutes });
+          ? await regeneratePlanAction(date, ...sessionArgs())
+          : await setTodayMinutesAction(minutes, { date, minutes: availableMinutes }, ...sessionArgs());
         if (!result.ok) {
           setError(result.error);
         } else {

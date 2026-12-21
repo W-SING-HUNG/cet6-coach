@@ -37,8 +37,15 @@ export function spawnNextProcess(argv, { stdio = "inherit", env = {} } = {}) {
   });
 }
 
-function main(argv) {
-  const child = spawnNextProcess(argv);
+async function main(argv) {
+  const withAccounts = argv.includes("--accounts");
+  const args = argv.filter(arg => arg !== "--accounts");
+  const port = args[args.lastIndexOf("-p") + 1];
+  if (withAccounts && (!/^\d+$/.test(port) || !["dev", "start"].includes(args[0]))) {
+    throw Error("请用本机账号版启动命令。");
+  }
+  const env = withAccounts ? (await import("./member-start.mjs")).accountLaunch(port) : {};
+  const child = spawnNextProcess(args, { env });
   child.on("exit", (code, signal) => {
     // 被信号杀死时（Ctrl+C / SIGTERM）用 130，与 shell 的惯例一致。
     if (signal) process.exit(130);
@@ -55,7 +62,7 @@ if (isMainModule()) {
     );
     process.exit(2);
   }
-  main(argv);
+  await main(argv);
 }
 // 被 import 时只提供工具，调用方决定是否启动 Next。
 

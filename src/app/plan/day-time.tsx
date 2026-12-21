@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { CalendarClock, ChevronDown } from "lucide-react";
 import { DayGrid } from "./day-grid";
@@ -56,7 +57,7 @@ export function DayTime({ cycleId, days }: { cycleId: string; days: Day[] }) {
         const result = await setCycleDayAction({
           cycleId, date: selected.date, minutes: next,
           expectedMinutes: next !== null && editing ? editing.expected : selected.override,
-        });
+        }, ...sessionArgs());
         const change = next === null ? "已恢复原安排" : `已设为${duration(next)}`;
         setNotice(result.ok
           ? { ok: true, message: `${formatDisplayDate(selected.date)} ${change}。` }

@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, CheckCircle2, Plus, RotateCcw, Save, Target } from "lucide-react";
@@ -95,7 +96,7 @@ function GoalForm({
     }
     startTransition(async () => {
       try {
-        const result = await updateGoalAction(parsed.data);
+        const result = await updateGoalAction(parsed.data, ...sessionArgs());
         if (!result.ok) {
           setStatus({ type: "err", message: result.error });
           return;
@@ -198,7 +199,7 @@ function PreferencesForm({ profile, today }: { profile: LearnerProfile; today: s
     }
     startTransition(async () => {
       try {
-        const result = await updatePreferencesAction(parsed.data);
+        const result = await updatePreferencesAction(parsed.data, ...sessionArgs());
         if (!result.ok) {
           setStatus({ type: "err", message: result.error });
           return;

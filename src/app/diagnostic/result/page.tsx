@@ -4,7 +4,7 @@ import {
   ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, Headphones,
   Languages, NotebookText, PenLine, RotateCcw,
 } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getDiagnosticOutcome, type DiagnosticOutcome } from "@/services/diagnostic";
 import { getOnboardingState } from "@/services/onboarding";
 import { Panel, PageHeader } from "@/components/ui/panel";
@@ -27,7 +27,7 @@ const DIMENSIONS = [
 ] as const;
 
 export default async function DiagnosticResultPage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

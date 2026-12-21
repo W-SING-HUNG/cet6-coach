@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Notice } from "@/components/ui/states";
@@ -26,7 +27,7 @@ export function PoolSwitch({ paperId, pool }: { paperId: string; pool: PaperPool
     // 与服务端刷新后的训练入口同步显示，避免网络失败时先标成已保留。
     startTransition(async () => {
       try {
-        const result = await setPaperPoolAction({ paperId, pool: next });
+        const result = await setPaperPoolAction({ paperId, pool: next }, ...sessionArgs());
         if (result.ok) setSaved(true);
         else setError(result.error);
       } catch {

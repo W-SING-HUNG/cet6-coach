@@ -5,7 +5,7 @@ import { CoachPick } from "@/components/coach-pick";
 import { PageHeader } from "@/components/ui/panel";
 import { TRACK_LABELS, type CoachTrack } from "@/domain/coach";
 import { formatDisplayDate, todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { coachHome } from "@/services/coach";
 import { getOnboardingState } from "@/services/onboarding";
 import { ReturnToPractice, trackIcons } from "../library-ui";
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 const tracks = Object.keys(TRACK_LABELS) as CoachTrack[];
 
 export default async function CoachPage({ searchParams }: { searchParams: Promise<{ track?: string }> }) {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const { profile, skillProfile, onboarded } = getOnboardingState(repos);
   if (!onboarded || !profile) redirect("/onboarding");
   const home = coachHome(repos, profile.id, todayISO(), skillProfile);

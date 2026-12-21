@@ -2,6 +2,10 @@ import type { Metadata, Viewport } from "next";
 import brand from "@/brand.json";
 import "./globals.css";
 import "./study.css";
+import "./account.css";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
+import { getViewer } from "@/lib/study-request";
+import { SessionBoundary } from "@/components/study-session-field";
 import { AppShell } from "@/components/nav/app-shell";
 
 export const metadata: Metadata = {
@@ -34,11 +38,15 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const viewer = await getViewer();
+  const member = viewer ? { initial: viewer.email[0].toUpperCase(), owner: viewer.owner, pro: viewer.pro } : undefined;
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" data-study-session={viewer?.session} data-study-space={viewer?.id}>
       <body>
-        <AppShell>{children}</AppShell>
+        <SessionBoundary enabled={accountsEnabled()} id={viewer?.session}>
+          <AppShell member={member}>{children}</AppShell>
+        </SessionBoundary>
       </body>
     </html>
   );

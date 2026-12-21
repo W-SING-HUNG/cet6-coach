@@ -3,7 +3,7 @@ import { coachHome } from "@/services/coach";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, Repeat2, TimerReset } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { listReadingRetests } from "@/services/reading-retest";
 import { formatDisplayDate, relativeDay, todayISO } from "@/lib/date";
@@ -25,7 +25,7 @@ export default async function ReviewPage({
 }: {
   searchParams: Promise<{ taskId?: string | string[] }>;
 }) {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

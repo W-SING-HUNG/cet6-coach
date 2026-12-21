@@ -43,7 +43,7 @@ until a fix is available, or until 90 days have passed, whichever comes first.
 
 ## Supported versions
 
-There are no releases yet. Only the current `main` branch is supported.
+Please include the exact build or commit and whether you use the account or personal edition.
 
 ## Scope
 
@@ -51,6 +51,8 @@ There are no releases yet. Only the current `main` branch is supported.
 
 The application as shipped by this repository, in particular:
 
+- **Account boundaries.** Sessions, recovery, administrator actions, membership
+  checks, exports, and isolation of learning records between accounts.
 - **The reveal endpoint** (`src/app/api/course/reveal/route.ts`) and its
   confirmation model. It is the only place private study content leaves the
   service layer. Bypassing the explicit-confirmation state machine, forging a
@@ -75,12 +77,10 @@ The application as shipped by this repository, in particular:
 ### Out of scope
 
 - **Anything requiring the attacker to already control your machine, your user
-  account or your local files.** This application is explicitly a single-user,
-  local-first tool with no authentication. Local privilege boundaries are not a
-  security boundary here.
-- **The absence of authentication.** That is the design, documented in the README.
-  If you expose this app to a network, that is a deployment mistake, not a
-  vulnerability. Do not run it on a public interface.
+  account or your local files.** Protect the application folder and backups
+  with operating system permissions and disk encryption where available.
+- **Local personal mode** is deliberately accessible without signing in.
+  Both editions are for loopback use only.
 - **Content you imported yourself**, including whether you have the right to.
 - **Denial of service against your own local instance.**
 - **Reports generated purely by a scanner** with no demonstrated impact. Please
@@ -92,8 +92,10 @@ The application as shipped by this repository, in particular:
 
 Stating the model makes it possible to judge whether something is a deviation.
 
-1. **Single user, single machine, loopback only.** Servers bind `127.0.0.1`.
-   There is no authentication, because there is no remote user.
+1. **Single machine, loopback only.** Both editions bind `127.0.0.1`. The
+   account edition uses a per-account study database and a separate identity
+   store. Personal mode uses the original learning database. Do not expose
+   either edition on a public interface.
 2. **Exact-origin enforcement.** State-changing requests must come from the exact
    local origin (`127.0.0.1` and `localhost` are *different* origins and are not
    interchangeable). A missing `Origin` is refused, not assumed safe.
@@ -107,6 +109,21 @@ Stating the model makes it possible to judge whether something is a deviation.
    no table of internal directory names ships to the browser.
 6. **Content never enters the repository.** Enforced by `.gitignore`, by the
    export allowlist, and by a hash-fingerprint scan of every tracked file.
+
+### Local account protection
+
+Passwords use salted scrypt. The registry holds digests of sessions, recovery
+keys and membership codes. A session expires after seven idle days or thirty
+days overall. Changing credentials or recovering the account invalidates prior
+sessions. A local console code and the current password are required to claim
+the single administrator role. Email addresses serve as local identifiers.
+No email delivery, cloud synchronisation or payment processing is configured.
+
+Keep the entire account directory private. Data files include email addresses
+and learning records. Backups contain sensitive state and may restore older
+credentials, sessions and entitlements. Browser storage includes timer and
+draft data. Use separate operating system accounts and browser profiles on
+a shared machine. Sign out before handing over a device.
 
 ## Reporting exposed material
 

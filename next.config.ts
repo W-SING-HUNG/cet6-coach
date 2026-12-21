@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
    * Verified against the Next.js documentation for `productionBrowserSourceMaps`.
    */
   productionBrowserSourceMaps: false,
+  agentRules: false,
+  devIndicators: false,
+  logging: { serverFunctions: false },
 };
 
 export default nextConfig;

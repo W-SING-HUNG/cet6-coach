@@ -47,8 +47,32 @@ function NavLink({ item, pathname }: { item: typeof PLAN; pathname: string }) {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, member }: {
+  children: React.ReactNode;
+  member?: { initial: string; owner: boolean; pro: boolean };
+}) {
   const pathname = usePathname();
+  if (["/login", "/register", "/recover"].includes(pathname)) {
+    return <main id="main">{children}</main>;
+  }
+  if (member && ["/account", "/membership", "/admin", "/insights"].includes(pathname)) {
+    const tabs = [["/account", "我的账号"], ["/membership", "会员方案"], ["/insights", "深度分析"]];
+    if (member.owner) tabs.push(["/admin", "管理"]);
+    return (
+      <div className="member-space">
+        <header className="member-top">
+          <div className="member-bound">
+            <Link href="/" aria-label="Summit Six 首页"><Brand /></Link>
+            <Link href="/" className="member-back">返回学习 <BookOpen aria-hidden size={16} /></Link>
+          </div>
+          <nav className="member-bound" aria-label="账号导航">
+            {tabs.map(([href, text]) => <Link href={href} key={href} aria-current={pathname === href ? "page" : undefined}>{text}</Link>)}
+          </nav>
+        </header>
+        <main id="main" className="member-bound member-body">{children}</main>
+      </div>
+    );
+  }
   const shell = shellKindOf(pathname);
   const diagnostic = pathname.startsWith("/diagnostic");
   const setup = pathname === "/onboarding";
@@ -65,17 +89,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       {showNav && (
         <header className="coach-bar">
-          <div className="coach-row">
+          <div className={cn("coach-row", member && "with-member")}>
             <Link className="inline-flex" href="/today" aria-label={`${brand.name} 首页`}><Brand /></Link>
             <nav className="hidden grow items-center sm:flex" aria-label="学习导航">
               {NAV.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
             </nav>
             <div className="sm:hidden"><NavLink item={PLAN} pathname={pathname} /></div>
+            {member && <Link href="/account" aria-label="我的账号" className="member-avatar-link">
+              <span data-pro={member.pro}>{member.initial}</span>
+            </Link>}
           </div>
         </header>
       )}
       {showNav && <ActiveClock />}
-      {diagnostic && <div className="flex justify-center pt-5 sm:pt-7"><Brand /></div>}
+      {member && (setup || diagnostic) && <Link className="member-setup-link" href="/account">我的账号</Link>}
+      {diagnostic && <div className={cn("flex justify-center pt-5 sm:pt-7", member && "member-diagnostic-brand")}><Brand /></div>}
       <main id="main" className={cn("app-canvas flex-1", shell === "immersive" && "min-h-0")}>
         {children}
       </main>

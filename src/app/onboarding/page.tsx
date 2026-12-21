@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { estimateDiagnosticMinutes, getDiagnosticItems } from "@/services/diagnostic";
 import { todayISO } from "@/lib/date";
@@ -11,7 +11,7 @@ export const metadata = { title: "开始使用" };
 export const dynamic = "force-dynamic";
 
 export default async function OnboardingPage() {
-  const state = getOnboardingState(getRepositories());
+  const state = getOnboardingState(await getRepositories());
   if (state.onboarded && state.skillProfile?.basedOnDiagnosticId) redirect("/settings");
 
   return (

@@ -1,7 +1,9 @@
 "use client";
 
+import { sessionArgs, storageScope } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
+import { StudySessionField } from "@/components/study-session-field";
 import {
   useCallback,
   useEffect,
@@ -173,7 +175,7 @@ export function Reader({
   const submitting = phase === "submitting";
 
   const timer = useStudyTimer(session.run.id, "reading", !isDone);
-  const positionKey = "summit-six:position:" + session.run.id;
+  const positionKey = "summit-six:position:" + (storageScope() ? storageScope() + ":" : "") + session.run.id;
   useEffect(() => {
     if (isDone) return;
     try {
@@ -325,7 +327,7 @@ export function Reader({
         confirmedMinutes,
         // 只上报"改过答案"的题。标记与排除**不在这里** —— 它们不是证据。
         changedQuestionIds: api.state.changed,
-      });
+      }, ...sessionArgs());
 
       if (!response.ok) {
         setError(response.error);
@@ -1033,6 +1035,7 @@ function ReviewWorkspace({
               因此点下去会直接进入新的作答界面，而不是回到某个浏览页。
             */}
             <form action={startReadingRunAction}>
+            <StudySessionField />
               <input type="hidden" name="paperId" value={paperId} />
               <input type="hidden" name="sectionId" value={sectionId} />
               <Button type="submit" variant="ghost" icon={<RotateCcw className="size-3.5" />}>

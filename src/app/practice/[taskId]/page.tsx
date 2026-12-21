@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
 import { taskHrefOf } from "@/domain/reading-target";
 import { courseProgress } from "@/domain/course-guide";
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getPaperGuidance } from "@/services/paper-practice";
 import { getResumeOffer } from "@/services/resume-drill";
 import { getOnboardingState } from "@/services/onboarding";
@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PracticeTaskPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

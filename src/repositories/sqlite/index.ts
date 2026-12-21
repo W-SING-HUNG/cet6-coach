@@ -1039,6 +1039,7 @@ let cached: Repositories | null = null;
 
 /** 应用运行时使用的 repository 集合。切换后端时只改这里。 */
 export function getRepositories(): Repositories {
+  if (process.env.SUMMIT_MODE === "accounts") throw Error("请先确认当前学习账号。");
   if (!cached) {
     cached = createSqliteRepositories();
   }

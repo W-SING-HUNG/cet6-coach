@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BookOpen, Files } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getCourseCompanionView } from "@/services/course-companion";
 import {
@@ -41,7 +41,7 @@ export default async function CourseCompanionPage({
   params: Promise<{ courseId: string }>;
 }) {
   const { courseId } = await params;
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

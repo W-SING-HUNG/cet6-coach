@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/ui/panel";
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getStudyCycleView } from "@/services/study-cycle";
 import { MockLog } from "../mock-log";
@@ -11,8 +11,8 @@ import { MockLog } from "../mock-log";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "整卷登记与复核" };
 
-export default function MocksPage() {
-  const repos = getRepositories();
+export default async function MocksPage() {
+  const repos = await getRepositories();
   const { onboarded, profile, goal } = getOnboardingState(repos);
   if (!onboarded || !profile) redirect("/onboarding");
   const today = todayISO();

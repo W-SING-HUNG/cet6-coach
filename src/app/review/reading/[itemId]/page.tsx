@@ -5,7 +5,7 @@ import { SourceKindBadge, VerificationBadge } from "@/app/practice/papers/badges
 import { PageHeader } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/states";
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPlannedReadingReview } from "@/services/plan";
 import { getReadingRetest } from "@/services/reading-retest";
@@ -22,7 +22,7 @@ export default async function ReadingRetestPage({
   searchParams: Promise<{ taskId?: string | string[] }>;
 }) {
   const [{ itemId }, { taskId }] = await Promise.all([params, searchParams]);
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

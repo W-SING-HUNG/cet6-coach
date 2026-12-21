@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getRepositories } from "@/repositories/sqlite";
+import { getWriteRepositories } from "@/lib/study-request";
 import { startReadingRun } from "@/services/expert-training";
 import { getPlannedReadingTask, submitPlannedReadingRun } from "@/services/plan";
 import { plannedReadingHref, readingTrainingHref } from "@/domain/reading-target";
@@ -22,8 +22,8 @@ import type { ActionResult } from "@/types/actions";
  */
 
 export async function startReadingRunAction(formData: FormData): Promise<void> {
-  const repos = getRepositories();
-  const profileId = repos.learner.getProfile()?.id ?? null;
+  const repos = await getWriteRepositories(formData.get("studySession"));
+    const profileId = repos.learner.getProfile()?.id ?? null;
   if (!profileId) redirect("/onboarding");
 
   const paperId = String(formData.get("paperId") ?? "");
@@ -56,9 +56,9 @@ export async function submitReadingRunAction(input: {
   elapsedSeconds: number | null;
   confirmedMinutes?: number;
   changedQuestionIds: string[];
-}): Promise<ActionResult<{ runId: string }>> {
-  const repos = getRepositories();
-  const profileId = repos.learner.getProfile()?.id ?? null;
+}, sourceSession?: string): Promise<ActionResult<{ runId: string }>> {
+  const repos = await getWriteRepositories(sourceSession);
+    const profileId = repos.learner.getProfile()?.id ?? null;
   if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
 
   let result;

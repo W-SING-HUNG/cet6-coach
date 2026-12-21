@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
 import { TimerControl, useStudyTimer } from "@/components/study-timer";
@@ -77,7 +78,7 @@ export function RetestExercise({
 
     startTransition(async () => {
       try {
-        const response = await submitReadingRetestAction({ itemId, attemptKey, choiceId, taskId });
+        const response = await submitReadingRetestAction({ itemId, attemptKey, choiceId, taskId }, ...sessionArgs());
         if (response.ok) {
           setResult(response);
           await timer.clear();

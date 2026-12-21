@@ -103,6 +103,18 @@ export function completeOnboarding(
   });
 }
 
+export function updateDisplayName(repos: Repositories, name: string) {
+  const displayName = onboardingSchema.shape.displayName.parse(name);
+  return repos.transaction(() => {
+    const { profile, goal } = getOnboardingState(repos);
+    if (!profile || !goal) return null;
+    return repos.learner.saveProfile(profile.id, {
+      displayName, preferences: profile.preferences,
+      examName: goal.examName, examDate: goal.examDate, targetScore: goal.targetScore,
+    });
+  });
+}
+
 export function updateGoal(
   repos: Repositories,
   profileId: string,

@@ -1,8 +1,9 @@
+import { StudySessionField } from "@/components/study-session-field";
 import { formatISODate } from "@/lib/date";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Info, Play } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getSectionTrainingState, listReadingTargets } from "@/services/expert-training";
 import { getPaperDetail } from "@/services/papers";
@@ -26,7 +27,7 @@ export default async function TrainPage({
   const { paperId, sectionId } = await params;
   const { error, taskId } = await searchParams;
 
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
@@ -286,6 +287,7 @@ function StartPanel({
 
         <div className="mt-5 border-t border-edge pt-4">
           <form action={startReadingRunAction}>
+            <StudySessionField />
             <input type="hidden" name="paperId" value={paperId} />
             <input type="hidden" name="sectionId" value={sectionId} />
             {taskId ? <input type="hidden" name="taskId" value={taskId} /> : null}

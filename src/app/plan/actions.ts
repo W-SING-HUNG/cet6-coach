@@ -2,14 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { isISODate, todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getWriteRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { startStudyCycle } from "@/services/study-cycle";
 import { setCycleDay, type CycleDayChange } from "@/services/cycle-day";
 import type { IntensiveOptions } from "@/domain/study-cycle";
 import { z } from "zod";
 
-export async function startStudyCycleAction(startOn: string, expectedStartOn?: string, intensive?: IntensiveOptions, expectedCycleId?: string) {
+export async function startStudyCycleAction(startOn: string, expectedStartOn?: string, intensive?: IntensiveOptions, expectedCycleId?: string, sourceSession?: string) {
+  const repos = await getWriteRepositories(sourceSession);
   if (typeof startOn !== "string" || (expectedStartOn !== undefined &&
       (typeof expectedStartOn !== "string" || typeof expectedCycleId !== "string"))) {
     return { ok: false as const, error: "请选择有效的开始日期。" };
@@ -21,7 +22,6 @@ export async function startStudyCycleAction(startOn: string, expectedStartOn?: s
   }).optional().safeParse(intensive);
   if (!parsed.success) return { ok: false as const, error: "请检查假期日期和每日学习时间。" };
   try {
-    const repos = getRepositories();
     const state = getOnboardingState(repos);
     if (!state.onboarded || !state.profile) {
       return { ok: false as const, error: "请先完成初始设置。" };
@@ -39,8 +39,8 @@ export async function startStudyCycleAction(startOn: string, expectedStartOn?: s
   }
 }
 
-export async function setCycleDayAction(input: CycleDayChange) {
-  const repos = getRepositories();
+export async function setCycleDayAction(input: CycleDayChange, sourceSession?: string) {
+  const repos = await getWriteRepositories(sourceSession);
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) return { ok: false as const, error: "请先完成初始设置。" };
   try {

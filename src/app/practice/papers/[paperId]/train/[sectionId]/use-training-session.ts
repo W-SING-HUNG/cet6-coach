@@ -1,5 +1,6 @@
 "use client";
 
+import { storageScope } from "@/lib/study-session";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { commitAnswer } from "@/domain/expert-training";
 
@@ -59,7 +60,7 @@ const EMPTY_STATE: TrainingLocalState = {
 const STORAGE_PREFIX = "cet6:training-workspace:";
 
 function storageKey(runId: string): string {
-  return `${STORAGE_PREFIX}${runId}`;
+  return STORAGE_PREFIX + (storageScope() ? storageScope() + ":" : "") + runId;
 }
 
 function changeEventName(key: string): string {

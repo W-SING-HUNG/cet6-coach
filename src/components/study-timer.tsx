@@ -5,14 +5,19 @@ import { Pause, Play, Timer } from "lucide-react";
 import Link from "next/link";
 import { clockSeconds, clockText, readClocks, studyMinutes, updateClocks, type ClockCommand, type ClockMode } from "@/domain/study-clock";
 
-const key = "summit-six:study-clocks:v1";
+import { storageScope } from "@/lib/study-session";
+
+function clockKey() {
+  const scope = storageScope();
+  return "summit-six:study-clocks:v1" + (scope ? ":" + scope : "");
+}
 const changed = "summit-six:clock-changed";
 let fallback = "";
 const names = { reading: "在线阅读", mock: "整卷模考", drill: "专项练习", exercise: "练习" };
 
 function snapshot() {
   if (fallback) return fallback;
-  try { return localStorage.getItem(key) || "[]"; }
+  try { return localStorage.getItem(clockKey()) || "[]"; }
   catch { return fallback || "[]"; }
 }
 function subscribe(refresh: () => void) {
@@ -38,13 +43,13 @@ async function change(id: string, mode: ClockMode, command: ClockCommand, auto =
     const updated = updateClocks(rows, id, mode, command, stopAt ?? Date.now(), other?.id);
     if (updated === rows) return false;
     const next = JSON.stringify(updated);
-    try { localStorage.setItem(key, next); fallback = ""; }
+    try { localStorage.setItem(clockKey(), next); fallback = ""; }
     catch { fallback = next; }
     window.dispatchEvent(new Event(changed));
     return true;
   }
   // 多个标签页同时操作时串行读取和写回，避免两个时钟各自认领同一段时间。
-  if (navigator.locks?.request) return navigator.locks.request(key, write);
+  if (navigator.locks?.request) return navigator.locks.request(clockKey(), write);
   return write();
 }
 

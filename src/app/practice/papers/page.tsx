@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, FileStack, ShieldCheck } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperLibrary } from "@/services/papers";
 import type { PaperSummary } from "@/content/paper";
@@ -40,7 +41,7 @@ export default async function PastPapersPage({
 }: {
   searchParams: Promise<{ pool?: string }>;
 }) {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
@@ -64,7 +65,11 @@ export default async function PastPapersPage({
       {library.counts.total === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
           <PaperGuide cycle={repos.studyCycles.getLatest(state.profile.id)} today={todayISO()} />
-          <InstallGuide kind="content" directory={library.papersDirLabel} />
+          {accountsEnabled() ? <section className="rounded-md border border-edge bg-surface-raised p-5">
+            <h2 className="text-lg font-semibold">当前账号暂无在线试卷</h2>
+            <p className="mt-2 text-sm leading-relaxed text-content-soft">可以在纸上作答，再来登记整卷。想练词汇、阅读与听力策略，也可以直接开始站内短课。</p>
+            <Link className="member-link mt-3" href="/practice/coach">浏览短课</Link>
+          </section> : <InstallGuide kind="content" directory={library.papersDirLabel} />}
         </div>
       ) : (
         <>

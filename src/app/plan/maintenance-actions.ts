@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/repositories/sqlite";
+import { getWriteRepositories } from "@/lib/study-request";
 import { saveMaintenance } from "@/services/maintenance";
 
-export async function saveMaintenanceAction(cycleId: string, renderedOn: string, input: unknown) {
+export async function saveMaintenanceAction(cycleId: string, renderedOn: string, input: unknown, sourceSession?: string) {
+  const repos = await getWriteRepositories(sourceSession);
   try {
-    const repos = getRepositories();
     const profile = repos.learner.getProfile();
     if (!profile) return { ok: false as const, error: "请先完成学习设置。" };
     const result = saveMaintenance(repos, profile.id, todayISO(), cycleId, renderedOn, input);

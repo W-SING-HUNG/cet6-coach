@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -145,7 +146,7 @@ export function TaskRunner({
           writing: text,
           reviewedItemIds: [...reviewed],
           elapsedMinutes: elapsed,
-        });
+        }, ...sessionArgs());
       } catch {
         setError("暂时无法确认是否保存成功。请保留作答，检查连接后再试。");
         setPhase("error");

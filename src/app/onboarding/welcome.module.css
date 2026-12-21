@@ -130,7 +130,7 @@
 }
 @media (max-width: 540px) {
   .scene { height: 137px; background-size: 74% auto; padding-bottom: 20px; }
-  .scene::before { background: linear-gradient(90deg,#ffebc8 12%,#ffebc8de 30%,transparent 67%); }
+  .scene::before { background: linear-gradient(90deg,#ffebc8 28%,#ffebc8de 40%,transparent 67%); }
   .setup { position: relative; margin-top: -21px; border-radius: 23px 23px 0 0; background: white; box-shadow: 0 -8px 28px #162f5212; }
   .signature > :first-child { font-size: 1.1rem; }
   .signature > :last-child { padding-left: 42px; }

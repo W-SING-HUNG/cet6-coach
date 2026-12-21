@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ChevronDown, Headphones, Lock, Music, Play, Quote } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperDetail } from "@/services/papers";
 import { isTrainableReadingSection } from "@/domain/expert-training";
@@ -52,7 +52,7 @@ export default async function PaperSectionPage({
   params: Promise<{ paperId: string; sectionId: string }>;
 }) {
   const { paperId, sectionId } = await params;
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 

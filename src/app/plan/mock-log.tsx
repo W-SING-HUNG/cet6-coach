@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import Link from "next/link";
 import { ClipboardCheck, ListChecks, Pencil, Plus, Timer, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
@@ -77,8 +78,8 @@ export function MockForm({
     startTransition(async () => {
       try {
         const result = maintenanceDate
-          ? await saveMaintenanceAction(cycleId, maintenanceDate, { action: "mock", score: values, prior })
-          : await saveFullMockAction(values, taskId, prior);
+          ? await saveMaintenanceAction(cycleId, maintenanceDate, { action: "mock", score: values, prior }, ...sessionArgs())
+          : await saveFullMockAction(values, taskId, prior, ...sessionArgs());
         if (result.ok) {
           setMinutes(null);
           setSaved(true);

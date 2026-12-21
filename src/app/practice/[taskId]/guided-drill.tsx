@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
 import Link from "next/link";
@@ -81,7 +82,7 @@ function ResumeButton({ taskId, offer }: { taskId: string; offer: ResumeOffer })
     if (pending) return;
     start(async () => {
       try {
-        const result = await resumeDrillAction(taskId, offer);
+        const result = await resumeDrillAction(taskId, offer, ...sessionArgs());
         if (!result.ok) return setError(result.error);
         router.replace(`/practice/${result.taskId}`);
       } catch {
@@ -211,7 +212,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
     if (!await timer.toggle()) return;
     if (timer.running) return;
     if (task.status !== "pending") return;
-    startDrillClockAction(task.id).then(ok => {
+    startDrillClockAction(task.id, ...sessionArgs()).then(ok => {
       if (!ok) void timer.clear();
       setClockWarning(ok ? "" : "这项安排已变化，请先回到今日确认。");
     }).catch(() => setClockWarning("计时仍在本页进行，暂时未同步开始状态。"));
@@ -427,7 +428,7 @@ function ReflectionForm({ taskId, timer, example, hasReminders, paperSkill, esti
             reflection: String(data.get("reflection")),
             nextStep: String(data.get("nextStep")),
           } : { resume: { stage: mode, position: position.trim() || suggestedPosition, reflection, nextStep } }),
-        });
+        }, ...sessionArgs());
         if (!result.ok) return setError(result.error);
         await timer.clear();
         router.replace("/today");

@@ -11,7 +11,7 @@ import {
   ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ChevronDown, Clock,
   ListChecks, Moon, NotebookPen, Play, Target, Timer, type LucideIcon,
 } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getTodayView, plannedTaskHref, type TodayView } from "@/services/plan";
 import { getStudyCycleView } from "@/services/study-cycle";
@@ -30,7 +30,7 @@ export const metadata = { title: "今日" };
 export const dynamic = "force-dynamic";
 
 export default async function TodayPage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
 
   if (!state.onboarded || !state.profile) {

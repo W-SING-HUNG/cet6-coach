@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
 import Link from "next/link";
@@ -163,7 +164,7 @@ export function CoachExercise({ initial }: { initial: CoachView }) {
     setSavingChoice(choice);
     start(async () => {
       try {
-        const result = await answerCoachAction({ id: view.id, date: view.today, answered: view.answered, choice });
+        const result = await answerCoachAction({ id: view.id, date: view.today, answered: view.answered, choice }, ...sessionArgs());
         if (!result.ok) {
           setError(result.error);
           return;

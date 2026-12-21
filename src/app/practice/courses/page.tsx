@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight, FileStack, BookOpenCheck } from "lucide-react";
-import { getRepositories } from "@/repositories/sqlite";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
+import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { listCourseCompanionViews } from "@/services/course-companion";
 import { coursesDirDisplayLabel } from "@/content/paper/paths";
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
  * 因此本页不给任何训练入口，也不显示 canonical 链接状态。
  */
 export default async function CoursesPage() {
-  const repos = getRepositories();
+  const repos = await getRepositories();
   const state = getOnboardingState(repos);
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
@@ -42,10 +43,14 @@ export default async function CoursesPage() {
 
       {views.length === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
-          <details>
+          {accountsEnabled() ? <Panel>
+            <h2 className="text-base font-semibold">使用自己的讲义</h2>
+            <p className="mt-2 text-sm leading-relaxed text-content-soft">从「今日」进入强化专项，选择本机讲义或录音。在练习结束时保存视频停点和笔记。</p>
+            <Link className="member-link mt-3" href="/today">查看今日任务</Link>
+          </Panel> : <details>
             <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-content">其他课程包 · 安装说明</summary>
             <InstallGuide kind="course" directory={coursesDirDisplayLabel()} />
-          </details>
+          </details>}
           <Panel>
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <BookOpenCheck aria-hidden className="size-5 text-accent" />直接练习

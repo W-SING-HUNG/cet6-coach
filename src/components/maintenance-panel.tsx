@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionArgs } from "@/lib/study-session";
 import Link from "next/link";
 import { CalendarDays, ChevronDown, GraduationCap, History, SlidersHorizontal } from "lucide-react";
 import { useId, useState, useTransition } from "react";
@@ -29,7 +30,7 @@ function useSave(view: MaintenanceView) {
     setSaved(false);
     start(async () => {
       try {
-        const result = await saveMaintenanceAction(view.cycleId, view.today, command);
+        const result = await saveMaintenanceAction(view.cycleId, view.today, command, ...sessionArgs());
         if (result.ok) setSaved(true);
         else setError(result.error);
       } catch {
