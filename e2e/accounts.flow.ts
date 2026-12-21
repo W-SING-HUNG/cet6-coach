@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnNextProcess } from "../scripts/next.mjs";
-import { chooseFirstOptionPerGroup, expectNoHorizontalOverflow, hasChoices, hasTextarea, SAMPLE_ESSAY } from "./helpers";
+import { chooseFirstOptionPerGroup, choosePracticeOnWeeklyRest, expectNoHorizontalOverflow, hasChoices, hasTextarea, SAMPLE_ESSAY } from "./helpers";
 
 const random = () => randomBytes(16).toString("hex");
 const credentials = () => ({ email: random().slice(0, 10) + "@example.com", password: random() });
@@ -119,9 +119,7 @@ test("anonymous routes, origin, validation and account cookies", async ({ page, 
   expect((await send(context, { ...data, email: entry.email.toUpperCase() })).status()).toBe(409);
 });
 
-test("separate learners keep their own diagnoses, goals and browser timers after account switching", async ({ page, browser }) => {
-  const [a, b] = [credentials(), credentials()];
-  await createMember(page, a, "Mina");
+async function finishDiagnostic(page: Page) {
   for (let i = 0; i < 17; i++) {
     if (await hasChoices(page)) await chooseFirstOptionPerGroup(page);
     else if (await hasTextarea(page)) await page.locator("textarea").fill(SAMPLE_ESSAY);
@@ -131,6 +129,53 @@ test("separate learners keep their own diagnoses, goals and browser timers after
   await expect(page).toHaveURL(/\/diagnostic\/result$/);
   await page.goto(origin + "/today");
   await expect(page).toHaveURL(/\/today$/);
+}
+
+test("a new member can use paper materials, complete a task and continue after signing in again", async ({ page }) => {
+  const entry = credentials();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createMember(page, entry);
+  await button(page, "600+ 冲刺").click();
+  await button(page, "开始诊断").click();
+  await expect(page).toHaveURL(/\/diagnostic$/);
+  await finishDiagnostic(page);
+  await choosePracticeOnWeeklyRest(page);
+  await expect(page.locator("body")).not.toContainText("导入真题包");
+  await page.getByRole("link", { name: "练阅读短课", exact: true }).click();
+  await expect(page).toHaveURL(origin + "/practice/coach?track=reading");
+  await page.goto(origin + "/practice");
+  await expect(page.locator("body")).not.toContainText("查看导入步骤");
+  await page.getByRole("link", { name: "纸质真题", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "只做一篇阅读" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "了解阶段计划" })).toHaveAttribute("href", "/plan");
+  await expectNoHorizontalOverflow(page, "纸质真题");
+  await page.goto(origin + "/practice/courses");
+  await page.getByRole("link", { name: "查看阶段计划", exact: true }).click();
+  await expect(page).toHaveURL(origin + "/plan");
+  await page.goto(origin + "/today");
+  const task = page.locator("li").filter({ has: page.getByRole("link", { name: "开始" }) }).first();
+  await task.getByRole("link", { name: "开始" }).click();
+  await expect(page).toHaveURL(/\/practice\/[^/]+$/);
+  const previous = page.url();
+  if (await hasChoices(page)) await chooseFirstOptionPerGroup(page);
+  else if (await hasTextarea(page)) await page.locator("textarea").fill(SAMPLE_ESSAY);
+  await button(page, "提交作答").click();
+  await button(page, "返回今日计划").click();
+  await expect(page.getByText(/已完成 1 \/ \d+/).first()).toBeVisible();
+  await signOut(page);
+  await createMember(page, credentials(), "Emery");
+  expect((await page.goto(previous))?.status()).toBe(404);
+  await signOut(page);
+  await signIn(page, entry);
+  await expect(page.getByText(/已完成 1 \/ \d+/).first()).toBeVisible();
+  await page.goto(origin + "/settings");
+  await expect(page.locator("#study-goal-score")).toHaveValue("600");
+});
+
+test("separate learners keep their own diagnoses, goals and browser timers after account switching", async ({ page, browser }) => {
+  const [a, b] = [credentials(), credentials()];
+  await createMember(page, a, "Mina");
+  await finishDiagnostic(page);
   const same = await browser.newPage();
   await signIn(same, a);
   await same.goto(origin + "/account");

@@ -31,22 +31,26 @@ export default async function CoursesPage() {
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
   const views = listCourseCompanionViews(repos, state.profile.id);
+  const useHandouts = accountsEnabled() && views.length === 0;
+  const today = todayISO();
+  const cycle = useHandouts ? repos.studyCycles.getLatest(state.profile.id) : null;
+  const active = cycle?.intensiveMinutes && cycle.startOn <= today && today <= cycle.endOn;
 
   return (
     <div className="flex flex-col gap-6">
       <ReturnToPractice />
       <PageHeader
         title="课程材料"
-        lead="按科目找视频，或查看已安装的课程包与阅读记录。"
+        lead={useHandouts ? "按科目找视频。用自己的讲义练习时，可在强化专项里保存看到的位置。" : "按科目找视频，或查看已安装的课程包与阅读记录。"}
       />
-      <VideoShelf history={repos.records.listGuidedNotes(state.profile.id, "0001-01-01", todayISO())} />
+      <VideoShelf history={repos.records.listGuidedNotes(state.profile.id, "0001-01-01", today)} />
 
       {views.length === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
-          {accountsEnabled() ? <Panel>
+          {useHandouts ? <Panel>
             <h2 className="text-base font-semibold">使用自己的讲义</h2>
-            <p className="mt-2 text-sm leading-relaxed text-content-soft">从「今日」进入强化专项，选择本机讲义或录音。在练习结束时保存视频停点和笔记。</p>
-            <Link className="member-link mt-3" href="/today">查看今日任务</Link>
+            <p className="mt-2 text-sm leading-relaxed text-content-soft">在「计划」安排寒假强化。专项学习日从「今日」打开任务，选择本机讲义或录音。训练后保存视频停点和笔记。</p>
+            <Link className="member-link mt-3 min-h-11" href={active ? "/today" : "/plan"}>{active ? "查看今日任务" : "查看阶段计划"}</Link>
           </Panel> : <details>
             <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-content">其他课程包 · 安装说明</summary>
             <InstallGuide kind="course" directory={coursesDirDisplayLabel()} />

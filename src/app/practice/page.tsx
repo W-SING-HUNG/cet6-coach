@@ -17,6 +17,7 @@ import {
   PenLine,
   Play,
 } from "lucide-react";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getTodayView, plannedTaskHref } from "@/services/plan";
@@ -47,6 +48,7 @@ export default async function PracticePage() {
   const today = todayISO();
   const view = getTodayView(repos, state.profile.id, today);
   const library = getPaperLibrary(repos, state.profile.id);
+  const paperOnly = accountsEnabled() && library.counts.total === 0;
   const readingTargets = listAllReadingTargets(repos, state.profile.id);
   const readings = contentRepository.listReadingPassages();
   const vocab = contentRepository.listVocabularySets();
@@ -77,7 +79,7 @@ export default async function PracticePage() {
               <BookOpenCheck aria-hidden className="size-4 text-accent" />课程材料
             </Link>
             <Link href="/practice/papers" className={resourceLink}>
-              <LibraryBig aria-hidden className="size-4 text-accent" />浏览真题
+              <LibraryBig aria-hidden className="size-4 text-accent" />{paperOnly ? "纸质真题" : "浏览真题"}
             </Link>
           </div>
         }
@@ -159,40 +161,42 @@ export default async function PracticePage() {
             )}
           </section>
 
-          <section aria-labelledby="trainable-heading">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="trainable-heading" className="flex items-center gap-2 text-lg font-semibold text-content">
-                <FileStack className="size-5 text-accent" aria-hidden />真题库
-              </h2>
-              <p className="text-sm text-content-soft">
-                共 <span className="tabular">{library.counts.total} 份</span> · 可训练阅读大题 {trainable.reduce((sum, paper) => sum + paper.targets.length, 0)} 个
-              </p>
-            </div>
-            {trainable.length === 0 ? (
-              <Panel as="div" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <div className="min-w-0 flex-[1_1_14rem]">
-                  <p className="font-semibold text-content">
-                    {library.counts.total === 0 ? "还没有导入真题" : "训练池里还没有可训练的阅读大题"}
-                  </p>
-                  <p className="mt-1 text-sm leading-relaxed text-content-soft">
-                    {library.counts.total === 0
-                      ? "将规范的试卷包导入本机后，就能在这里练习阅读。"
-                      : "请检查试卷是否设为模考保留、是否含可训练的阅读大题。"}
-                  </p>
-                </div>
-                <Link href="/practice/papers" className={resourceLink}>
-                  {library.counts.total === 0 ? "查看导入步骤" : "查看试卷"}
-                  <ArrowRight aria-hidden className="size-4" />
-                </Link>
-              </Panel>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {trainable.map((paper) => (
-                  <PaperTrainBlock key={paper.paperId} paper={paper} />
-                ))}
+          {!paperOnly && (
+            <section aria-labelledby="trainable-heading">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="trainable-heading" className="flex items-center gap-2 text-lg font-semibold text-content">
+                  <FileStack className="size-5 text-accent" aria-hidden />真题库
+                </h2>
+                <p className="text-sm text-content-soft">
+                  共 <span className="tabular">{library.counts.total} 份</span> · 可训练阅读大题 {trainable.reduce((sum, paper) => sum + paper.targets.length, 0)} 个
+                </p>
               </div>
-            )}
-          </section>
+              {trainable.length === 0 ? (
+                <Panel as="div" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div className="min-w-0 flex-[1_1_14rem]">
+                    <p className="font-semibold text-content">
+                      {library.counts.total === 0 ? "还没有导入真题" : "训练池里还没有可训练的阅读大题"}
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-content-soft">
+                      {library.counts.total === 0
+                        ? "将规范的试卷包导入本机后，就能在这里练习阅读。"
+                        : "请检查试卷是否设为模考保留、是否含可训练的阅读大题。"}
+                    </p>
+                  </div>
+                  <Link href="/practice/papers" className={resourceLink}>
+                    {library.counts.total === 0 ? "查看导入步骤" : "查看试卷"}
+                    <ArrowRight aria-hidden className="size-4" />
+                  </Link>
+                </Panel>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {trainable.map((paper) => (
+                    <PaperTrainBlock key={paper.paperId} paper={paper} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           {reserved.length > 0 ? (
             <section aria-labelledby="reserved-heading">

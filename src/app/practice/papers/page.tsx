@@ -49,6 +49,7 @@ export default async function PastPapersPage({
   const pool = parsePool(params.pool);
   const library = getPaperLibrary(repos, state.profile.id);
 
+  const paperOnly = library.counts.total === 0 && accountsEnabled();
   const visible = pool === "all" ? library.summaries : library.summaries.filter((s) => s.record.pool === pool);
   const visibleYears = library.years
     .map((group) => ({ year: group.year, papers: group.papers.filter((p) => visible.includes(p)) }))
@@ -58,17 +59,17 @@ export default async function PastPapersPage({
     <div className="flex flex-col gap-6">
       <ReturnToPractice />
       <PageHeader
-        title="真题库"
-        lead="按年份和场次查看本机试卷。先检查来源与核验状态，留几套新卷做模考。"
+        title={paperOnly ? "纸质真题" : "真题库"}
+        lead={paperOnly ? "平日专项和模考分开用卷，最后两套新卷留到验收。" : "按年份和场次查看本机试卷。先检查来源与核验状态，留几套新卷做模考。"}
       />
 
       {library.counts.total === 0 ? (
         <div className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
           <PaperGuide cycle={repos.studyCycles.getLatest(state.profile.id)} today={todayISO()} />
-          {accountsEnabled() ? <section className="rounded-md border border-edge bg-surface-raised p-5">
-            <h2 className="text-lg font-semibold">当前账号暂无在线试卷</h2>
-            <p className="mt-2 text-sm leading-relaxed text-content-soft">可以在纸上作答，再来登记整卷。想练词汇、阅读与听力策略，也可以直接开始站内短课。</p>
-            <Link className="member-link mt-3" href="/practice/coach">浏览短课</Link>
+          {paperOnly ? <section className="rounded-md border border-edge bg-surface-raised p-5">
+            <h2 className="text-lg font-semibold">只做一篇阅读</h2>
+            <p className="mt-2 text-sm leading-relaxed text-content-soft">选一篇自备阅读，限时作答后再看解析。遇到错题，回原文确认依据。寒假强化的阅读专项可以记录卷名、题号和错因。</p>
+            <Link className="member-link mt-3 min-h-11" href="/practice/coach?track=reading">练阅读短课</Link>
           </section> : <InstallGuide kind="content" directory={library.papersDirLabel} />}
         </div>
       ) : (

@@ -11,6 +11,7 @@ import {
   ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ChevronDown, Clock,
   ListChecks, Moon, NotebookPen, Play, Target, Timer, type LucideIcon,
 } from "lucide-react";
+import { accountsEnabled } from "@/repositories/sqlite/accounts";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getTodayView, plannedTaskHref, type TodayView } from "@/services/plan";
@@ -63,7 +64,9 @@ export default async function TodayPage() {
         ? `下次学习在 ${formatDisplayDate(nextStudyDay.date)}，到时按当天的时间继续。`
         : "本轮已没有后续学习日。截止后可以在阶段计划里查看小结。")
     : undefined;
-  const noReadingReason = !cycle?.intensive && !restDay && !view.cyclePause && !view.hasPrimaryReadingTarget && !firstAvailableReadingTarget(repos, state.profile.id)
+  const needsReadingGuide = !cycle?.intensive && !restDay && !view.cyclePause && !view.hasPrimaryReadingTarget;
+  const usePaper = needsReadingGuide && accountsEnabled() && repos.papers.listPapers().length === 0;
+  const noReadingReason = needsReadingGuide && !usePaper && !firstAvailableReadingTarget(repos, state.profile.id)
     ? explainNoReadingTarget(repos, state.profile.id)
     : null;
 
@@ -109,7 +112,21 @@ export default async function TodayPage() {
           <section className="min-w-0 max-lg:order-last" aria-label="近 7 天">
             <WeekPulse activity={view.recentActivity} />
           </section>
-          {noReadingReason ? (
+          {usePaper && showExtra ? (
+            <Panel className="min-w-0 max-lg:order-last">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-content">
+                <BookOpen className="size-4 shrink-0 text-accent" aria-hidden />
+                阅读怎么练
+              </h2>
+              <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+                时间短可以先练两题。用纸质真题时，先独立作答，再圈出原文里支持答案的那句话。
+              </p>
+              <div className="mt-1 flex flex-wrap gap-x-5 text-sm font-medium text-accent">
+                <Link href="/practice/coach?track=reading" className="inline-flex min-h-11 items-center hover:underline">练阅读短课</Link>
+                <Link href="/practice/papers" className="inline-flex min-h-11 items-center hover:underline">用纸质真题</Link>
+              </div>
+            </Panel>
+          ) : noReadingReason ? (
             <Panel className="min-w-0 max-lg:order-last">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-content">
                 <BookOpen className="size-4 shrink-0 text-accent" aria-hidden />
