@@ -84,7 +84,7 @@
     <img src="images/progress.png" width="100%" alt="进度示例。查看过去 28 天的学习时长、训练天数和已完成任务，点选日历上的日期可查看当天用时。">
   </picture>
 </p>
-<p align="center">训练量分布 · 示例数据　<a href="images/progress.png?raw=true">桌面原图</a> · <a href="images/progress-mobile.png?raw=true">手机原图</a></p>
+<p align="center">进度示例　<a href="images/progress.png?raw=true">桌面原图</a> · <a href="images/progress-mobile.png?raw=true">手机原图</a></p>
 
 「学习概览」里的日历颜色表示当天训练量。点日期看明细，去「训练记录」找回练习和笔记，在「诊断与错因」选择下一项要复查的内容。判断能否减量时，重点看独立完成的新卷。
 

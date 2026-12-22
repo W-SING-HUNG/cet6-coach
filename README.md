@@ -3,7 +3,7 @@
   &nbsp;Summit Six
 </h1>
 
-<p align="center"><strong>用六级真题，安排每天的练习和复习。</strong></p>
+<p align="center"><strong>用六级真题安排每日练习与复习</strong></p>
 
 <p align="center">
   <a href="https://github.com/W-SING-HUNG/cet6-coach/archive/refs/heads/master.zip"><strong>下载 ZIP</strong></a> ·
@@ -17,7 +17,7 @@
     <img src="docs/images/today.png" width="100%" alt="今日计划示例。已完成 15 分钟复习，下一项是听力，包含 22 分钟练习和 8 分钟复盘。">
   </picture>
 </p>
-<p align="center">今日计划 · 示例数据　<a href="docs/images/today.png?raw=true">桌面原图</a> · <a href="docs/images/today-mobile.png?raw=true">手机原图</a></p>
+<p align="center">今日示例　<a href="docs/images/today.png?raw=true">桌面原图</a> · <a href="docs/images/today-mobile.png?raw=true">手机原图</a></p>
 
 **今天少了半小时，计划怎么变？** 上图的听力任务共 30 分钟，练习 22 分钟，复盘 8 分钟。把当天总时间从 120 分钟调到 90 分钟，已完成的 15 分钟复习照常保留。听力缩短到 20 分钟，其中 5 分钟留给复盘。
 
@@ -36,7 +36,7 @@ Summit Six 是在自己电脑上运行的大学英语六级（CET-6）备考工�
 
 <a id="study"></a>
 
-## 做完一题，下一步练什么？
+## 做完一题，怎么复盘？
 
 纸上照常答题。复盘时记下卷名、题号和第一次的答案，再选一个具体的错因。比如阅读题把「部分」看成「全部」，可以从这节短课开始。
 
@@ -83,12 +83,10 @@ Summit Six 是在自己电脑上运行的大学英语六级（CET-6）备考工�
 
 基于 Next.js、TypeScript 和 SQLite。使用 Node.js 24 和 `package.json` 指定的 pnpm 版本。
 
-```bash
-pnpm install --frozen-lockfile
-pnpm dev
-```
+在项目目录运行 `pnpm install --frozen-lockfile` 安装依赖，然后选择一个入口。
 
-`pnpm dev` 启动账号版，端口 3110。使用 `pnpm dev:personal` 启动个人版，端口 3100。
+- **账号版**　`pnpm dev` · 端口 3110
+- **个人版**　`pnpm dev:personal` · 端口 3100
 
 [贡献与测试](CONTRIBUTING.md) · [配置示例](.env.example) · [学习模型](content-policy/LEARNING_MODEL.md) · [研究依据](content-policy/EVIDENCE_BASE.md) · [材料规范](content-policy/PRODUCT_PRINCIPLES.md)
 
