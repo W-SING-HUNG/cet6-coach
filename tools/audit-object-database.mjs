@@ -26,6 +26,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pngAuditText } from "./png-audit.mjs";
 import { describeFinding, findInternalWorkspacePaths } from "./workspace-path-scan.mjs";
 
 const JSON_OUTPUT = process.argv.includes("--json");
@@ -470,7 +471,7 @@ function record(id, title, violations, note = "") {
    * documentation must be able to name the shape it detects — the same reason the
    * content gate has a documented allowance for its own pattern table.
    */
-  function inPathContext(content, index, matchLength) {
+  function inPathContext(content, index, matchLength, allowCodeSpans) {
     // A code span (`…`) in this repository's prose means "this is the shape, not
     // an instance". Enough context to see a backtick on either side, because the
     // delimiters are not always adjacent to the alias itself.
@@ -478,7 +479,7 @@ function record(id, title, violations, note = "") {
     const after = content.slice(index + matchLength, index + matchLength + 24);
     const openTicks = (before.match(/`/g) ?? []).length;
     const closeTicks = (after.match(/`/g) ?? []).length;
-    if (openTicks % 2 === 1 || closeTicks % 2 === 1) return false;
+    if (allowCodeSpans && (openTicks % 2 === 1 || closeTicks % 2 === 1)) return false;
     const window = content.slice(Math.max(0, index - 60), Math.min(content.length, index + 60));
     return /[\\/]/.test(window);
   }
@@ -621,14 +622,21 @@ function record(id, title, violations, note = "") {
 
   let scanned = 0;
   for (const sha of objects) {
-    let content;
+    let bytes;
     try {
-      content = git(["cat-file", "-p", sha]);
+      bytes = git(["cat-file", "-p", sha], { encoding: null });
     } catch {
+      violations.push({ file: sha.slice(0, 12), category: "cannot read object for inspection" });
       continue;
     }
     scanned += 1;
 
+    const raw = bytes.toString("utf8");
+    const metadata = pngAuditText(bytes);
+    const content = metadata === null ? raw : raw + "\n" + metadata;
+    // Short aliases and drive prefixes can occur by chance in compressed pixels.
+    // Keep exact marker, profile and restricted-name checks on the full object.
+    const pathText = metadata ?? raw;
     let flagged = false;
 
     /*
@@ -655,11 +663,12 @@ function record(id, title, violations, note = "") {
      */
     const objectPath = pathByObject.get(sha) ?? "";
     for (const shape of MACHINE_PATH_SHAPES) {
+      const source = shape.requiresPathContext ? pathText : content;
       shape.regex.lastIndex = 0;
       let match;
       let reported = false;
-      while ((match = shape.regex.exec(content)) !== null) {
-        if (shape.requiresPathContext === true && !inPathContext(content, match.index, match[0].length)) continue;
+      while ((match = shape.regex.exec(source)) !== null) {
+        if (shape.requiresPathContext && !inPathContext(source, match.index, match[0].length, metadata === null)) continue;
         const account = shape.accountGroup === null ? null : match[shape.accountGroup];
         /*
          * A UNC host is a finding on its own, with one exception: the handful of
@@ -707,7 +716,7 @@ function record(id, title, violations, note = "") {
      * line and a normalised prefix — never the matched text, because a CI log is
      * as public as the repository.
      */
-    for (const finding of findInternalWorkspacePaths(content)) {
+    for (const finding of findInternalWorkspacePaths(pathText)) {
       violations.push({
         file: objectPath === "" ? sha.slice(0, 12) : objectPath,
         category: `object carries an internal workspace path (${describeFinding(finding)})`,

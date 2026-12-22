@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { createTempDir } from "./temp-workspace.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -991,6 +992,56 @@ function expectPlanted(planted, original) {
     const { exitCode } = runObjectAudit(scratch);
     check("control 22: audit ACCEPTS a single-branch single-root repository", exitCode === 0, `exit ${exitCode}`);
     rmSync(scratch, { recursive: true, force: true });
+  }
+
+  // A stored block makes the coincidental alias in the RGB bytes deterministic.
+  // The same pattern in a text field or beyond IEND is a disclosure.
+  {
+    const chunk = (name, payload) => {
+      const out = Buffer.alloc(12 + payload.length);
+      out.writeUInt32BE(payload.length);
+      out.write(name, 4);
+      payload.copy(out, 8);
+      out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4);
+      return out;
+    };
+    const alias = ["QWERTY", "7"].join("~");
+    const path = Buffer.from(alias + "\\cache");
+    const header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const info = chunk("IHDR", Buffer.from([0, 0, 0, 8, 0, 0, 0, 1, 8, 2, 0, 0, 0]));
+    const row = Buffer.alloc(25);
+    row.write("/\0" + alias, 1);
+    const data = chunk("IDAT", deflateSync(row, { level: 0 }));
+    const end = chunk("IEND", Buffer.alloc(0));
+    const png = (...fields) => Buffer.concat([header, info, ...fields, data, end]);
+    const scratch = makeAuditTree();
+    try {
+      writeFileSync(join(scratch, "pixels.png"), png());
+      gitIn(scratch, ["add", "-A"]);
+      gitIn(scratch, ["commit", "-q", "-m", "Add a small RGB image"]);
+      check("PNG audit accepts a coincidental match in pixel data", runObjectAudit(scratch).exitCode === 0);
+
+      const compressed = deflateSync(path);
+      const fixtures = {
+        "plain.png": png(chunk("tEXt", Buffer.from("Comment\0`" + path + "`"))),
+        "compressed.png": png(chunk("zTXt", Buffer.concat([Buffer.from("Comment\0\0"), compressed]))),
+        "international.png": png(chunk("iTXt", Buffer.concat([Buffer.from("Note\0\x01\0en\0\0"), compressed]))),
+        "extra.png": png(chunk("vpAg", path)),
+        "trailing.png": Buffer.concat([png(), path]),
+        "invalid.png": Buffer.concat([header, path]),
+        "ordinary.txt": path,
+      };
+      for (const [name, bytes] of Object.entries(fixtures)) writeFileSync(join(scratch, name), bytes);
+      gitIn(scratch, ["add", "-A"]);
+      gitIn(scratch, ["commit", "-q", "-m", "Add path fixtures"]);
+      const { exitCode, output } = runObjectAudit(scratch);
+      for (const name of Object.keys(fixtures)) {
+        check(`PNG audit detects and redacts a path in ${name}`,
+          exitCode !== 0 && output.includes(name + ": object names a real machine account path") && !output.includes(alias));
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   }
 
   // Verify both sides of the GitHub account ID check in isolated repositories.

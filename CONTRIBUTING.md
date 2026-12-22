@@ -1,6 +1,21 @@
 # Contributing to Summit Six
 
-Use Node.js 24 and the package manager pinned in `package.json`. Install dependencies with `pnpm install --frozen-lockfile`, then run `pnpm dev`. Open [the account edition](http://127.0.0.1:3110). For the [personal edition](http://127.0.0.1:3100), run `pnpm dev:personal`. Run `pnpm e2e:accounts` after a production build for account, entitlement and study-isolation checks.
+## Local development
+
+Use Node.js 24 and the version of `pnpm` pinned in `package.json`. Install dependencies with `pnpm install --frozen-lockfile`. Run one entry point at a time from the repository root.
+
+- [Local accounts](http://127.0.0.1:3110) · Run `pnpm dev` during development or `pnpm start` after a build.
+- [Personal study](http://127.0.0.1:3100) · Run `pnpm dev:personal` during development or `pnpm start:personal` after a build.
+
+Both use the same application. Local accounts have separate study databases. Personal study uses the original single-user database. See the [configuration template](.env.example) for data paths and local origins.
+
+## Code map
+
+- [Pages and server actions](src/app/) use [shared components](src/components/) for navigation, timers and forms.
+- [Domain rules](src/domain/) govern scheduling, scoring, review intervals and mock exams.
+- [Services](src/services/) coordinate study sessions, submissions and changes across study cycles.
+- [Repositories](src/repositories/) and [database modules](src/db/) handle persistence, transactions and migrations.
+- [Study content](src/content/) includes short lessons, package parsers and validation rules.
 
 ## Designing a change
 
@@ -12,9 +27,19 @@ Use Node.js 24 and the package manager pinned in `package.json`. Install depende
 
 ## Verification
 
-Run `pnpm lint`, `pnpm typecheck` and `pnpm test:ci`. Add a focused regression test for each corrected behaviour. Use `pnpm build` and `pnpm e2e` for browser changes. Install the browser with `pnpm exec playwright install chromium`.
+Run `pnpm lint`, `pnpm typecheck` and `pnpm test:ci`. Add a focused regression test for each corrected behaviour.
 
-Use synthetic materials in tests. For content formats, see [past papers](docs/past-paper-package.md) and [course packages](docs/course-package.md). Run `pnpm release:check` and `pnpm release:docs` before distribution. The full verification command is `pnpm verify`.
+For browser changes, install Chromium with `pnpm exec playwright install chromium`. Then build the application and test both entry points.
+
+```bash
+pnpm build
+pnpm e2e
+pnpm e2e:accounts
+```
+
+Use synthetic materials in tests. For content formats, see [past papers](docs/past-paper-package.md) and [course packages](docs/course-package.md). The account suite checks sign-in, entitlements and isolation between learners.
+
+Run `pnpm release:check` and `pnpm release:docs` before distribution. The `pnpm verify` command combines lint, type checks, tests, a production build and release checks. Run the browser suites separately.
 
 ## Content and licensing
 
