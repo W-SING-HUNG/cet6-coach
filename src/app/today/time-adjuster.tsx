@@ -224,8 +224,10 @@ export function TimeAdjuster({
         ) : null}
       </div>
 
-      <p className={cn("mt-2 text-[13px] leading-relaxed text-content-soft", !expanded && "max-lg:hidden")}>
-        {isShortDay && shown > 0
+      <p className={cn("time-hint mt-2 text-[13px] leading-relaxed text-content-soft", !expanded && "max-lg:hidden")}>
+        {selection !== null
+          ? "应用后再重排，下方显示当前计划。"
+          : isShortDay && shown > 0
           ? "今天时间少，先做排得下的重点任务。"
           : completedMinutes > 0
             ? "今天的总时间包含已经完成的练习。"
@@ -233,7 +235,7 @@ export function TimeAdjuster({
         {shown !== regularMinutes && regularMinutes > 0 ? `常规 ${regularMinutes} 分钟。` : null}
       </p>
 
-      <dl className={cn("mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
+      <dl className={cn("budget-values mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
         <div>
           <dt className="text-content-faint">计划占用</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
@@ -242,6 +244,10 @@ export function TimeAdjuster({
           <dt className="text-content-faint">剩余任务预计</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(remaining)}</dd>
         </div>
+        {availableMinutes > 0 && <div className="budget-track" aria-hidden>
+          <span style={{ width: Math.min(100, completedMinutes / availableMinutes * 100) + "%" }} />
+          <span style={{ width: Math.min(100, remaining / availableMinutes * 100) + "%" }} />
+        </div>}
       </dl>
       <p role="status" className="mt-3 text-[13px] text-accent empty:hidden">
         {pending ? "正在更新今天的计划…" : notice}

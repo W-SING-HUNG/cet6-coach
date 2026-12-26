@@ -6,14 +6,15 @@
 }
 .scene {
   position: sticky;
-  top: 20px;
-  height: calc(100dvh - 40px);
+  top: 0;
+  height: 100dvh;
   min-height: 590px;
-  margin: 20px 0 20px 20px;
-  border-radius: 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   padding: clamp(26px,5vh,70px) clamp(30px,3.8vw,80px);
   color: var(--color-content);
-  background: #ffe8bf url('/art/summit.webp') center 36% / cover no-repeat;
+  background: linear-gradient(0deg,#0b352efa,#103d32c9 20%,transparent 55%), #ffe8bf url('/art/summit.webp') center 46% / cover no-repeat;
 }
 .signature { display: flex; align-items: center; gap: 14px; }
 .signature > :first-child { font-size: 1.35rem; }
@@ -28,13 +29,15 @@
   letter-spacing: .11em;
 }
 .motto {
-  font-size: clamp(36px,min(3.8vw,6.1vh),72px);
+  color: #fffbf3;
+  margin-bottom: 3vh;
+  font-size: clamp(30px,min(3.6vw,6.1vh),66px);
   line-height: 1.29;
   font-weight: 800;
   letter-spacing: -.045em;
   margin-top: 5.2vh;
 }
-.motto span { color: #d9682b; }
+.motto span { color: #ffcf8a; }
 .setup {
   display: flex;
   justify-content: center;
@@ -116,7 +119,7 @@
     border-radius: 0;
     height: 126px;
     padding: 0 6vw;
-    display: flex;
+    flex-direction: row;
     align-items: center;
     background-position: right 46%;
     background-size: 56% auto;

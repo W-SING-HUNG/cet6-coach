@@ -84,7 +84,7 @@ test.describe("响应式与导航", () => {
       })).toBeVisible();
     }
 
-    // 桌面端：顶部导航可见，底部导航隐藏
+    // 桌面端：侧栏导航可见，底部导航隐藏
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
     await expect(page.locator("header nav")).toBeVisible();

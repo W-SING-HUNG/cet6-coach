@@ -18,7 +18,7 @@ export default async function OnboardingPage() {
     <div className={styles.layout}>
       <div className={styles.scene}>
         <div className={styles.signature}><Brand /><span lang="en">CET-6 PREP</span></div>
-        <p className={styles.motto}>六级备考，<br />从今天开始<span>。</span></p>
+        <p className={styles.motto}>先定目标，<br />再安排每一天<span>。</span></p>
       </div>
       <div className={styles.setup}>
         <div className={styles.inner}>

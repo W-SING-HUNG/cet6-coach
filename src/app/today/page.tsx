@@ -8,7 +8,7 @@ import { coachHome } from "@/services/coach";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  ArrowRight, BookOpen, CalendarClock, CalendarDays, CheckCircle2, ChevronDown, Clock,
+  ArrowRight, BookOpen, CalendarPlus, CalendarClock, CalendarDays, CheckCircle2, ChevronDown, Clock,
   ListChecks, Moon, NotebookPen, Play, Target, Timer, type LucideIcon,
 } from "lucide-react";
 import { accountsEnabled } from "@/repositories/sqlite/accounts";
@@ -46,9 +46,9 @@ export default async function TodayPage() {
   const cycle = getStudyCycleView(repos, state.profile.id, today);
   const maintenance = getMaintenanceView(repos, state.profile.id, today);
   if (maintenance) return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="today-view space-y-4 sm:space-y-6">
       <TodayHeader view={view} />
-      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(350px,33%,408px)]">
+      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(310px,32%,380px)]">
         <MaintenancePanel view={maintenance} compact />
         <WeekPulse activity={view.recentActivity} />
       </div>
@@ -77,15 +77,14 @@ export default async function TodayPage() {
   const allowTimeChange = !lunarNewYear && !view.cyclePause;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="today-view space-y-4 sm:space-y-6">
       <TodayHeader view={view} />
 
-      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(350px,33%,408px)] lg:grid-rows-[auto_auto_1fr]">
-        <div className="min-w-0 space-y-4 sm:space-y-5">
+      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(310px,32%,380px)] lg:grid-rows-[auto_auto_1fr]">
+        <div className="min-w-0">
           <section aria-label="接下来做什么" aria-live="polite">
             <PrimaryAction view={view} restMessage={restMessage} />
           </section>
-
         </div>
 
         <div className="contents lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
@@ -144,9 +143,10 @@ export default async function TodayPage() {
           {!restDay ? view.warnings.map((warning) => (
             <Notice key={warning} tone="warn">{warning}</Notice>
           )) : null}
+          {!cycle && !restDay && <StartPlan view={view} />}
           {recall?.due ? <RecallLink summary={recall} /> : null}
           {view.tasks.length > 0 ? <DailyTasks view={view} /> : null}
-          <StudyCycleSummary cycle={cycle} resting={restDay} />
+          {cycle || restDay ? <StudyCycleSummary cycle={cycle} resting={restDay} /> : null}
           {tip ? <PaperTip tip={tip} /> : showExtra && !recall?.due ? (
             <CoachPick home={coachHome(repos, state.profile.id, today, state.skillProfile)} source="today" />
           ) : null}
@@ -156,11 +156,27 @@ export default async function TodayPage() {
   );
 }
 
+function StartPlan({ view }: { view: TodayView }) {
+  const free = Math.max(0, view.availableMinutes - view.plannedMinutes);
+  return (
+    <Link href="/plan" className="plan-invite">
+      <CalendarPlus aria-hidden size={21} />
+      <span>
+        <strong>制定阶段计划</strong>
+        <span>{free >= 15
+          ? `今天已安排 ${minutesLabel(view.plannedMinutes)}，另有 ${minutesLabel(free)} 可自由安排。`
+          : "当前按天安排练习。"}想系统练真题，可选择寒假强化或四周阅读。</span>
+      </span>
+      <ArrowRight size={18} aria-hidden />
+    </Link>
+  );
+}
+
 function DailyTasks({ view }: { view: TodayView }) {
   const earlier = view.tasks.filter(t => t.task.contentRef?.resume && !t.waitingToResume);
   const visible = view.tasks.filter(t => !t.task.contentRef?.resume || t.waitingToResume);
   return (
-    <Panel className="px-0 py-0 sm:px-0 sm:py-0">
+    <Panel className="task-agenda px-0 py-0 sm:px-0 sm:py-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-4 sm:px-6">
         <h2 className="flex items-center gap-2 text-base font-semibold text-content">
           <ListChecks aria-hidden className="size-5 text-accent" />今天的任务
@@ -217,43 +233,40 @@ function TodayHeader({ view }: { view: TodayView }) {
   return (
     <header className="today-heading">
       <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-content-soft">
-          <CalendarDays className="size-4 text-[#bc622d]" aria-hidden />
+        <p className="day-date">
           <time dateTime={view.date}>{formatDisplayDate(view.date)}</time>
           <span aria-hidden>·</span>
-          <span className="max-w-full [overflow-wrap:anywhere]">{view.examCountdownActive ? view.examName : "CET-6"}</span>
+          <span>{view.examCountdownActive ? view.examName : "CET-6"}</span>
         </p>
         <h1 className="mt-1.5 text-2xl leading-tight font-bold tracking-tight sm:text-[32px]">
           {view.examCountdownActive ? `距离考试还有 ${view.daysRemaining} 天` : "六级长期备考"}
         </h1>
       </div>
       <div className="day-metrics">
-        <span><Target aria-hidden />目标 {view.targetScore} 分</span>
-        {view.examCountdownActive ? (
-          <span><CalendarClock aria-hidden /><time dateTime={view.examDate} className="tabular">{view.examDate}</time></span>
-        ) : (
-          <Link href="/settings#study-goal-mode" className="text-accent hover:underline">
-            <CalendarClock aria-hidden />设置考试日期
-          </Link>
+        <div>
+          <strong><Target aria-hidden />目标 {view.targetScore} 分</strong>
+          {view.examCountdownActive ? (
+            <time dateTime={view.examDate} className="tabular">{view.examDate}</time>
+          ) : (
+            <Link href="/settings#study-goal-mode" className="text-accent hover:underline">
+              设置考试日期
+            </Link>
+          )}
+        </div>
+        {view.totalCount > 0 && (
+          <div className="task-meter tabular">
+            <svg aria-hidden viewBox="0 0 44 44" fill="none" strokeWidth="4">
+              <circle cx="22" cy="22" r="19" className="stroke-edge" />
+              <circle cx="22" cy="22" r="19" pathLength="1" strokeDasharray="1" strokeLinecap="round"
+                strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
+            </svg>
+            <div>
+              <strong>任务 {view.completedCount}/{view.totalCount}</strong>
+              {view.completedMinutes > 0 ? <span>已用约 {minutesLabel(view.completedMinutes)}</span>
+                : <span>预计 {minutesLabel(view.plannedMinutes)}</span>}
+            </div>
+          </div>
         )}
-        {view.totalCount > 0 ? (
-          <span className="gap-2">
-            <span className="relative size-4" aria-hidden>
-              <svg className="-rotate-90" viewBox="0 0 20 20" fill="none" strokeWidth="3">
-                <circle cx="10" cy="10" r="8" className="stroke-edge" />
-                <circle cx="10" cy="10" r="8" pathLength="1" strokeDasharray="1"
-                  strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
-              </svg>
-            </span>
-            <span className="tabular">任务 {view.completedCount}/{view.totalCount}</span>
-          </span>
-        ) : null}
-        {view.completedMinutes > 0 ? (
-          <span className="gap-1.5">
-            <Clock className="size-4 text-accent" aria-hidden />
-            已用约 {minutesLabel(view.completedMinutes)}
-          </span>
-        ) : null}
       </div>
     </header>
   );
@@ -389,7 +402,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
         {splitLabel(next.task.estimatedMinutes, continuation?.stage === "review")}
       </p>}
       <p className="mt-2 max-w-xl text-sm leading-relaxed text-content-soft [overflow-wrap:anywhere]">{instructions}</p>
-      {guidedSkill && <p className="mt-2 text-[13px] leading-relaxed text-content-soft">可用纸质卷或瑞斯拜讲义。时间不够可保存停点。</p>}
+      {guidedSkill && <p className="mt-2 text-[13px] leading-relaxed text-content-soft">准备纸质卷或瑞斯拜讲义。中途可保存停点。</p>}
       <Link
         href={plannedTaskHref(next)}
         className="group coach-button mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-accent px-6 text-[15px] font-medium text-surface-raised transition-colors hover:bg-accent-hover sm:w-auto sm:min-w-36"

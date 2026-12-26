@@ -4,23 +4,26 @@ import { ActiveClock } from "@/components/study-timer";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BookOpen, ChartNoAxesCombined, CalendarDays, House, Layers3, LoaderCircle, Settings,
+  BookOpen, Headphones, ClipboardCheck, LibraryBig, ChartNoAxesCombined, CalendarDays, House, Layers3, LoaderCircle, Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import brand from "@/brand.json";
+import { Ridgeline } from "./ridgeline";
+import { StudySearch, type LessonIndex } from "./study-search";
 import { Brand } from "./brand";
 
 export type ShellKind = "wide" | "focused" | "immersive";
 
 const PLAN = { href: "/plan", zh: "计划", icon: CalendarDays };
-const NAV = [
+const STUDY = [
   { href: "/today", zh: "今日", icon: House },
   PLAN,
   { href: "/practice", zh: "练习", icon: BookOpen },
   { href: "/review", zh: "复习", icon: Layers3 },
   { href: "/progress", zh: "进度", icon: ChartNoAxesCombined },
-  { href: "/settings", zh: "设置", icon: Settings },
 ];
+const SETTINGS = { href: "/settings", zh: "设置", icon: Settings };
+const MOBILE = [...STUDY.filter(item => item !== PLAN), SETTINGS];
 
 // 阅读工作区自行管理分栏与工具栏。入口、诊断只展示当前流程。
 export function shellKindOf(pathname: string): ShellKind {
@@ -30,6 +33,12 @@ export function shellKindOf(pathname: string): ShellKind {
   }
   return "wide";
 }
+
+const resources = [
+  { href: "/practice/coach", zh: "短课库", icon: LibraryBig },
+  { href: "/practice/courses", zh: "讲义与课程", icon: Headphones },
+  { href: "/plan/mocks", zh: "整卷登记", icon: ClipboardCheck },
+];
 
 function NavIcon({ item }: { item: typeof PLAN }) {
   const { pending } = useLinkStatus();
@@ -47,7 +56,8 @@ function NavLink({ item, pathname }: { item: typeof PLAN; pathname: string }) {
   );
 }
 
-export function AppShell({ children, member }: {
+export function AppShell({ children, member, lessons }: {
+  lessons: LessonIndex;
   children: React.ReactNode;
   member?: { initial: string; owner: boolean; pro: boolean };
 }) {
@@ -80,7 +90,7 @@ export function AppShell({ children, member }: {
     || pathname.startsWith("/review/reading/") || pathname.startsWith("/practice/coach/");
   const showNav = shell !== "immersive" && !diagnostic && !setup && !training;
   return (
-    <div data-shell={shell} className={cn("flex min-h-dvh flex-col bg-surface", setup && "setup-shell")}>
+    <div data-shell={shell} className={cn("flex min-h-dvh flex-col bg-surface", setup && "setup-shell", showNav && "study-space")}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-sm focus:bg-content focus:px-3 focus:py-2 focus:text-sm focus:text-surface-raised"
@@ -91,12 +101,22 @@ export function AppShell({ children, member }: {
         <header className="coach-bar">
           <div className={cn("coach-row", member && "with-member")}>
             <Link className="inline-flex" href="/today" aria-label={`${brand.name} 首页`}><Brand /></Link>
+            <StudySearch key={pathname} lessons={lessons} />
             <nav className="hidden grow items-center sm:flex" aria-label="学习导航">
-              {NAV.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
+              {STUDY.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
+              <div className="study-resources">
+                <p>常用工具</p>
+                {resources.map(item => <Link key={item.href} href={item.href}
+                  className="coach-tab" data-current={pathname === item.href}>
+                  <item.icon aria-hidden />{item.zh}
+                </Link>)}
+              </div>
+              <Ridgeline />
+              <NavLink item={SETTINGS} pathname={pathname} />
             </nav>
             <div className="sm:hidden"><NavLink item={PLAN} pathname={pathname} /></div>
             {member && <Link href="/account" aria-label="我的账号" className="member-avatar-link">
-              <span data-pro={member.pro}>{member.initial}</span>
+              <span data-pro={member.pro}>{member.initial}</span><b>我的账号</b>
             </Link>}
           </div>
         </header>
@@ -109,7 +129,7 @@ export function AppShell({ children, member }: {
       </main>
       {showNav && (
         <nav aria-label="主导航" className="coach-dock fixed inset-x-0 bottom-0 z-30 flex sm:hidden">
-          {NAV.filter(item => item !== PLAN).map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
+          {MOBILE.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
         </nav>
       )}
     </div>

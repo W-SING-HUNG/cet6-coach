@@ -7,7 +7,7 @@ import { Brand } from "@/components/nav/brand";
 import { ActionError, Password, RecoveryKey, SecretField, Submit, useAccountAction } from "./forms";
 
 const screens = {
-  login: { title: "欢迎回来", intro: "登录 Summit Six，继续你的六级备考。", cta: "登录" },
+  login: { title: "欢迎回来", intro: "登录这台电脑上的账号，继续学习。", cta: "登录" },
   register: { title: "创建账号", intro: "免费开始，按自己的时间安排学习和复习。", cta: "免费注册" },
   recover: { title: "找回密码", intro: "输入注册邮箱和保存的恢复密钥，设置新密码。", cta: "重置密码" },
 };
@@ -21,8 +21,8 @@ export function Access({ mode }: { mode: keyof typeof screens }) {
       <div className="member-scene">
         <div className="member-signature"><Brand /><span>CET-6 PREP</span></div>
         <div className="member-caption">
-          <h2>把六级备考，<br />放进每一天<span>。</span></h2>
-          <p>先测水平，按时间安排练习，趁忘记前复习。</p>
+          <h2>六级备考，<br />从一套真题开始<span>。</span></h2>
+          <p>纸上答题，按计划复习，用新题检验进步。</p>
         </div>
       </div>
       <div className="member-access">

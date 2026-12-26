@@ -1,39 +1,105 @@
-/* Summary and lesson covers share a paper background. The art never carries text. */
-.today-heading, .day-metrics, .day-metrics > * { display: flex; align-items: center; }
-.today-heading { justify-content: space-between; flex-wrap: wrap; gap: 12px 22px; }
-.day-metrics {
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  color: var(--color-content-soft);
-  font-size: 14px;
-  font-weight: 550;
+.today-heading, .day-metrics, .day-date, .day-metrics strong, .task-meter, .plan-invite {
+  display: flex;
+  align-items: center;
 }
-.day-metrics > * { gap: 6px; min-height: 36px; }
-.day-metrics svg { color: var(--color-accent); width: 17px; height: 17px; }
+.today-heading { justify-content: space-between; flex-wrap: wrap; gap: 10px 22px; }
+.day-date {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--color-content-soft);
+  gap: 10px;
+  letter-spacing: .04em;
+  overflow-wrap: anywhere;
+}
+.day-date::before { content: ""; width: 21px; height: 2px; background: #c46131; flex: none; }
+.day-metrics { gap: 24px; font-size: 13px; color: var(--color-content-soft); }
+.day-metrics strong { gap: 6px; font-size: 15px; font-weight: 650; color: var(--color-content); }
+.day-metrics strong svg { width: 17px; height: 17px; color: var(--color-accent); }
+.day-metrics > div:first-child, .task-meter > div { display: grid; gap: 3px; }
+.day-metrics a { text-underline-offset: .24em; }
+.task-meter { gap: 13px; border-left: 1px solid var(--color-edge-strong); padding-left: 24px; }
+.task-meter > svg { width: 44px; height: 44px; transform: rotate(-90deg); }
+.plan-invite {
+  background: #eef2e8;
+  padding: 14px 19px;
+  gap: 15px;
+  border: 1px solid #dbe3d4;
+  border-radius: 14px;
+  color: #185543;
+}
+.plan-invite svg { flex: none; }
+.plan-invite strong, .plan-invite span span { display: block; }
+.plan-invite strong { font-size: 14px; font-weight: 650; }
+.plan-invite span span { font-size: 13px; line-height: 1.65; margin-top: 3px; color: #43594d; }
+.plan-invite svg:last-child { margin-inline-start: auto; transition: transform .2s; }
+.plan-invite:hover { background: #e6eee0; border-color: #acc5af; }
+.plan-invite:hover svg:last-child { transform: translateX(3px); }
+.budget-track {
+  width: 100%;
+  display: flex;
+  height: 5px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--color-surface-sunken);
+  grid-column: 1 / -1;
+  margin: 4px 0;
+}
+.budget-track > span { flex: none; background: var(--color-accent); transition: width .24s ease; }
+.budget-track > span + span { background: #97baac; }
 .today-hero, .lesson-hero {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: #fff2dc;
-  border-color: #e8deca;
-  box-shadow: 0 4px 15px -10px #614d3026;
+}
+.today-hero {
+  --color-content: #fffefa;
+  --color-content-soft: #e0eee7;
+  --color-accent: #ffdc9e;
+  color: white;
+  background: #103d34;
+  border: none;
+  padding: clamp(24px, 2.5vw, 38px);
 }
 .today-hero::before, .lesson-hero::before {
   position: absolute;
   content: "";
   z-index: -1;
   inset: 0 0 0 auto;
-  width: 53%;
-  background: url("/art/summit.webp") center 56% / cover no-repeat;
-  mask-image: linear-gradient(90deg, transparent 0%, #000 43%);
+  width: 64%;
+  background: url("/art/summit.webp") 50% 53% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent 0%, #000 65%);
 }
-.today-hero > * { max-width: 52%; }
-.task-heading h2, .lesson-hero h2 { font-size: clamp(23px, 2vw, 29px); font-weight: 700; line-height: 1.35; }
-.today-hero > p, .lesson-hero h2 + p { color: #46534a; line-height: 1.75; }
-.day-message { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 230px; }
-.day-message > span { color: #974a1e; background: #ffdfb1; }
-.lesson-hero { display: grid; grid-template-columns: minmax(0, 55%); background: #f9f3e4; }
-.lesson-hero::before { background-image: url("/art/journal.webp"); width: 52%; background-position: center 52%; }
+.today-hero::after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg,#113d34 0%,#103d34ed 36%,#103d34b3 51%,transparent 74%);
+}
+.today-hero > * { max-width: 56%; }
+.today-hero .task-heading > div > p { color: #ffda99; background: none; padding: 0; font-size: 14px; }
+.today-hero .task-heading > div { color: #eff5f0; }
+.task-heading h2, .lesson-hero h2 { font-size: clamp(24px, 2.1vw, 32px); font-weight: 700; line-height: 1.35; letter-spacing: -.02em; text-wrap: balance; }
+.today-hero p, .lesson-hero h2 + p { line-height: 1.75; }
+.today-hero > p { color: #ecf4ee; }
+.today-hero .coach-button.bg-accent {
+  background: #ffda98;
+  color: #10352d;
+  font-weight: 680;
+  margin-top: 24px;
+}
+.today-hero .coach-button.bg-accent:hover { background: #ffe5b4; }
+.today-hero :focus-visible { outline-color: white; }
+.day-message { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 245px; }
+.day-message > span { color: #154936; background: #ffdfaa; }
+.day-message > div { max-width: 57%; }
+.task-agenda > div:first-child { padding-block: 18px; }
+.task-agenda li[aria-current] { box-shadow: inset 3px 0 0 #287561; }
+.task-agenda li[aria-current] > div:last-child a { background: #14594c; color: white; }
+.task-agenda li[aria-current] > div:last-child a:hover { background: #0a4237; }
+.task-agenda ol > li { padding-block: 13px; }
+.lesson-hero { border-color: #e6dfce; display: grid; grid-template-columns: minmax(0, 55%); background: #f9f3e4; }
+.lesson-hero::before { mask-image: linear-gradient(90deg,transparent,#000 42%); background-image: url("/art/journal.webp"); width: 52%; background-position: center 52%; }
 .lesson-hero h2 { margin-block: 12px 8px; }
 .lesson-hero .bg-accent { padding-inline: 20px; }
 .track-card { transition: border-color .18s, box-shadow .18s, transform .18s; }
@@ -58,27 +124,37 @@
 }
 .time-control dl dd { font-size: 16px; letter-spacing: -.025em; font-weight: 650; }
 @media (max-width: 767px) {
-  .today-heading { gap: 5px; }
-  .day-metrics { font-size: 12px; column-gap: 13px; }
-  .day-metrics > * { gap: 4px; min-height: 30px; }
-  .day-metrics svg { width: 15px; height: 15px; }
+  .today-heading { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .day-date { font-size: 12px; }
+  .day-metrics { gap: 12px; flex-wrap: wrap; font-size: 12px; }
+  .day-metrics > div:first-child, .task-meter > div { display: flex; align-items: center; gap: 10px; }
+  .day-metrics strong { font-size: 13px; }
+  .task-meter { border-left: none; padding: 0; gap: 6px; }
+  .task-meter > svg { width: 18px; height: 18px; }
+  .day-metrics a { padding-block: 7px; }
   .today-hero, .lesson-hero { display: block; min-height: 0; padding: 20px; }
   .today-hero::before, .lesson-hero::before {
-    width: 51%;
-    height: 121px;
-    background-position: center 47%;
-    mask-image: linear-gradient(to right,transparent,#000 46%),linear-gradient(black 52%,transparent 100%);
+    width: 54%;
+    height: 145px;
+    background-position: center 51%;
+    mask-image: linear-gradient(to right,transparent,#000 54%),linear-gradient(black 52%,transparent 100%);
     mask-composite: intersect;
   }
-  .today-hero > * { max-width: 100%; }
-  .task-heading { min-height: 88px; }
-  .task-heading > div, .lesson-hero > div:first-child p:first-child { max-width: 60%; gap: 6px 10px; font-size: 12px; }
-  .lesson-hero h2 { max-width: 59%; }
-  .task-heading h2, .lesson-hero h2 { font-size: 21px; text-wrap: balance; margin-top: 12px; }
-  .task-heading h2 { max-width: 63%; }
-  .today-hero > p, .lesson-hero h2 + p { margin-top: 12px; font-size: 13px; }
-  .day-message > div, .lesson-hero > div + div { margin-top: 18px; }
-  .day-message h2 { max-width: 67%; min-height: 36px; }
+  .lesson-hero::before {
+    height: 128px;
+    mask-image: linear-gradient(90deg,transparent,#000 68%),linear-gradient(black 54%,transparent);
+  }
+  .lesson-hero h2 + p { margin-top: 16px; }
+  .today-hero::after { background: linear-gradient(100deg,#103d34 12%, #103d34d9 42%,transparent 73%); }
+  .today-hero > *, .day-message > div { max-width: 100%; }
+  .task-heading { min-height: 108px; }
+  .task-heading > div, .lesson-hero > div:first-child p:first-child { max-width: 56%; gap: 6px 10px; font-size: 12px; }
+  .task-heading h2, .lesson-hero h2 { max-width: 59%; font-size: 21px; margin-top: 12px; }
+  .today-hero > p, .lesson-hero h2 + p { font-size: 14px; }
+  .day-message > div, .lesson-hero > div + div { margin-top: 16px; }
+  .day-message h2 { max-width: 60%; min-height: 58px; }
+  .plan-invite { gap: 10px; align-items: start; padding: 14px; }
+  .plan-invite > svg:first-child { display: none; }
   .task-icon { width: 32px; height: 32px; border-radius: 10px; }
   .task-icon svg { width: 17px; }
 }
@@ -133,15 +209,59 @@
   .reading-controls > button:has([role="timer"]) { padding-inline: 4px; }
   .time-control [aria-expanded] { gap: 3px; }
 }
-.review-counts > :first-child { color: var(--color-accent); }
-.review-counts dt::before {
-  display: inline-block;
-  content: "";
-  width: 7px;
-  height: 7px;
-  margin: 0 5px 2px 0;
-  border-radius: 50%;
-  background: var(--color-accent);
+
+.review-outlook {
+  display: grid;
+  grid-template-columns: minmax(250px, 35%) 1fr;
+  background: white;
+  border: 1px solid var(--color-edge);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 5px 18px -14px #183a3021;
 }
-.review-counts > :nth-child(2) dt::before { background: #da8135; }
-.review-counts > :last-child dt::before { background: #95ada2; }
+.outlook-summary {
+  background: repeating-radial-gradient(ellipse 130px 96px at 103% -25%,#ffffff10 0 1px,transparent 1.5px 13px),
+    linear-gradient(116deg,#113a32,#195448);
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  color: white;
+}
+.outlook-summary h2 { font-size: 24px; line-height: 1.35; font-weight: 650; }
+.outlook-summary p { color: #dcebe4; font-size: 14px; line-height: 1.65; }
+.outlook-summary p:first-child { display: flex; color: #ffdda8; align-items: center; gap: 8px; font-weight: 600; }
+.outlook-days { display: grid; align-content: center; gap: 8px; padding: 24px 28px 16px; }
+.outlook-days > div:first-child { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; }
+.outlook-days button {
+  border-radius: 12px;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding-block: 12px;
+  color: var(--color-content-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.outlook-days button strong { font-size: 18px; font-weight: 600; }
+.outlook-days button:hover { background: var(--color-surface-sunken); }
+.outlook-days button[aria-pressed=true] { color: #134d43; background: #e1efe7; box-shadow: inset 0 0 0 1px #98bcb0; }
+.outlook-detail, .outlook-detail a { display: flex; align-items: center; gap: 6px; }
+.outlook-detail { gap: 0 18px; min-height: 44px; flex-wrap: wrap; font-size: 14px; color: var(--color-content-soft); }
+.outlook-detail a { min-height: 44px; font-weight: 550; color: var(--color-accent); }
+.outlook-detail a:hover { text-decoration: underline; }
+@media (max-width: 899px) {
+  .review-outlook { grid-template-columns: minmax(0,1fr); }
+  .outlook-summary { padding: 19px 20px; gap: 4px; }
+  .outlook-summary h2 { font-size: 22px; }
+  .outlook-days { padding: 14px 10px 4px; gap: 3px; }
+  .outlook-days > div:first-child { gap: 1px; }
+  .outlook-days button { font-size: 12px; padding-block: 8px; }
+  .outlook-days button strong { font-size: 16px; }
+  .outlook-detail { padding-inline: 6px; gap: 0 10px; font-size: 13px; }
+}
+@media (max-width:359px) {
+  .outlook-days button { font-size: 11px; }
+  .outlook-days { padding-inline: 5px; }
+}

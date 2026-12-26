@@ -1,7 +1,7 @@
 /* Account access */
 .member-auth {
   display: grid;
-  grid-template-columns: minmax(0, 48fr) minmax(460px, 52fr);
+  grid-template-columns: minmax(0, 52fr) minmax(460px, 48fr);
   min-height: 100dvh;
   background: white;
 }
@@ -10,10 +10,9 @@
   display: flex;
   flex-direction: column;
   gap: clamp(1.65rem, 4.5vh, 4.5rem);
-  margin: 20px 0 20px 20px;
+  justify-content: space-between;
   padding: clamp(32px, 5vh, 64px) clamp(32px, 4vw, 76px);
-  border-radius: 26px;
-  background: linear-gradient(178deg,#fff0d5ae, #ffeccd62 32%,transparent 52%), #fae4bb url("/art/summit.webp") center / cover;
+  background: linear-gradient(0deg,#092e29fa 0%,#0e332bd9 17%,#09352a75 37%,transparent 61%), #fae4bb url("/art/summit.webp") center 45% / cover;
 }
 .member-signature, .member-back, .member-settings-link, .member-copy, .member-btn,
 .member-avatar-link, .member-link, .member-icon, .member-switch, .member-setup-link, .member-round {
@@ -32,15 +31,16 @@
   letter-spacing: .13em;
 }
 .member-caption h2 {
-  font-size: clamp(38px, min(4.1vw, 6.3vh), 72px);
+  font-size: clamp(32px,min(4vw,6.3vh),68px);
+  color: #fffdf6;
   line-height: 1.32;
   font-weight: 750;
   letter-spacing: -.046em;
 }
-.member-caption h2 span { color: #d86125; }
-.member-caption p { margin-top: 1rem; color: #25453b; font-weight: 520; }
+.member-caption h2 span { color: #ffcc82; }
+.member-caption p { margin-block: 1.15rem 1.2rem; color: #e7efe9; line-height: 1.8; }
 .member-access { display: grid; place-items: center; padding: 48px 40px; }
-.member-access-inner { width: 100%; max-width: 386px; min-width: 0; }
+.member-access-inner { width: 100%; max-width: 400px; min-width: 0; }
 .member-form { display: grid; gap: 1.25rem; min-width: 0; }
 .member-form h1, .member-heading h1 {
   font-size: clamp(28px, 2.5vw, 36px);

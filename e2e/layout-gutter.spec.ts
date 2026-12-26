@@ -31,7 +31,7 @@ const VIEWPORTS = [
 /** 常规 wide 页面（不含需要真实材料的页面，避免依赖数据状态）。 */
 const WIDE_ROUTES = ["/today", "/practice", "/practice/papers", "/practice/courses", "/review", "/progress"] as const;
 
-/** focused 页面（窄栏表单）。 */
+/** focused 页面（自适应表单）。 */
 const FOCUSED_ROUTES = ["/settings"] as const;
 
 /** 读取 `<main>` 的布局事实。 */
@@ -131,11 +131,21 @@ test.describe("全站布局 · 页面 gutter 的真实计算值", () => {
     expect(wide!.shell).toBe("wide");
     expect(focused!.shell).toBe("focused");
 
-    // 宽度策略不同：wide 更宽，focused 保持表单可读的窄栏。
+    // 设置在桌面上并排显示两个窄栏，单个表单保持可读的行宽。
     const wideMax = wide!.maxWidth === "none" ? Infinity : parseFloat(wide!.maxWidth);
     const focusedMax = focused!.maxWidth === "none" ? Infinity : parseFloat(focused!.maxWidth);
     expect(wideMax, "wide 外壳应有明确的 1280px 上限").toBe(1280);
-    expect(focusedMax, "focused 外壳应保留窄栏（不超过 720px）").toBeLessThanOrEqual(720);
+    expect(focusedMax).toBeLessThanOrEqual(wideMax);
+    const cards = await page.locator(".preference-card").evaluateAll(items =>
+      items.map(node => node.getBoundingClientRect().toJSON()),
+    );
+    expect(cards).toHaveLength(2);
+    expect(cards[0].top).toBe(cards[1].top);
+    expect(cards[0].right).toBeLessThan(cards[1].left);
+    for (const card of cards) {
+      expect(card.width).toBeGreaterThan(360);
+      expect(card.width).toBeLessThanOrEqual(720);
+    }
 
     // 但 gutter 完全一致 —— 视觉节奏统一，差异只来自宽度策略。
     expect(

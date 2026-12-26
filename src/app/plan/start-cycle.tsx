@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { ArrowRight, CalendarDays, Route, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StudySlider } from "@/components/ui/study-slider";
 import { Field, Input } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
 import type { StudyPreferences } from "@/domain/models";
@@ -107,7 +108,7 @@ export function StartCycle({
   }
 
   return (
-    <form onSubmit={submit} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.38fr)]">
+    <form onSubmit={submit} className="cycle-builder grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.16fr)]">
       <div className="grid min-w-0 gap-5">
         <section className="min-w-0 rounded-md border border-edge bg-surface-raised p-4 sm:p-6">
           <h2 className="mb-5 flex items-center gap-2 text-lg font-semibold">
@@ -149,14 +150,20 @@ export function StartCycle({
                   max={isISODate(startOn) ? addDays(startOn, MAX_INTENSIVE_DAYS - 1) : undefined}
                   value={requestedEnd} onChange={(event) => { setCustomEnd(event.target.value); resetReservation(); }} />
               </Field>
-              <Field label="每日学习时间" htmlFor="cycle-minutes" hint="只对本轮学习日生效。保留固定休息日，除夕和初一默认休息。">
-                <select id="cycle-minutes" disabled={pending} value={minutes}
-                  className="h-10 w-full rounded-sm border border-edge-strong bg-surface-raised px-3 text-sm text-content"
-                  onChange={(event) => { setMinutes(Number(event.target.value)); resetReservation(); }}>
-                  {[60, 90, 120, 150, 180, 210, 240, 270, 300].map((value) =>
-                    <option key={value} value={value}>{minutesLabel(value)}{value === 180 ? "（推荐）" : ""}</option>)}
-                </select>
-              </Field>
+              <div className="cycle-duration">
+                <div>
+                  <label htmlFor="cycle-minutes">每日学习时间</label>
+                  <select id="cycle-minutes" disabled={pending} value={minutes}
+                    onChange={(event) => { setMinutes(Number(event.target.value)); resetReservation(); }}>
+                    {[60, 90, 120, 150, 180, 210, 240, 270, 300].map(value =>
+                      <option key={value} value={value}>{minutesLabel(value)}</option>)}
+                  </select>
+                </div>
+                <StudySlider label="调整强化计划每日时长" min={60} max={300} step={30}
+                  value={minutes} valueText={minutesLabel(minutes)} ticks={[60, 120, 180, 240, 300]} showLabels
+                  disabled={pending} onChange={value => { setMinutes(value); resetReservation(); }} />
+                <p>只调整本轮学习日。固定休息日保留，除夕和初一默认休息。</p>
+              </div>
               {suggestedDates.length > 0 ? (
                 <div className={`rounded-md border p-3 ${reserve ? "border-accent bg-accent-soft" : "border-edge"}`}>
                   <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-content">
@@ -230,20 +237,19 @@ export function StartCycle({
             调整学习时间和休息日
           </Link>
         </section>
-
-        {selected ? (
-          <section className="min-w-0 rounded-md border border-edge bg-surface-raised p-4 sm:p-6">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <CalendarDays aria-hidden className="size-5 text-accent" /> 学习日历预览
-            </h2>
-            <p className="mt-1 mb-4 text-[13px] leading-relaxed text-content-soft">点日期看每天的安排。调整时间后，日历会一起更新。</p>
-            <DayGrid days={cells} selected={selected} onSelect={setPreviewDate} />
-          </section>
-        ) : null}
       </div>
 
       {preview ? (
         <section aria-labelledby="preview-heading" className="grid min-w-0 gap-5">
+          {selected ? (
+            <section className="min-w-0 rounded-md border border-edge bg-surface-raised p-4 sm:p-6">
+              <h2 className="flex items-center gap-2 text-lg font-semibold">
+                <CalendarDays aria-hidden className="size-5 text-accent" /> 学习日历预览
+              </h2>
+              <p className="mt-1 mb-4 text-[13px] leading-relaxed text-content-soft">点日期看每天的安排。调整时间后，日历会一起更新。</p>
+              <DayGrid days={cells} selected={selected} onSelect={setPreviewDate} />
+            </section>
+          ) : null}
           <div className="rounded-md border border-edge bg-surface-raised p-4 sm:p-6">
             <h2 id="preview-heading" className="flex items-center gap-2 text-lg font-semibold text-content">
               <Route className="size-5 text-accent" aria-hidden /> 本轮怎么练

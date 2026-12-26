@@ -42,7 +42,7 @@ export function SettingsForms({
   };
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="preference-grid flex flex-col gap-5">
       <GoalForm profile={profile} goal={goal} defaults={defaults} today={today} />
       <PreferencesForm profile={profile} today={today} />
     </div>

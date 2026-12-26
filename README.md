@@ -16,12 +16,12 @@
 <p align="center">
   <picture>
     <source media="(max-width: 900px)" srcset="docs/images/today-mobile.png">
-    <img src="docs/images/today.png" width="100%" alt="今日计划示例。已完成 15 分钟复习，下一项是听力，包含 22 分钟练习和 8 分钟复盘。">
+    <img src="docs/images/today.png" width="100%" alt="今日计划示例。已完成 15 分钟复习，下一项是阅读，包含 22 分钟练习和 8 分钟复盘。">
   </picture>
 </p>
 <p align="center">今日示例　<a href="docs/images/today.png?raw=true">桌面原图</a> · <a href="docs/images/today-mobile.png?raw=true">手机原图</a></p>
 
-**临时少了半小时，计划怎么变？** 上图中，今天原计划学 120 分钟，已复习 15 分钟。把当天总时间改成 90 分钟，系统会保留复习记录，重新安排剩下的 75 分钟。下一项听力从 30 分钟缩到 20 分钟，其中 15 分钟练习、5 分钟复盘。
+**临时少了半小时，计划怎么变？** 上图中，今天原计划学 120 分钟，已复习 15 分钟。把当天总时间改成 90 分钟，系统会保留复习记录，重新安排剩下的 75 分钟。下一项阅读从 30 分钟缩到 20 分钟，其中 15 分钟练习、5 分钟复盘。
 
 阅读做到一半，可以记下页码和题号，下次接着练。做完没来得及订正，就选「待复盘」。今天要休息，已完成的任务会保留，本轮截止日不变。[了解计时和暂停](docs/study-guide.md#today)
 

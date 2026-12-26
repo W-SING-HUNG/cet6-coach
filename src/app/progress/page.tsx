@@ -98,15 +98,16 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="进度" />
-      <nav aria-label="进度视图" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface-inset/65 p-1 sm:max-w-lg">
-        {([["summary", "学习概览"], ["records", "训练记录"], ["analysis", "诊断与错因"]] as const).map(([key, label]) =>
-          <Link key={key} href={key === "summary" ? "/progress" : "/progress?tab=" + key}
-            aria-current={key === selected ? "page" : undefined}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl text-[13px] sm:text-sm font-semibold text-content-soft transition-colors hover:text-accent aria-[current=page]:bg-white aria-[current=page]:text-accent aria-[current=page]:shadow-sm">
-            {label}
-          </Link>)}
-      </nav>
+      <PageHeader title="进度" aside={
+        <nav aria-label="进度视图" className="grid grid-cols-3 gap-1 rounded-2xl bg-surface-inset/65 p-1 sm:w-[25rem]">
+          {([["summary", "学习概览"], ["records", "训练记录"], ["analysis", "诊断与错因"]] as const).map(([key, label]) =>
+            <Link key={key} href={key === "summary" ? "/progress" : "/progress?tab=" + key}
+              aria-current={key === selected ? "page" : undefined}
+              className="inline-flex min-h-11 items-center justify-center rounded-xl text-[13px] sm:text-sm font-semibold text-content-soft transition-colors hover:text-accent aria-[current=page]:bg-white aria-[current=page]:text-accent aria-[current=page]:shadow-sm">
+              {label}
+            </Link>)}
+        </nav>
+      } />
       {selected === "summary" && <>
         <div className="grid min-w-0 gap-5 lg:grid-cols-2">
           <Panel aria-label="近 28 天训练统计" className="grid min-w-0 gap-4 sm:p-6">

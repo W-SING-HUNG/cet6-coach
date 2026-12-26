@@ -3,17 +3,22 @@ import brand from "@/brand.json";
 import "./globals.css";
 import "./study.css";
 import "./account.css";
+import "./workspace.css";
+import { coachLessons } from "@/content/coach";
+import { TRACK_LABELS } from "@/domain/coach";
 import { accountsEnabled } from "@/repositories/sqlite/accounts";
 import { getViewer } from "@/lib/study-request";
 import { SessionBoundary } from "@/components/study-session-field";
 import { AppShell } from "@/components/nav/app-shell";
+
+const lessons = coachLessons.map(({ id, title, track }) => ({ id, title, subject: TRACK_LABELS[track] }));
 
 export const metadata: Metadata = {
   title: {
     default: brand.name,
     template: `%s · ${brand.name}`,
   },
-  description: "个人 CET-6 备考教练：诊断、动态计划与训练闭环。",
+  description: "用六级真题安排每日练习、错题复习与整卷复测。",
   applicationName: brand.name,
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -45,7 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="zh-CN" data-study-session={viewer?.session} data-study-space={viewer?.id}>
       <body>
         <SessionBoundary enabled={accountsEnabled()} id={viewer?.session}>
-          <AppShell member={member}>{children}</AppShell>
+          <AppShell member={member} lessons={lessons}>{children}</AppShell>
         </SessionBoundary>
       </body>
     </html>

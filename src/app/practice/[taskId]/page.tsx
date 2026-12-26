@@ -83,7 +83,8 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
     .map((item) => ({ id: item.id, prompt: item.prompt, skill: item.skill, dueOn: item.dueOn }));
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className={detail.task.kind === "writing_drill" || detail.task.kind === "translation_drill"
+      ? "mx-auto w-full max-w-6xl" : "mx-auto w-full max-w-3xl"}>
       <Link
         href="/today"
         className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-content-soft transition-colors hover:text-accent"

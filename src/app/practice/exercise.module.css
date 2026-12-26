@@ -79,3 +79,31 @@
   from { opacity: .5; }
   to { opacity: 1; }
 }
+
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  overflow: clip;
+}
+.desk > section { min-width: 0; overflow-wrap: anywhere; padding: 18px; }
+.desk > section:first-child { background: #faf8f1; border-bottom: 1px solid var(--color-edge); }
+.desk textarea {
+  padding: 15px 17px;
+  line-height: 1.85;
+  min-height: 11rem;
+  resize: vertical;
+  scroll-margin-block: 5rem 7rem;
+}
+.promptHint { display: none; }
+@media (min-width: 900px) {
+  .desk { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .desk > section { padding: clamp(24px,2.5vw,36px); }
+  .desk > section:first-child {
+    border: none;
+    border-right: 1px solid var(--color-edge);
+    background: linear-gradient(145deg,#fbfaf5,#f7f4e9);
+  }
+  .desk > section:first-child p[lang] { font-size: 19px; line-height: 1.95; }
+  .promptHint { display: block; margin-top: 28px; border-top: 1px solid #e6dfce; padding-top: 18px; font-size: 14px; line-height: 1.8; color: #53635a; }
+  .desk textarea { font-family: var(--font-reading); min-height: clamp(210px,31vh,390px); font-size: 18px; }
+}

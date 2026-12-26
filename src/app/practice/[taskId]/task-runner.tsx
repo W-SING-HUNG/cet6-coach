@@ -30,37 +30,9 @@ import type { ContentView } from "./content-view";
 
 type Phase = "answering" | "submitting" | "done" | "error";
 
-/**
- * 任务宽度由**任务类型**决定，不是一个全局常量。
- *
- * ── 为什么这里需要一个判据，而不是统一改宽或统一留窄 ──
- *
- * 旧实现给整个执行器写死 `mx-auto max-w-2xl`。那对写作与翻译是**正确**的
- * （窄栏是长文写作的工效选择，见对被否决替代方案的说明），
- * 但它同时意味着：只要有任何"篇章型"任务落到这里，就会被压成一条窄长文。
- *
- * 本次收敛把阅读训练整体移出了这个执行器（它现在走 Expert Training 的
- * 分栏工作面），因此剩下的三种任务在宽度上其实各有所需：
- *
- * - `writing_drill` / `translation_drill`：长文本**输入**。窄栏更好：一行太长
- *   会让眼睛在换行时丢失行首，而这是写作类表单的公认工效问题。
- * - `review`：一串待勾选条目，每条可能带来源与到期信息。中等宽度足够，
- *   且比窄栏更容易扫读。
- * - 其余（词汇等）：维持窄栏。
- *
- * 判据始终是"这个任务的宽度需求是什么"，不是"窄的看起来不现代"。
- * 值得注意的是：这里**没有任何篇章型任务**，因此不存在"少见的漏网"。
- */
 function widthClassFor(kind: string): string {
-  switch (kind) {
-    case "writing_drill":
-    case "translation_drill":
-      return "mx-auto max-w-2xl";
-    case "review":
-      return "mx-auto max-w-3xl";
-    default:
-      return "mx-auto max-w-2xl";
-  }
+  if (kind === "writing_drill" || kind === "translation_drill") return "mx-auto max-w-6xl";
+  return kind === "review" ? "mx-auto max-w-3xl" : "mx-auto max-w-2xl";
 }
 
 interface TaskProp {
@@ -110,7 +82,7 @@ export function TaskRunner({
 
   const alreadyDone = task.status === "completed";
   const blocked = unavailableReason !== null || content.kind === "listening_pending" || content.kind === "unsupported";
-  const width = widthClassFor(task.kind);
+  const width = alreadyDone || phase === "done" || blocked ? "mx-auto max-w-3xl" : widthClassFor(task.kind);
   const timer = useStudyTimer(task.id, "exercise", !blocked && !alreadyDone && phase !== "done");
 
   const answeredCount = useMemo(() => {
@@ -332,7 +304,10 @@ function TaskHeader({ task }: { task: TaskProp }) {
       <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-content sm:text-[28px]">
         {task.title}
       </h1>
-      <p className="mt-2 text-sm leading-relaxed text-content-soft">{task.rationale}</p>
+      <details className="mt-1 text-sm leading-relaxed text-content-soft">
+        <summary className="min-h-9 w-fit">为什么安排这项练习</summary>
+        <p className="max-w-2xl pb-1">{task.rationale}</p>
+      </details>
     </header>
   );
 }
@@ -421,35 +396,42 @@ function TextBody({
 }) {
   const words = countEnglishWords(value);
   return (
-    <div className={cn(styles.sheet, "p-4 sm:p-6")}>
-      <p className="text-sm font-semibold text-accent">{label}</p>
-      <p id="text-source" className="prose-reading mt-2 whitespace-pre-line text-content">{source}</p>
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor="response" className="text-sm font-semibold text-content">你的作答</label>
-        <DownloadDraft text={value} />
-      </div>
-      <Textarea
-        id="response"
-        lang="en"
-        aria-describedby="text-source word-count"
-        className="mt-1.5 text-base leading-relaxed"
-        rows={rows}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-      />
-      {wordTarget ? (
-        <div className={cn(styles.track, "mt-3")} aria-hidden>
-          <span style={{ width: `${Math.min(100, 100 * words / wordTarget.min)}%` }} />
+    <div className={cn(styles.sheet, styles.desk)}>
+      <section aria-label="练习材料">
+        <h2 className="text-sm font-semibold text-accent">{label}</h2>
+        <p id="text-source" lang={wordTarget ? "en" : "zh-CN"} className="prose-reading mt-4 whitespace-pre-line text-content">{source}</p>
+        <p className={styles.promptHint}>
+          {wordTarget ? "先明确立场，再用具体例子支持观点。完成后对照要点自查。" : "先理清主干，再补充修饰成分。完成后对照参考译文检查遗漏。"}
+        </p>
+      </section>
+      <section aria-label="英文作答">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="response" className="text-sm font-semibold text-content">你的作答</label>
+          <DownloadDraft text={value} />
         </div>
-      ) : null}
-      <p id="word-count" className={cn("tabular mt-2 text-[13px]", wordTarget && words > wordTarget.max ? "text-warn" : "text-content-soft")}>
-        {wordTarget ? describeWordCount(words, wordTarget.min, wordTarget.max) : `约 ${words} 词`}
-      </p>
-      <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
-        提交后可核对{wordTarget ? "写作要点" : "参考译文"}。系统只记录练习摘要和用时，请自行保存原稿。
-      </p>
+        <Textarea
+          id="response"
+          lang="en"
+          aria-describedby="text-source word-count"
+          className="mt-1.5 text-base leading-relaxed"
+          rows={rows}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+        />
+        {wordTarget ? (
+          <div className={cn(styles.track, "mt-3")} aria-hidden>
+            <span style={{ width: `${Math.min(100, 100 * words / wordTarget.min)}%` }} />
+          </div>
+        ) : null}
+        <p id="word-count" className={cn("tabular mt-2 text-[13px]", wordTarget && words > wordTarget.max ? "text-warn" : "text-content-soft")}>
+          {wordTarget ? describeWordCount(words, wordTarget.min, wordTarget.max) : `约 ${words} 词`}
+        </p>
+        <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
+          只记录练习摘要和用时。离开前请下载原稿。
+        </p>
+      </section>
     </div>
   );
 }
