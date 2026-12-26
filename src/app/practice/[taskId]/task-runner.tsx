@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -9,6 +10,7 @@ import { studyMinutes } from "@/domain/study-clock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, CheckCircle2, Clock, Download, ListChecks, RotateCcw, XCircle } from "lucide-react";
+import { SavedMark } from "@/components/ui/saved-mark";
 import { Button } from "@/components/ui/button";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { Textarea } from "@/components/ui/field";
@@ -244,7 +246,7 @@ export function TaskRunner({
                 </p>
                 {requiredCount > 1 ? (
                   <div className={cn(styles.track, "mt-1.5")} aria-hidden>
-                    <span style={{ width: `${100 * answeredCount / requiredCount}%` }} />
+                    <ProgressFill value={answeredCount} total={requiredCount} />
                   </div>
                 ) : null}
               </div>
@@ -422,7 +424,7 @@ function TextBody({
         />
         {wordTarget ? (
           <div className={cn(styles.track, "mt-3")} aria-hidden>
-            <span style={{ width: `${Math.min(100, 100 * words / wordTarget.min)}%` }} />
+            <ProgressFill value={words} total={wordTarget.min} />
           </div>
         ) : null}
         <p id="word-count" className={cn("tabular mt-2 text-[13px]", wordTarget && words > wordTarget.max ? "text-warn" : "text-content-soft")}>
@@ -565,7 +567,8 @@ function FeedbackView({ feedback, response, onBack }: { feedback: SubmissionFeed
     <div className="mt-5 flex flex-col gap-4">
       <div className="rounded-lg border border-accent/15 bg-accent-soft p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <p className="text-[17px] font-semibold text-content">
+          <p className="flex items-center gap-2 text-[17px] font-semibold text-content">
+            <SavedMark className="size-5 shrink-0 text-accent" />
             {check ? "已经记录，继续加强自查" : partial ? "已记录本次作答"
               : feedback.correctCount === feedback.totalCount ? "完成得不错" : "已经记录，继续加强"}
           </p>

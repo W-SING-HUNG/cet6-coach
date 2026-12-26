@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -258,7 +259,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
             </Button>}
         </div>
         <div className={styles.track + " mt-3"} aria-hidden>
-          <span style={{ width: Math.min(100, 100 * timer.seconds / (60 * Math.max(1, task.estimatedMinutes))) + "%" }} />
+          <ProgressFill value={timer.seconds} total={60 * Math.max(1, task.estimatedMinutes)} />
         </div>
         <div className="mt-1 flex items-center justify-between gap-2 text-[13px] leading-5 text-content-soft">
           <p role="status" className="py-1">{mock ? timer.running ? mockStage(timer.seconds) : "整卷连续计时，中途不暂停。"

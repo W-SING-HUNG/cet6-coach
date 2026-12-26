@@ -3,7 +3,8 @@
 import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarClock, CheckCircle2, Plus, RotateCcw, Save, Target } from "lucide-react";
+import { SavedMark } from "@/components/ui/saved-mark";
+import { CalendarClock, Plus, RotateCcw, Save, Target } from "lucide-react";
 import { TargetScoreField } from "@/components/target-score-field";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
@@ -301,7 +302,7 @@ function EditStatus({ dirty, pending, status, undo }: {
         <span className="text-[13px] text-warn" role="status">尚未保存</span>
       ) : status ? (
         <span className="reveal inline-flex items-center gap-1.5 text-[13px] text-succ" role="status">
-          <CheckCircle2 className="size-4" aria-hidden />{status.message}
+          <SavedMark />{status.message}
         </span>
       ) : <span className="text-[13px] text-content-faint">没有修改</span>}
     </>

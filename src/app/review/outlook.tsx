@@ -6,6 +6,7 @@ import { CalendarDays, ArrowRight } from "lucide-react";
 import type { ReviewSchedule } from "@/domain/review-outlook";
 import { formatDisplayDate } from "@/lib/date";
 import { formatShortDate } from "@/lib/client-utils";
+import { useSelectionMotion, useValueMotion } from "@/components/ui/study-motion";
 
 const groups = [
   ["notes", "重点笔记", "#notes"], ["reading", "阅读错题", "#reading-due-heading"],
@@ -16,6 +17,8 @@ export function Outlook({ schedule, mode }: { schedule: ReviewSchedule; mode: "a
   const { days, nextDate, overdue } = schedule;
   const [selected, setSelected] = useState(0);
   const active = days[selected];
+  const marker = useSelectionMotion();
+  const detail = useValueMotion<HTMLDivElement>(selected);
   const resting = mode !== "available";
   return (
     <section className="review-outlook" aria-label="七天复习安排">
@@ -33,11 +36,12 @@ export function Outlook({ schedule, mode }: { schedule: ReviewSchedule; mode: "a
           {days.map((day, index) => <button key={day.date} type="button" aria-pressed={selected === index}
             aria-label={`${index === 0 ? "截至今天" : formatDisplayDate(day.date)}，${day.total} 项`}
             onClick={() => setSelected(index)}>
+            <span aria-hidden className="selection-mark" ref={selected === index ? marker : undefined} />
             <span>{index === 0 ? "今天" : index === 1 ? "明天" : formatShortDate(day.date)}</span>
             <strong>{day.total || "–"}</strong>
           </button>)}
         </div>
-        <div className="outlook-detail" aria-live="polite" aria-atomic="true">
+        <div ref={detail} className="outlook-detail" aria-live="polite" aria-atomic="true">
           <span className="sr-only">{formatDisplayDate(active.date)}</span>
           {active.total === 0 ? <span>{selected ? "这一天暂时没有到期项。" : "选择日期，查看已安排的复习。"}</span>
             : groups.map(([kind, label, href]) => active[kind] > 0 && (

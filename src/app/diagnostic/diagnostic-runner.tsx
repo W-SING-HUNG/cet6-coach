@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -148,10 +149,7 @@ export function DiagnosticRunner({ items }: { items: RunnerItem[] }) {
       </div>
 
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
-          style={{ width: `${answered / Math.max(1, available) * 100}%` }}
-        />
+        <ProgressFill value={answered} total={available} />
       </div>
 
       <div id="diagnostic-questions" hidden={!expanded} className="mt-4 border-b border-edge pb-4">

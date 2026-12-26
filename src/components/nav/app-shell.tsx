@@ -1,6 +1,7 @@
 "use client";
 
 import { ActiveClock } from "@/components/study-timer";
+import { useSelectionMotion } from "@/components/ui/study-motion";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -46,10 +47,15 @@ function NavIcon({ item }: { item: typeof PLAN }) {
   return <item.icon aria-hidden />;
 }
 
-function NavLink({ item, pathname }: { item: typeof PLAN; pathname: string }) {
+function NavLink({ item, pathname, marker }: {
+  item: typeof PLAN;
+  pathname: string;
+  marker?: React.RefObject<HTMLSpanElement | null>;
+}) {
   const active = pathname === item.href || pathname.startsWith(item.href + "/");
   return (
     <Link className="coach-tab" href={item.href} aria-current={active ? "page" : undefined}>
+      {marker && <span ref={active ? marker : undefined} aria-hidden className="selection-mark" />}
       <NavIcon item={item} />
       {item.zh}
     </Link>
@@ -62,6 +68,8 @@ export function AppShell({ children, member, lessons }: {
   member?: { initial: string; owner: boolean; pro: boolean };
 }) {
   const pathname = usePathname();
+  const primaryMark = useSelectionMotion();
+  const dockMark = useSelectionMotion();
   if (["/login", "/register", "/recover"].includes(pathname)) {
     return <main id="main">{children}</main>;
   }
@@ -103,7 +111,7 @@ export function AppShell({ children, member, lessons }: {
             <Link className="inline-flex" href="/today" aria-label={`${brand.name} 首页`}><Brand /></Link>
             <StudySearch key={pathname} lessons={lessons} />
             <nav className="hidden grow items-center sm:flex" aria-label="学习导航">
-              {STUDY.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
+              {STUDY.map(item => <NavLink key={item.href} item={item} pathname={pathname} marker={primaryMark} />)}
               <div className="study-resources">
                 <p>常用工具</p>
                 {resources.map(item => <Link key={item.href} href={item.href}
@@ -112,7 +120,7 @@ export function AppShell({ children, member, lessons }: {
                 </Link>)}
               </div>
               <Ridgeline />
-              <NavLink item={SETTINGS} pathname={pathname} />
+              <NavLink item={SETTINGS} pathname={pathname} marker={primaryMark} />
             </nav>
             <div className="sm:hidden"><NavLink item={PLAN} pathname={pathname} /></div>
             {member && <Link href="/account" aria-label="我的账号" className="member-avatar-link">
@@ -129,7 +137,7 @@ export function AppShell({ children, member, lessons }: {
       </main>
       {showNav && (
         <nav aria-label="主导航" className="coach-dock fixed inset-x-0 bottom-0 z-30 flex sm:hidden">
-          {MOBILE.map(item => <NavLink key={item.href} item={item} pathname={pathname} />)}
+          {MOBILE.map(item => <NavLink key={item.href} item={item} pathname={pathname} marker={dockMark} />)}
         </nav>
       )}
     </div>

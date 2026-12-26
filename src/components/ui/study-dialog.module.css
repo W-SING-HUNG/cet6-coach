@@ -41,11 +41,19 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .backdrop { animation: shade .16s ease-out; }
-  .panel { animation: appear .21s cubic-bezier(.2,.75,.3,1); }
-  @keyframes appear {
-    from { transform: translateY(12px); opacity: .4; }
-    to { transform: none; opacity: 1; }
+  .backdrop[data-state="open"] { animation: shade .18s ease-out; }
+  .backdrop[data-state="closed"] { animation: dim .13s ease-in forwards; }
+  .panel[data-state="open"] { animation: appear .25s cubic-bezier(.22,1,.36,1); }
+  .panel[data-state="closed"] { animation: dismiss .13s ease-in forwards; }
+  .panel { --from: translateY(26px); --to: translateY(14px); }
+  @media (min-width: 640px) {
+    .sheet { --from: translateY(9px) scale(.985); --to: translateY(4px) scale(.99); }
   }
-  @keyframes shade { from { opacity: 0; } to { opacity: 1; } }
+  @media (min-width: 1024px) {
+    .navigator { --from: scale(.97); --to: scale(.985); }
+  }
+  @keyframes appear { from { transform: var(--from); opacity: .4; } }
+  @keyframes dismiss { to { transform: var(--to); opacity: 0; } }
+  @keyframes shade { from { opacity: 0; } }
+  @keyframes dim { to { opacity: 0; } }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -116,7 +117,7 @@ export function RetestExercise({
             <div className="tabular text-[13px] text-content-soft">
               今日已做 {progress.answered}/{progress.total} 题
               <div className={cn(styles.track, "mt-1.5")} aria-hidden>
-                <span style={{ width: `${100 * progress.answered / Math.max(1, progress.total)}%` }} />
+                <ProgressFill value={progress.answered} total={progress.total} />
               </div>
             </div>
           ) : null}

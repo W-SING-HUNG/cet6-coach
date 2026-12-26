@@ -13,7 +13,18 @@
   width: 100%;
 }
 .fields legend { font-weight: 650; margin-bottom: 10px; }
-.total { color: var(--color-content-soft); font-weight: 500; font-size: .8125rem; }
+.total {
+  color: var(--color-content-soft);
+  font-weight: 500;
+  font-size: .8125rem;
+  border-radius: .5rem;
+  transition: color .16s, background-color .16s, box-shadow .16s;
+}
+.fields:has(.track :is([data-study-slider]:active, [role=slider]:focus-visible)) .total {
+  color: var(--color-accent-hover);
+  background: var(--color-accent-soft);
+  box-shadow: 0 0 0 5px var(--color-accent-soft);
+}
 .surface {
   background: #f4f8f4;
   border: 1px solid #dae5dc;
@@ -43,3 +54,9 @@
 .dialog h3 { font-size: 1.0625rem; font-weight: 650; }
 .dialog input { font-size: 1rem; }
 .dialog p { margin-top: 9px; font-size: .8125rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] { animation: open .2s cubic-bezier(.22,1,.36,1); }
+  .dialog[open]::backdrop { animation: shade .16s ease-out; }
+  @keyframes open { from { transform: translateY(8px) scale(.985); opacity: .4; } }
+  @keyframes shade { from { opacity: 0; } }
+}

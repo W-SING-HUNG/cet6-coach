@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AgendaRows } from "./agenda-rows";
 import { BookOpen, Headphones, Languages, PenLine, ChevronDown, Brain, ClipboardCheck, CheckCircle2, Clock, Lock, PauseCircle } from "lucide-react";
 import { cn, minutesLabel } from "@/lib/utils";
 import { PRIORITY_LABELS, SKILL_LABELS, type Skill, type TaskPriority } from "@/domain/types";
@@ -31,7 +32,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
   const ordered = [...tasks].sort((a, b) => order(a) - order(b));
 
   return (
-    <ol className="divide-y divide-edge">
+    <AgendaRows>
       {ordered.map((task) => {
         const complete = task.status === "completed";
         const skipped = task.status === "skipped";
@@ -46,6 +47,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
         return (
           <li
             key={task.id}
+            data-task={task.id}
             aria-current={next ? "step" : undefined}
             className={cn(
               "flex items-start gap-2 px-4 py-4 transition-colors last:rounded-b-md sm:gap-3 sm:px-6",
@@ -143,7 +145,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
           </li>
         );
       })}
-    </ol>
+    </AgendaRows>
   );
 }
 

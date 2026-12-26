@@ -45,3 +45,54 @@ test("窄屏上可以查找讲义、切换复习日期，保留日期选择状�
   await expect(days.last()).toHaveAttribute("aria-pressed", "true");
   await expectNoHorizontalOverflow(page, "复习日历");
 });
+
+test("复习日期连续切换时中断旧动效，减弱动态效果立即生效", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/review");
+  const group = page.getByRole("group", { name: "按日期查看复习量" });
+  const days = group.getByRole("button");
+  const moving = group.locator(".selection-mark");
+  // 固定过渡的第一帧，不依赖测试机的渲染速度。
+  await group.evaluate(el => {
+    const observer = new MutationObserver(() => {
+      for (const marker of el.querySelectorAll(".selection-mark")) {
+        marker.getAnimations().forEach(animation => animation.pause());
+      }
+    });
+    observer.observe(el, { subtree: true, attributeFilter: ["aria-pressed"] });
+  });
+  const movingCount = () => moving.evaluateAll(nodes => nodes.flatMap(node => node.getAnimations()).length);
+  // 按压时若按钮创建新的层叠上下文，滑过相邻日期的底色会遮住文字。
+  await days.last().hover();
+  await page.mouse.down();
+  try {
+    await expect(days.last()).toHaveCSS("transform", "none");
+  } finally {
+    await page.mouse.up();
+  }
+  await expect.poll(movingCount).toBe(1);
+  await days.nth(2).click();
+  await expect(days.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(movingCount).toBe(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(movingCount).toBe(0);
+  await days.first().click();
+  await expect(group.locator('[aria-pressed="true"]')).toHaveCount(1);
+  await expect(days.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(days.first()).toBeFocused();
+  expect(await movingCount()).toBe(0);
+  expect(await moving.evaluateAll(nodes => nodes.some(el => el.getAttribute("style")))).toBe(false);
+});
+
+test("没有浏览器动画接口时复习日历和进度导航仍可操作", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Element.prototype, "animate", { value: undefined }));
+  await page.goto("/review");
+  const days = page.getByRole("group", { name: "按日期查看复习量" }).getByRole("button");
+  await days.nth(1).press("Enter");
+  await expect(days.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("navigation", { name: "学习导航" }).getByRole("link", { name: "进度" }).click();
+  const records = page.getByRole("link", { name: "训练记录", exact: true });
+  await records.click();
+  await expect(records).toHaveAttribute("aria-current", "page");
+  await expectNoHorizontalOverflow(page, "进度导航");
+});

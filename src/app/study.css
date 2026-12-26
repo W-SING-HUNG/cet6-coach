@@ -33,10 +33,12 @@
 .plan-invite span span { font-size: 13px; line-height: 1.65; margin-top: 3px; color: #43594d; }
 .plan-invite svg:last-child { margin-inline-start: auto; transition: transform .2s; }
 .plan-invite:hover { background: #e6eee0; border-color: #acc5af; }
-.plan-invite:hover svg:last-child { transform: translateX(3px); }
+@media (prefers-reduced-motion: no-preference) {
+  .plan-invite:hover svg:last-child { transform: translateX(3px); }
+}
 .budget-track {
   width: 100%;
-  display: flex;
+  display: grid;
   height: 5px;
   border-radius: 5px;
   overflow: hidden;
@@ -44,8 +46,7 @@
   grid-column: 1 / -1;
   margin: 4px 0;
 }
-.budget-track > span { flex: none; background: var(--color-accent); transition: width .24s ease; }
-.budget-track > span + span { background: #97baac; }
+.budget-track > span { grid-area: 1 / 1; }
 .today-hero, .lesson-hero {
   position: relative;
   isolation: isolate;
@@ -233,8 +234,9 @@
 .outlook-summary p { color: #dcebe4; font-size: 14px; line-height: 1.65; }
 .outlook-summary p:first-child { display: flex; color: #ffdda8; align-items: center; gap: 8px; font-weight: 600; }
 .outlook-days { display: grid; align-content: center; gap: 8px; padding: 24px 28px 16px; }
-.outlook-days > div:first-child { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; }
+.outlook-days > div:first-child { isolation: isolate; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; }
 .outlook-days button {
+  position: relative;
   border-radius: 12px;
   display: grid;
   gap: 4px;
@@ -244,9 +246,11 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+.outlook-days button > :not(.selection-mark) { position: relative; z-index: 1; }
 .outlook-days button strong { font-size: 18px; font-weight: 600; }
-.outlook-days button:hover { background: var(--color-surface-sunken); }
-.outlook-days button[aria-pressed=true] { color: #134d43; background: #e1efe7; box-shadow: inset 0 0 0 1px #98bcb0; }
+.outlook-days button:not([aria-pressed=true]):hover { background: var(--color-surface-sunken); }
+.outlook-days button[aria-pressed=true] { color: #134d43; }
+.outlook-days .selection-mark { background: #e1efe7; box-shadow: inset 0 0 0 1px #98bcb0; }
 .outlook-detail, .outlook-detail a { display: flex; align-items: center; gap: 6px; }
 .outlook-detail { gap: 0 18px; min-height: 44px; flex-wrap: wrap; font-size: 14px; color: var(--color-content-soft); }
 .outlook-detail a { min-height: 44px; font-weight: 550; color: var(--color-accent); }
@@ -258,7 +262,8 @@
   .outlook-days { padding: 14px 10px 4px; gap: 3px; }
   .outlook-days > div:first-child { gap: 1px; }
   .outlook-days button { font-size: 12px; padding-block: 8px; }
-  .outlook-days button strong { font-size: 16px; }
+  .outlook-days button > :not(.selection-mark) { position: relative; z-index: 1; }
+.outlook-days button strong { font-size: 16px; }
   .outlook-detail { padding-inline: 6px; gap: 0 10px; font-size: 13px; }
 }
 @media (max-width:359px) {

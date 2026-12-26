@@ -18,8 +18,15 @@ test("原创短课从练习进入，先答后讲，换题、刷新和进度统�
   await expect(panel.getByText(/most 要超过一半/)).toBeVisible();
   await expect(panel.locator("mark")).toHaveText("Only two of the eight");
   await expect(panel.getByText(/正确答案 B/)).toBeVisible();
+  await expect(page.locator('[data-saved-mark="draw"]')).toBeVisible();
+  const other = panel.locator("summary");
+  // The disclosure chevron must have a box so its rotation is visible.
+  await expect(other).toHaveCSS("display", "flex");
+  await other.press("Enter");
+  await expect(panel.locator("details[open]")).toHaveCount(1);
   await expectNoHorizontalOverflow(page, "单项错因");
   await page.reload();
+  await expect(page.locator('[data-saved-mark="still"]')).toBeVisible();
   await panel.getByRole("button", { name: "换一句试试" }).click();
   await expect(panel.getByText(/A new filter/)).toBeVisible();
   await expect(panel.getByText(/most 要超过一半/)).toHaveCount(0);

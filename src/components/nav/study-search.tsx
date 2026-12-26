@@ -29,7 +29,7 @@ export function StudySearch({ lessons }: { lessons: LessonIndex }) {
   const panel = useRef<HTMLDivElement>(null);
   function toggle(next: boolean) {
     setOpen(next);
-    if (!next) setQuery("");
+    if (next) setQuery("");
   }
   useEffect(() => {
     const shortcut = (event: globalThis.KeyboardEvent) => {

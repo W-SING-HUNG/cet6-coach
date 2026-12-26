@@ -33,6 +33,7 @@ These ship in the application bundle or run on the server.
 | `zod` | 4.6.7 | MIT | <https://zod.dev> |
 | `ts-fsrs` | 5.4.2 | MIT | <https://github.com/open-spaced-repetition/ts-fsrs> |
 | `lucide-react` | 1.48.0 | ISC | <https://lucide.dev> |
+| `motion` | 15.0.3 | MIT | <https://motion.dev/docs/animate> |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | <https://github.com/joe-bell/cva> |
 | `clsx` | 2.1.1 | MIT | <https://github.com/lukeed/clsx> |
 | `tailwind-merge` | 3.7.0 | MIT | <https://github.com/dcastil/tailwind-merge> |
@@ -70,11 +71,11 @@ package's `LICENSE` file inside `node_modules/pdfjs-dist/`.
 
 ## Transitive dependency licences
 
-The Linux x64 installation contains 451 distinct packages. Platform-specific binaries vary by host.
+The Linux x64 installation contains 455 distinct packages. Platform-specific binaries vary by host.
 
 | Licence | Count | Example packages |
 | --- | --- | --- |
-| MIT | 385 | `@babel/*`, `chai`, `jsdom`, `vite`, `vitest`, `zod`, `vite`'s `rolldown` |
+| MIT | 389 | `@babel/*`, `chai`, `jsdom`, `motion-dom`, `vite`, `vitest`, `zod`, `vite`'s `rolldown` |
 | Apache-2.0 | 27 | `typescript`, `@playwright/test`, `pdfjs-dist`, `@swc/helpers`, `sharp`, `class-variance-authority` |
 | ISC | 14 | `lucide-react`, `semver`, `minimatch`, `graceful-fs` |
 | BSD-2-Clause | 9 | `entities`, `espree`, `estraverse`, `uri-js` |

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs, storageScope } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -685,10 +686,7 @@ function TrainingHeader({
         头部高度恒等于 `--workspace-header-height`（不会有 2px 累积偏差）。
       */}
       <div className="absolute inset-x-0 bottom-0 h-0.5 bg-surface-sunken" aria-hidden>
-        <div
-          className="h-full bg-accent transition-[width] duration-200 ease-out"
-          style={{ width: `${progress}%` }}
-        />
+        <ProgressFill value={progress} total={100} />
       </div>
     </header>
   );

@@ -3,6 +3,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { formatDisplayDate, weekdayOf } from "@/lib/date";
 import { cn } from "@/lib/client-utils";
+import { useSelectionMotion, useValueMotion } from "@/components/ui/study-motion";
 
 const levelClass = [
   "bg-surface text-content-soft",
@@ -27,6 +28,8 @@ function detail(day: Activity) {
 /** 热图始终按周对齐。触屏可点选，键盘按上下键可对照不同周的同一天。 */
 export function ActivityHeat({ activity }: { activity: Activity[] }) {
   const [date, setDate] = useState("");
+  const marker = useSelectionMotion("grid");
+  const details = useValueMotion<HTMLParagraphElement>(date);
   if (!activity.length) return null;
   const selected = activity.find((day) => day.date === date) ?? activity.at(-1)!;
   const max = Math.max(...activity.map((a) => a.minutes), 60);
@@ -71,14 +74,15 @@ export function ActivityHeat({ activity }: { activity: Activity[] }) {
               onClick={() => setDate(day.date)} onKeyDown={(event) => move(event, index)}
               className={cn(
                 "tabular min-h-8 cursor-pointer rounded-sm text-xs transition-colors hover:ring-1 hover:ring-accent motion-safe:hover:-translate-y-px",
-                levelClass[level(day, max)], active && "font-semibold ring-2 ring-accent ring-offset-1",
+                levelClass[level(day, max)], active && "font-semibold",
               )}>
+              <span aria-hidden className="selection-mark" ref={active ? marker : undefined} />
               {start ? `${Number(day.date.slice(5, 7))}/${Number(day.date.slice(-2))}` : `${Number(day.date.slice(-2))}日`}
             </button>
           );
         })}
       </div>
-      <p aria-live="polite" className="tabular mt-3 min-h-5 text-[13px] leading-relaxed text-content">{detail(selected)}</p>
+      <p ref={details} aria-live="polite" className="tabular mt-3 min-h-5 text-[13px] leading-relaxed text-content">{detail(selected)}</p>
     </div>
   );
 }

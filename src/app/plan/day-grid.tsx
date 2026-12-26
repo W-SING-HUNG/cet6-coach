@@ -3,6 +3,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { diffDays, formatDisplayDate, weekdayOf } from "@/lib/date";
 import { cn, minutesLabel } from "@/lib/utils";
+import { useSelectionMotion, useValueMotion } from "@/components/ui/study-motion";
 
 type CalendarCell = {
   date: string;
@@ -26,6 +27,8 @@ export function DayGrid({ days, selected, onSelect, lockHolidays = false }: {
   onSelect: (date: string) => void;
 }) {
   const grid = useRef<HTMLDivElement>(null);
+  const marker = useSelectionMotion("grid");
+  const detail = useValueMotion<HTMLParagraphElement>(selected.date);
   const offset = (weekdayOf(days[0].date) + 6) % 7;
 
   function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -67,19 +70,20 @@ export function DayGrid({ days, selected, onSelect, lockHolidays = false }: {
               className={cn(
                 "tabular min-h-9 cursor-pointer disabled:cursor-not-allowed disabled:text-content-soft rounded-sm font-medium transition-colors hover:ring-1 hover:ring-accent",
                 monthStart ? "text-[11px] sm:text-xs" : "text-[13px]",
-                active ? "bg-accent text-white" : day.mock ? "bg-amber-100 text-warn"
+                active ? "bg-accent-soft font-semibold text-accent" : day.mock ? "bg-amber-100 text-warn"
                   : day.availableMinutes ? "bg-accent/10 text-accent" : "bg-surface-sunken text-content-soft",
                 !day.holiday && !day.availableMinutes && "underline decoration-dotted underline-offset-4",
               )}
               onKeyDown={(event) => move(event, index)}
               onClick={() => { if (!active) onSelect(day.date); }}
             >
+              <span aria-hidden className="selection-mark" ref={active ? marker : undefined} />
               {day.holiday ? "初一" : (monthStart ? Number(day.date.slice(5, 7)) + "/" : "") + Number(day.date.slice(-2))}
             </button>
           );
         })}
       </div>
-      <p className="tabular mt-3 text-sm font-medium text-content" aria-live="polite">{dayLabel(selected)}</p>
+      <p ref={detail} className="tabular mt-3 text-sm font-medium text-content" aria-live="polite">{dayLabel(selected)}</p>
     </div>
   );
 }

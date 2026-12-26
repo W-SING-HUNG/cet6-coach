@@ -245,8 +245,23 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await page.getByRole("button", { name: "取消", exact: true }).click();
     await expect(range).toHaveAttribute("aria-valuenow", String(minutes));
     await range.press(key);
-    await page.getByRole("button", { name: "应用", exact: true }).click();
+    await expect(page.getByText(/调整后最多还可安排|调整后不再安排/)).toBeVisible();
+    const saved = page.locator(".time-control [data-saved-mark]");
+    const release = Promise.withResolvers<void>();
+    await page.route("**/today", async route => {
+      if (route.request().method() === "POST") await release.promise;
+      await route.continue();
+    });
+    try {
+      await page.getByRole("button", { name: "应用", exact: true }).click();
+      await expect(page.getByText("正在更新今天的计划…")).toBeVisible();
+      await expect(saved).toHaveCount(0);
+    } finally {
+      release.resolve();
+    }
     await expect(page.getByText("已更新今天的计划。", { exact: true })).toBeVisible();
+    await expect(saved).toBeVisible();
+    await page.unroute("**/today");
     await page.reload();
     await expect(range).toHaveAttribute("aria-valuenow", preview);
     await range.press(key === "ArrowLeft" ? "ArrowRight" : "ArrowLeft");

@@ -37,15 +37,38 @@
   background-color: var(--color-surface-inset);
 }
 
-.track > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background-color: var(--color-accent);
+.recap { position: relative; overflow: hidden; }
+.landscape { display: none; }
+@media (min-width: 360px) {
+  .recap { padding-right: clamp(5.25rem,22vw,8.5rem); }
+  .landscape { position: absolute; bottom: 0; right: 0; display: block; width: clamp(5rem,21vw,8rem); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landscape[data-arrived="true"] circle { animation: sunrise .65s cubic-bezier(.22,1,.36,1); }
+  .landscape[data-arrived="true"] path:last-child {
+    stroke-dasharray: 1;
+    animation: trace .6s .08s ease-out backwards;
+  }
+  @keyframes sunrise { from { transform: translateY(22px); } }
+  @keyframes trace { from { stroke-dashoffset: 1; } }
+}
+
+.cue {
+  background-image: linear-gradient(#d99451, #d99451);
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+@media (forced-colors: active) {
+  .cue { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .track > span { transition: width .3s ease-out; }
+  .cue { animation: underline .44s .09s cubic-bezier(.22,1,.36,1) backwards; }
+  @keyframes underline { from { background-size: 0% 2px; } }
 
   .choice:active:not(:disabled, :has(input:disabled)) {
     transform: scale(.99);

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -9,6 +10,8 @@ import { Notice } from "@/components/ui/states";
 import { Input } from "@/components/ui/field";
 import { StudySlider } from "@/components/ui/study-slider";
 import { Button } from "@/components/ui/button";
+import { SavedMark } from "@/components/ui/saved-mark";
+import { useValueMotion } from "@/components/ui/study-motion";
 import { setTodayMinutesAction, regeneratePlanAction } from "@/app/actions";
 import { cn, minutesLabel } from "@/lib/utils";
 
@@ -45,8 +48,26 @@ export function TimeAdjuster({
   const display = selection ?? shown;
   const rangeMax = Math.max(intensive ? 240 : 180, Math.ceil(shown / 60) * 60);
   const editButton = useRef<HTMLButtonElement>(null);
+  const amount = useValueMotion<HTMLSpanElement>(availableMinutes);
   const remaining = Math.max(0, plannedMinutes - completedMinutes);
   const valid = draft !== "" && Number.isInteger(Number(draft)) && Number(draft) >= 0 && Number(draft) <= 600;
+
+  const preview = draft !== null && valid && Number(draft) !== availableMinutes ? Number(draft) : selection;
+  const previousPlan = preview !== null || pending;
+
+  function timeHint() {
+    if (preview !== null) {
+      return preview > completedMinutes
+        ? `调整后最多还可安排 ${minutesLabel(preview - completedMinutes)}。`
+        : "调整后不再安排新任务，保留已完成记录。";
+    }
+    if (shown !== regularMinutes) {
+      return regularMinutes > 0 ? `常规 ${regularMinutes} 分钟，本次只调整今天。` : "常规安排是休息，本次只调整今天。";
+    }
+    if (isShortDay && shown > 0) return "今天时间少，先做排得下的重点任务。";
+    if (completedMinutes > 0) return `今天已用约 ${minutesLabel(completedMinutes)}，计入总时间。`;
+    return "拖动滑杆或点击数字，只调整今天。";
+  }
 
   function closeEditor() {
     setDraft(null);
@@ -109,7 +130,7 @@ export function TimeAdjuster({
           className="group inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-sm sm:px-2 transition-colors hover:bg-accent-soft"
         >
           <span className="text-[13px] text-content-soft lg:hidden">今日可用</span>
-          <span className="tabular text-2xl leading-none lg:text-3xl font-semibold text-content">{display}</span>
+          <span ref={amount} className="tabular text-2xl leading-none lg:text-3xl font-semibold text-content">{display}</span>
           <span className="text-[13px] text-content-soft">分钟</span>
           <Pencil className="hidden size-3.5 text-content-faint min-[375px]:block group-hover:text-accent" aria-hidden />
         </button>
@@ -157,7 +178,7 @@ export function TimeAdjuster({
       ) : (
         <div className={cn("mt-2", !expanded && "max-lg:hidden")}>
           <StudySlider label="调整今天可用的分钟数" max={rangeMax}
-            value={display} valueText={display === 0 ? "今天休息" : minutesLabel(display)}
+            value={display} valueText={display === 0 ? "今天休息" : minutesLabel(display) + (selection === null ? "" : "，" + timeHint())}
             ticks={Array.from({ length: 1 + rangeMax / 60 }, (_, i) => i * 60)}
             disabled={pending}
             onChange={value => {
@@ -224,34 +245,27 @@ export function TimeAdjuster({
         ) : null}
       </div>
 
-      <p className={cn("time-hint mt-2 text-[13px] leading-relaxed text-content-soft", !expanded && "max-lg:hidden")}>
-        {selection !== null
-          ? "应用后再重排，下方显示当前计划。"
-          : isShortDay && shown > 0
-          ? "今天时间少，先做排得下的重点任务。"
-          : completedMinutes > 0
-            ? "今天的总时间包含已经完成的练习。"
-            : "拖动滑杆或点击数字，只调整今天。"}
-        {shown !== regularMinutes && regularMinutes > 0 ? `常规 ${regularMinutes} 分钟。` : null}
-      </p>
+      <div className={cn("time-hint mt-2 text-[13px] leading-relaxed", !expanded && !pending && !notice && draft === null && "max-lg:hidden")}>
+        <p role="status" className="flex items-center gap-1.5 text-accent empty:hidden">
+          {pending ? "正在更新今天的计划…" : notice && <><SavedMark />{notice}</>}
+        </p>
+        {!pending && !notice && <p className="text-content-soft">{timeHint()}</p>}
+      </div>
 
       <dl className={cn("budget-values mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
         <div>
-          <dt className="text-content-faint">计划占用</dt>
+          <dt className="text-content-faint">{previousPlan ? "原计划占用" : "计划占用"}</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
         </div>
         <div className="border-l border-edge pl-3">
-          <dt className="text-content-faint">剩余任务预计</dt>
+          <dt className="text-content-faint">{previousPlan ? "原计划剩余" : "剩余任务预计"}</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(remaining)}</dd>
         </div>
         {availableMinutes > 0 && <div className="budget-track" aria-hidden>
-          <span style={{ width: Math.min(100, completedMinutes / availableMinutes * 100) + "%" }} />
-          <span style={{ width: Math.min(100, remaining / availableMinutes * 100) + "%" }} />
+          <ProgressFill value={plannedMinutes} total={availableMinutes} className="bg-[#97baac]" />
+          <ProgressFill value={completedMinutes} total={availableMinutes} />
         </div>}
       </dl>
-      <p role="status" className="mt-3 text-[13px] text-accent empty:hidden">
-        {pending ? "正在更新今天的计划…" : notice}
-      </p>
       {error ? <Notice tone="danger" className="mt-3">{error}</Notice> : null}
       <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1", !expanded && "max-lg:hidden")}>
         <Link href="/settings#study-weekly-rest" className="inline-flex min-h-9 items-center text-xs font-medium text-accent hover:underline">

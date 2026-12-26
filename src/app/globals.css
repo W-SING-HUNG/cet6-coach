@@ -49,10 +49,11 @@
   :where(button, a, summary, input, textarea, select, label:has(input)) {
     transition: color .16s, background-color .16s, border-color .16s, box-shadow .16s, transform .16s;
   }
-  :where(button:enabled, a[href].bg-accent):active {
-    transform: scale(.98);
+  @media (prefers-reduced-motion: no-preference) {
+    /* Keep the moving selection underneath all labels, even during a press. */
+    :where(button:enabled:not(:has(> .selection-mark)), a[href].bg-accent):active { transform: scale(.98); }
   }
-  :where(summary) {
+  summary {
     list-style: none;
     display: flex;
     align-items: center;
@@ -273,11 +274,9 @@
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0ms !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
   }
 }
 
@@ -362,11 +361,13 @@
 }
 @media (hover:hover) {
   .coach-tab:hover { color: var(--color-accent); }
+}
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
   .coach-tab:hover svg { transform: translateY(-2px); }
   .coach-row nav > .coach-tab:not([aria-current]):hover::after { transform: scaleX(.5); opacity: .4; }
 }
 .coach-tab[aria-current] { color: var(--color-accent); font-weight: 680; }
-.coach-tab[aria-current]::after { transform: scaleX(1); }
+.coach-tab[aria-current]:not(:has(.selection-mark))::after { transform: scaleX(1); }
 .coach-tab[aria-current] svg { stroke-width: 2.2; }
 .coach-dock {
   padding: 0 .45rem calc(env(safe-area-inset-bottom) + .22rem);
@@ -404,9 +405,21 @@
 .coach-button > svg { flex: none; }
 .coach-button.bg-accent:enabled, a.coach-button.bg-accent { box-shadow: inset 0 1px 0 #ffffff25, 0 3px 8px -3px #063c3360; }
 @media (hover:hover) {
-  .coach-button.bg-accent:enabled:hover, a.coach-button.bg-accent:hover { box-shadow: 0 6px 15px -5px #083f3650; transform: translateY(-2px); }
+  .coach-button.bg-accent:enabled:hover, a.coach-button.bg-accent:hover { box-shadow: 0 6px 15px -5px #083f3650; }
 }
-.coach-button:enabled:active { transform: scale(.98); }
+@media (hover:hover) and (prefers-reduced-motion: no-preference) {
+  .coach-button.bg-accent:enabled:hover, a.coach-button.bg-accent:hover { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coach-button:enabled:active { transform: scale(.98); }
+  [data-saved-mark="draw"] > :is(circle, path) {
+    stroke-dasharray: 1;
+    animation: draw-mark .26s cubic-bezier(.22,1,.36,1) backwards;
+  }
+  [data-saved-mark="draw"] > circle { transform-origin: center; transform: rotate(-90deg); }
+  [data-saved-mark="draw"] > path { animation-delay: .1s; }
+  @keyframes draw-mark { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+}
 .coach-panel { box-shadow: 0 1px 2px #15352a03, 0 7px 22px -14px #183a3021; }
 .coach-field:focus-visible { outline-offset: 0; outline-width: 1px; }
 .page-title h1 { letter-spacing: -.025em; line-height: 1.35; }
