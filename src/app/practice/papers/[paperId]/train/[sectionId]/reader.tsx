@@ -548,10 +548,10 @@ function TrainingHeader({
           {!result && <TimerControl timer={timer} />}
           <span
             className="tabular inline-flex shrink-0 items-center gap-1.5 font-medium whitespace-nowrap text-accent"
-            aria-live="polite"
-            aria-label={`已作答 ${answered} / ${total}`}
+            role="status"
+            aria-atomic="true"
           >
-            <CheckCircle2 className="hidden size-3.5 sm:block" />
+            <CheckCircle2 aria-hidden className="hidden size-3.5 sm:block" />
             <span><span className="max-[359px]:sr-only">已作答 </span>{answered} / {total}</span>
           </span>
           {markedCount > 0 ? (

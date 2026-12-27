@@ -542,19 +542,22 @@ test.describe("回答工作区 v2：移动端", () => {
   });
 
   test("在材料与题目间来回切换时，作答状态保留", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 320, height: 568 });
     await openAnswering(page, 2);
 
-    // 作答
+    // 窄屏隐藏“已作答”字样时，辅助技术仍能读到完整进度。
+    const progress = page.locator("header").getByRole("status");
+    await expect(progress).toHaveAttribute("aria-atomic", "true");
     await answerCurrent(page);
-    await expect(page.getByText(/已作答 1\s*\/\s*\d+/).first()).toBeVisible();
+    await expect(progress).toBeVisible();
+    await expect(progress).toHaveText(/已作答 1\s*\/\s*\d+/);
 
     // 切到原文再切回来
     await page.getByRole("tab", { name: /查看原文/ }).click();
     await page.getByRole("tab", { name: /作答/ }).click();
 
     // 作答状态必须仍在
-    await expect(page.getByText(/已作答 1\s*\/\s*\d+/).first()).toBeVisible();
+    await expect(progress).toHaveText(/已作答 1\s*\/\s*\d+/);
     const checked = await page
       .locator("input[type='radio']:checked")
       .count();
