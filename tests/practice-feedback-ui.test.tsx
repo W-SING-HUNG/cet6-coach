@@ -166,13 +166,15 @@ it("词汇到期先回忆，再揭晓，只有勾选后才记录，切换题目�
     kind: "review", title: base.title, estimatedMinutes: 6,
   }} unavailableReason={null} dueItems={["reduce", "avoid"].map((word, i) => ({
     id: "word-" + i, prompt: "We can ______ delays.", dueOn: "2027-02-01", skill: "reading",
-    check: { word, explanation: word + " /example/" },
+    check: { word, explanation: word + " /example/", nextDays: 2 },
   }))} />);
   const checked = () => screen.getByRole("checkbox", { name: "我已核对" }) as HTMLInputElement;
   expect(checked().disabled).toBe(true);
   expect(screen.queryByText(/reduce/)).toBeNull();
   await user.click(button("核对答案"));
   expect(screen.getByText("reduce")).toBeDefined();
+  expect(screen.getByText(/本次直接看了答案/)).toBeDefined();
+  expect(screen.getByText(/明天到期/)).toBeDefined();
   expect(checked().checked).toBe(false);
   expect((button("保存本次复习") as HTMLButtonElement).disabled).toBe(true);
   await user.click(checked());
@@ -185,4 +187,42 @@ it("词汇到期先回忆，再揭晓，只有勾选后才记录，切换题目�
   expect(vi.mocked(submitTaskAction).mock.calls[0][0]).toMatchObject({ reviewedItemIds: ["word-0"], answers: [] });
   await screen.findByText("复习已记录");
   expect(screen.queryByText(/本地规则评分|%/)).toBeNull();
+});
+
+it("先填写再核对，逐题保存原先的填词，翻页后不能照着答案重填，只提交勾选项", async () => {
+  const user = userEvent.setup();
+  const button = (name: string) => screen.getByRole("button", { name });
+  const field = () => screen.getByRole("textbox", { name: "回忆原词" }) as HTMLInputElement;
+  vi.mocked(submitTaskAction).mockResolvedValueOnce({ ok: true, data: {
+    ...feedback, gradedBy: "self-reported", summary: "本次记录 1 / 2 项。", disclaimer: null,
+  } });
+  render(<TaskRunner task={{ ...base, kind: "review", skill: "reading" }}
+    content={{ kind: "review", title: base.title, estimatedMinutes: 6 }}
+    unavailableReason={null} dueItems={["reduce", "avoid"].map((word, i) => ({
+      id: "word-" + i, prompt: "We can ______ delays.", dueOn: "2027-02-01", skill: "reading",
+      check: { word, explanation: word + " /example/", nextDays: 4 },
+    }))} />);
+  await user.type(field(), "Reduce");
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+  await user.click(button("下一项"));
+  expect(field().value).toBe("");
+  await user.type(field(), "prevent{Enter}");
+  expect(screen.getByText(/明天到期/)).toBeDefined();
+  expect(screen.getByText("prevent")).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(button("第 1 项，待核对"));
+  expect(field().value).toBe("Reduce");
+  await user.click(button("核对答案"));
+  expect(screen.getByText(/4 天后到期/)).toBeDefined();
+  expect(screen.getByText("与原词一致")).toBeDefined();
+  await user.click(screen.getByRole("checkbox", { name: "我已核对" }));
+  await user.click(button("下一项"));
+  expect(screen.getByText("prevent")).toBeDefined();
+  expect(screen.getByText(/还有 1 项已填词、未勾选/)).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(button("保存本次复习"));
+  expect(vi.mocked(submitTaskAction).mock.calls[0][0]).toMatchObject({
+    reviewedItemIds: ["word-0"], recallWords: [{ id: "word-0", word: "Reduce", dueOn: "2027-02-01" }],
+  });
+  await screen.findByText("复习已记录");
 });

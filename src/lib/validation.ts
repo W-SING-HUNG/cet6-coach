@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isISODate } from "@/lib/date";
+import { RECALL_WORD_LIMIT } from "@/domain/review-deck";
 
 /**
  * 校验 schema。所有用户输入在进入 service 层之前必须经过这里。
@@ -40,7 +41,6 @@ export const diagnosticAnswerSchema = z.object({
 });
 
 export const diagnosticSubmissionSchema = z.object({
-  sessionId: z.string().min(1),
   answers: z.array(diagnosticAnswerSchema).min(1, "没有任何作答"),
 });
 
@@ -59,6 +59,12 @@ export const taskSubmissionSchema = z.object({
   writing: z.string().default(""),
   /** 复习任务勾选 */
   reviewedItemIds: z.array(z.string()).default([]),
+  /** 仅用于本次安排下一次复习，不保存填词原文。 */
+  recallWords: z.array(z.object({
+    id: z.string().min(1),
+    dueOn: isoDate,
+    word: z.string().max(RECALL_WORD_LIMIT, "请只填写空缺的单词。"),
+  })).optional(),
   /** 实际用时（分钟），由前端计时得出；缺失时用估算值 */
   elapsedMinutes: z.coerce.number().int().min(1).max(600).optional(),
 });

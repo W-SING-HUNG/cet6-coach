@@ -1,29 +1,31 @@
 import { describe, expect, it } from "vitest";
+import { VOCABULARY_SETS } from "@/content/practice-library";
 import { createTestDb } from "@/db/client";
 import type { TaskContentRef } from "@/domain/models";
-import { scheduledReviewDeckRef } from "@/domain/review-deck";
+import { nextWordInterval, scheduledReviewDeckRef, wordRecallGap } from "@/domain/review-deck";
 import { addDays, todayISO } from "@/lib/date";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
 import { getTaskReviewItems, submitTask } from "@/services/practice";
 
-function setupDeck(ref: (ids: string[]) => TaskContentRef) {
+function setupDeck(ref: (ids: string[]) => TaskContentRef, previousInterval?: number) {
   const repos = createSqliteRepositories(createTestDb());
   completeOnboarding(repos, DEFAULT_ONBOARDING);
   const profileId = repos.learner.getProfile()!.id;
   const date = todayISO();
+  const words = previousInterval === undefined ? null : VOCABULARY_SETS[0];
   const items = Array.from({ length: 4 }, (_, index) => repos.review.upsert({
     profileId,
-    contentItemId: `fixture-review-${index}`,
-    contentRef: { contentType: "vocabulary_set", contentId: "fixture-vocabulary" },
+    contentItemId: words ? words.id + ":" + words.entries[index].id : `fixture-review-${index}`,
+    contentRef: { contentType: "vocabulary_set", contentId: words?.id ?? "fixture-vocabulary" },
     skill: "reading",
-    prompt: `测试复习项 ${index}`,
+    prompt: words?.entries[index].sentence ?? `测试复习项 ${index}`,
     dueOn: addDays(date, index - 3),
     stability: 0,
     difficulty: 0,
-    reps: 0,
+    reps: previousInterval ? 1 : 0,
     lapses: 1,
-    lastReviewedOn: null,
+    lastReviewedOn: previousInterval ? addDays(date, index - 3 - previousInterval) : null,
   }));
   const [task] = repos.plan.savePlan(profileId, {
     date,
@@ -46,6 +48,79 @@ function setupDeck(ref: (ids: string[]) => TaskContentRef) {
   }).tasks;
   return { repos, profileId, date, items, task };
 }
+
+describe("词汇复习以实际填出的原词安排间隔", () => {
+  it.each([[0, 2], [1, 2], [2, 4], [4, 14], [14, 30], [30, 30], [9, 2]])(
+    "上次计划间隔 %i 天，逾期填对后从今天起算 %i 天", async (previous, next) => {
+      const { repos, profileId, task, items, date } = setupDeck(scheduledReviewDeckRef, previous);
+      const { id, dueOn } = items[0];
+      const request = {
+        taskId: task.id, reviewedItemIds: [id], recallWords: [{ id, dueOn, word: "  AtTrIbUtE  " }],
+      };
+      const result = await submitTask(repos, profileId, request);
+      expect(result).toMatchObject({ ok: true, feedback: {
+        correctCount: 0, totalCount: 0, summary: expect.stringContaining(addDays(date, next)),
+      } });
+      const saved = repos.review.listAll(profileId);
+      expect(saved.find(item => item.id === id)).toMatchObject({ dueOn: addDays(date, next), lastReviewedOn: date });
+      expect(saved.find(item => item.id === items[1].id)).toEqual(items[1]);
+      expect(repos.skillProfile.get(profileId)).toBeNull();
+      expect(repos.records.listTaskAttempts(profileId, task.id)).toEqual([]);
+      const session = repos.records.getSessionForTask(profileId, task.id);
+      expect(JSON.stringify(session)).not.toContain("AtTrIbUtE");
+      expect((await submitTask(repos, profileId, request)).ok).toBe(false);
+      expect(repos.review.listAll(profileId)).toEqual(saved);
+    },
+  );
+
+  it.each(["", "   ", "attributed", "contribute", "attribute A to B"])("直接核对或填入 %s，次日再练", async word => {
+    const { repos, profileId, task, items, date } = setupDeck(scheduledReviewDeckRef, 14);
+    const [first, second] = items;
+    const result = await submitTask(repos, profileId, {
+      taskId: task.id, reviewedItemIds: [first.id, second.id], recallWords: [
+        { id: second.id, dueOn: second.dueOn, word: "alleviate" }, { id: first.id, dueOn: first.dueOn, word },
+      ],
+    });
+    expect(result).toMatchObject({ ok: true, feedback: {
+      summary: expect.stringContaining("1 项明天到期，1 项在 30 天后到期"),
+    } });
+    const due = repos.review.listAll(profileId);
+    const retry = due.find(item => item.id === first.id)!;
+    expect(retry.dueOn).toBe(addDays(date, 1));
+    expect(nextWordInterval(retry)).toBe(2);
+    expect(due.find(item => item.id === second.id)?.dueOn).toBe(addDays(date, 30));
+  });
+
+  it("拒绝重复、未选、过长或到期日已变化的填词，错题和任务均保持原状", async () => {
+    const { repos, profileId, task, items } = setupDeck(scheduledReviewDeckRef, 2);
+    const { id, dueOn } = items[0];
+    const answer = { id, dueOn, word: "attribute" };
+    for (const recallWords of [
+      [answer, answer], [{ ...answer, id: items[1].id }], [{ ...answer, word: "a".repeat(81) }],
+      [{ ...answer, dueOn: addDays(dueOn, 1) }],
+    ]) {
+      expect((await submitTask(repos, profileId, { taskId: task.id, reviewedItemIds: [id], recallWords })).ok).toBe(false);
+    }
+    expect(repos.review.listAll(profileId)).toEqual(items);
+    expect(repos.records.getSessionForTask(profileId, task.id)).toBeNull();
+    expect(repos.plan.getTask(task.id)?.status).toBe("pending");
+  });
+
+  it("旧记录不会因勾选次数多而推迟，复习间隔按服务器保存的计划计算", async () => {
+    expect(nextWordInterval({ reps: 9, lastReviewedOn: null, dueOn: "2027-01-01" })).toBe(2);
+    expect(nextWordInterval({ reps: 0, lastReviewedOn: "2026-12-18", dueOn: "2027-01-01" })).toBe(2);
+    expect(wordRecallGap(" ＡＴＴＲＩＢＵＴＥ ", { word: "attribute", nextDays: 4 })).toBe(4);
+    const { repos, profileId, task, items, date } = setupDeck(scheduledReviewDeckRef, 2);
+    const [{ id, dueOn }] = items;
+    const priority = { id, dueOn, word: "attribute", nextDays: 3000 };
+    expect((await submitTask(repos, profileId, {
+      taskId: task.id, reviewedItemIds: [id, items[1].id], recallWords: [priority],
+    })).ok).toBe(true);
+    const after = repos.review.listAll(profileId);
+    expect(after.find(item => item.id === id)?.dueOn).toBe(addDays(date, 4));
+    expect(after.find(item => item.id === items[1].id)?.dueOn).toBe(addDays(date, 1));
+  });
+});
 
 describe("计划中的旧复习清单", () => {
   it("按计划显示项目，提交超出本次清单的项目时不改写记录", async () => {

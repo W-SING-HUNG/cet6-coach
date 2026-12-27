@@ -1,5 +1,5 @@
 import { contentRepository, type ContentItem } from "@/content";
-import { isReviewDeckTask } from "@/domain/review-deck";
+import { isReviewDeckTask, wordRecallGap } from "@/domain/review-deck";
 import { countEnglishWords, describeWordCount, type TextSelfCheck } from "@/domain/text-self-check";
 import type { Skill } from "@/domain/types";
 import type { StudyTask } from "@/domain/models";
@@ -8,7 +8,7 @@ import { addDays, nowISO, todayISO } from "@/lib/date";
 import { taskSubmissionSchema, type TaskSubmission } from "@/lib/validation";
 import { applyPracticeEvidence, enqueueReviewForWrongAnswer, recordPracticeWeaknesses } from "./profile";
 import { vocabularyExplanation, vocabularyRevision } from "./vocabulary-recap";
-import { getTaskReviewItems } from "./review-deck";
+import { getTaskReviewItems, reviewItemView, reviewSummary } from "./review-deck";
 import { fitAfterOverrun } from "./plan";
 import { isReadingTargetRef, projectReadingTask } from "./reading-plan";
 
@@ -93,16 +93,29 @@ function submitReviewDeck(
       return { ok: false, error: "本次复习清单已变化，请刷新后查看还可以复习的项目。" };
     }
 
+    // A check alone (including older clients) never advances a word to a longer interval.
+    const gaps = new Map(selected.map(id => [id, 1]));
+    const attempts = input.recallWords ?? [];
+    const words = new Map(attempts.map(attempt => [attempt.id, attempt]));
+    if (words.size !== attempts.length || attempts.some(attempt => !gaps.has(attempt.id))) {
+      return { ok: false, error: "填词与本次核对的项目不符，请检查后再保存。" };
+    }
+    for (const item of items) {
+      const attempt = words.get(item.id);
+      if (!attempt) continue;
+      const view = reviewItemView(item);
+      if (!("check" in view) || item.dueOn !== attempt.dueOn) {
+        return { ok: false, error: "这道词汇题已更新，请重新打开复习。" };
+      }
+      gaps.set(item.id, wordRecallGap(attempt.word, view.check));
+    }
     const submittedAt = nowISO();
     if (!repos.plan.completeTask(task.id, submittedAt)) {
       return { ok: false, error: "本次复习已经保存。请返回今日计划。" };
     }
-    const nextDueOn = addDays(date, 1);
-    for (const id of selected) repos.review.markReviewed(id, date, nextDueOn);
+    for (const [id, gap] of gaps) repos.review.markReviewed(id, date, addDays(date, gap));
 
-    const remaining = items.length - selected.length;
-    const summary = `本次记录 ${selected.length} / ${items.length} 项。` +
-      (remaining > 0 ? `其余 ${remaining} 项保留在复习队列。` : "复习安排已更新。");
+    const summary = reviewSummary(date, items.length, [...gaps.values()], words.size > 0);
     const durationMinutes = input.elapsedMinutes ?? task.estimatedMinutes;
     // The checklist records review activity. Score and correctness stay empty for self-reports.
     repos.records.saveSession({

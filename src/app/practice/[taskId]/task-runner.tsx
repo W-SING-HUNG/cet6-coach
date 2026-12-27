@@ -74,6 +74,7 @@ export function TaskRunner({
   const [choices, setChoices] = useState<Record<string, string>>(recap?.choices ?? {});
   const [text, setText] = useState("");
   const [reviewed, setReviewed] = useState<Set<string>>(new Set());
+  const [recallDrafts, setRecallDrafts] = useState<Record<string, string>>({});
 
   const feedbackRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -105,7 +106,8 @@ export function TaskRunner({
     return 1;
   }, [content, dueItems.length]);
 
-  const canLeave = useDraftGuard(!alreadyDone && phase !== "done" && answeredCount > 0);
+  const hasDraft = answeredCount > 0 || Object.values(recallDrafts).some(word => word.trim());
+  const canLeave = useDraftGuard(!alreadyDone && phase !== "done" && hasDraft);
   const canSubmit = !!timer.minutes && !blocked && answeredCount > 0 && phase === "answering";
 
   function handleSubmit() {
@@ -123,6 +125,9 @@ export function TaskRunner({
           answers: Object.entries(choices).map(([questionId, choiceId]) => ({ questionId, choiceId })),
           writing: text,
           reviewedItemIds: [...reviewed],
+          recallWords: content.kind === "review" ? dueItems
+            .filter(item => item.check && reviewed.has(item.id))
+            .map(({ id, dueOn }) => ({ id, dueOn, word: recallDrafts[id] ?? "" })) : undefined,
           elapsedMinutes: elapsed,
         }, ...sessionArgs());
       } catch {
@@ -255,7 +260,8 @@ export function TaskRunner({
             />
           ) : null}
           {content.kind === "review" ? (
-            <ReviewExercise items={dueItems} reviewed={reviewed} onToggle={(id) =>
+            <ReviewExercise items={dueItems} reviewed={reviewed} words={recallDrafts}
+              onWord={(id, word) => setRecallDrafts(previous => ({ ...previous, [id]: word }))} onToggle={(id) =>
               setReviewed((prev) => {
                 const next = new Set(prev);
                 if (next.has(id)) next.delete(id);

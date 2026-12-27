@@ -150,7 +150,7 @@ describe("词汇作答证据", () => {
     expect(explanation.split(entry.word)).toHaveLength(2);
     expect(reviewItemView(item)).toEqual({
       id: item.id, prompt: entry.sentence, dueOn: item.dueOn, skill: item.skill,
-      check: { word: entry.word, explanation },
+      check: { word: entry.word, explanation, nextDays: 2 },
     });
     expect(reviewItemView({ ...item, prompt: "Another ______." })).not.toHaveProperty("check");
     expect(reviewItemView({ ...item, contentItemId: "changed" })).not.toHaveProperty("check");

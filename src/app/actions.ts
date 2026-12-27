@@ -7,6 +7,7 @@ import { gradeSession, submitInitialDiagnostic } from "@/services/diagnostic";
 import { ensurePlan, setAvailableMinutes } from "@/services/plan";
 import { submitTask, type SubmissionFeedback } from "@/services/practice";
 import {
+  diagnosticSubmissionSchema,
   firstIssueMessage,
   onboardingSchema,
   settingsGoalSchema,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/validation";
 import { todayISO } from "@/lib/date";
 import type { ActionResult, DiagnosticAnswerInput, TaskAnswerInput } from "@/types/actions";
-import type { OnboardingFormValues } from "@/lib/validation";
+import type { OnboardingFormValues, TaskSubmission } from "@/lib/validation";
 import type { StudyPreferences } from "@/domain/models";
 
 /**
@@ -78,10 +79,12 @@ export async function submitDiagnosticAction(input: {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
   if (!profileId) return { ok: false, error: "请先完成学习设置。" };
+  const parsed = diagnosticSubmissionSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "无法读取这份答卷，请核对作答后重试。" };
 
   try {
     const result = repos.transaction(() => {
-      const submitted = submitInitialDiagnostic(repos, profileId, input.answers);
+      const submitted = submitInitialDiagnostic(repos, profileId, parsed.data.answers);
       if (!submitted.ok || submitted.status !== "saved") return submitted;
 
       // 提交成功时，诊断和随后显示的今日计划都必须已经保存。
@@ -140,6 +143,7 @@ export async function submitTaskAction(input: {
   answers: TaskAnswerInput[];
   writing: string;
   reviewedItemIds: string[];
+  recallWords?: TaskSubmission["recallWords"];
   elapsedMinutes?: number;
 }, sourceSession?: string): Promise<ActionResult<SubmissionFeedback>> {
   const repos = await getWriteRepositories(sourceSession);

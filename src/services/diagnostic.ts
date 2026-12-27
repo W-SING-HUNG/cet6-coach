@@ -78,7 +78,7 @@ export function submitInitialDiagnostic(
   const byId = new Map(answers.map(answer => [answer?.itemId, answer]));
   for (const item of items) {
     const answer = byId.get(item.id);
-    if (!answer || typeof answer.skipped !== "boolean") return invalid;
+    if (!answer || answer.dimension !== item.dimension || typeof answer.skipped !== "boolean") return invalid;
     if (answer.skipped) {
       if (answer.choiceId !== null || answer.text !== null) return invalid;
     } else if (item.type === "mcq") {

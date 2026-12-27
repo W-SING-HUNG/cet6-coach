@@ -68,6 +68,7 @@ describe("首次交卷与重试", () => {
     const { repos, profileId, answers } = learnerWithAnswers(db);
     for (const bad of [
       answers.slice(1), [answers[1], ...answers.slice(1)],
+      [{ ...answers[0], dimension: "listening" as const }, ...answers.slice(1)],
       [{ ...answers[0], choiceId: "z" }, ...answers.slice(1)],
       answers.map(a => ({ ...a, choiceId: null, text: null, skipped: true })),
       answers.map(a => a.text ? { ...a, skipped: true } : a),
