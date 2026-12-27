@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getWriteRepositories } from "@/lib/study-request";
 import { completeOnboarding, updateDisplayName, updateGoal, updatePreferences } from "@/services/onboarding";
-import { gradeSession, startDiagnostic, submitDiagnostic } from "@/services/diagnostic";
+import { gradeSession, submitInitialDiagnostic } from "@/services/diagnostic";
 import { ensurePlan, setAvailableMinutes } from "@/services/plan";
 import { submitTask, type SubmissionFeedback } from "@/services/practice";
 import {
@@ -72,31 +72,17 @@ export async function updateDisplayNameAction(name: string, sourceSession?: stri
   }
 }
 
-export async function startDiagnosticAction(sourceSession?: string): Promise<ActionResult<{ sessionId: string }>> {
-  const repos = await getWriteRepositories(sourceSession);
-  const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
-  try {
-    const session = startDiagnostic(repos, profileId);
-    revalidatePath("/diagnostic");
-    return { ok: true, data: { sessionId: session.id } };
-  } catch (error) {
-    return { ok: false, error: `无法开始诊断：${(error as Error).message}` };
-  }
-}
-
 export async function submitDiagnosticAction(input: {
-  sessionId: string;
   answers: DiagnosticAnswerInput[];
-}, sourceSession?: string): Promise<ActionResult<{ sessionId: string }>> {
+}, sourceSession?: string): Promise<ActionResult<{ sessionId: string; conflict: boolean }>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
 
   try {
     const result = repos.transaction(() => {
-      const submitted = submitDiagnostic(repos, input);
-      if (!submitted.ok) return submitted;
+      const submitted = submitInitialDiagnostic(repos, profileId, input.answers);
+      if (!submitted.ok || submitted.status !== "saved") return submitted;
 
       // 提交成功时，诊断和随后显示的今日计划都必须已经保存。
       ensurePlan(repos, profileId, todayISO(), { generatedBy: "diagnostic_initial" });
@@ -104,8 +90,8 @@ export async function submitDiagnosticAction(input: {
     });
     if (!result.ok) return { ok: false, error: result.error };
 
-    revalidateAll();
-    return { ok: true, data: { sessionId: result.sessionId } };
+    if (result.status === "saved") revalidateAll();
+    return { ok: true, data: { sessionId: result.sessionId, conflict: result.status === "conflict" } };
   } catch (error) {
     return { ok: false, error: `提交失败：${(error as Error).message}` };
   }

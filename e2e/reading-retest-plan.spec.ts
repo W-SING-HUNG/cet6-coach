@@ -30,7 +30,13 @@ test("今日只安排预算内的阅读错题，逐题反馈后回到下一项�
   expect(firstQuestion.searchParams.get("taskId")).toBe(taskId);
 
   await expect(page.getByText("回原文找依据")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "提交复做" })).toBeDisabled();
   await page.getByRole("radio").first().check();
+  await page.getByRole("tab", { name: "查看原文" }).click();
+  await expect(page.getByRole("region", { name: "阅读材料" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "作答区" })).toBeHidden();
+  await page.getByRole("tab", { name: "作答" }).click();
+  await expect(page.getByRole("radio").first()).toBeChecked();
   await page.getByRole("button", { name: "提交复做" }).click();
   await expect(page.getByRole("heading", { name: /这次答[对错]了/ })).toBeFocused();
   await expect(page.getByText(/可以再次复做/)).toBeVisible();

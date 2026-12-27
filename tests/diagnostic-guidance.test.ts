@@ -6,25 +6,89 @@ import { createTestDb } from "@/db/client";
 import { asDiagnosticEvidence, deriveRecommendations, deriveWeaknesses } from "@/domain/scoring";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
-import { getDiagnosticItems, getDiagnosticOutcome, startDiagnostic, submitDiagnostic } from "@/services/diagnostic";
+import { getDiagnosticForm, getDiagnosticItems, getDiagnosticOutcome, startDiagnostic, submitDiagnostic, submitInitialDiagnostic } from "@/services/diagnostic";
 
-function fixture(db: ReturnType<typeof createTestDb>) {
+function learnerWithAnswers(db: ReturnType<typeof createTestDb>) {
   const repos = createSqliteRepositories(db);
   const onboarded = completeOnboarding(repos, { ...DEFAULT_ONBOARDING, examCountdownPaused: true });
   if (!onboarded.ok) throw Error(onboarded.error);
   const profileId = onboarded.profile.id;
-  const sessionId = startDiagnostic(repos, profileId).id;
   const answers = getDiagnosticItems().filter((item) => item.type !== "pending_media").map((item) => ({
     itemId: item.id, dimension: item.dimension, skipped: false,
     choiceId: item.type === "mcq" ? item.correctChoiceId! : null,
     text: item.type === "short_text" ? "I enjoy sharing tea with friends." : null,
   }));
+  return { repos, profileId, answers };
+}
+
+function fixture(db: ReturnType<typeof createTestDb>) {
+  const { repos, profileId, answers } = learnerWithAnswers(db);
+  const sessionId = startDiagnostic(repos, profileId).id;
   const save = () => {
     expect(submitDiagnostic(repos, { sessionId, answers }).ok).toBe(true);
     return getDiagnosticOutcome(repos, profileId)!;
   };
   return { answers, save, repos, sessionId };
 }
+
+describe("首次交卷与重试", () => {
+  it("回执丢失后重试相同的部分答卷，不重复写入、计分或调整提交时间", () => {
+    using db = createTestDb();
+    const { repos, profileId, answers } = learnerWithAnswers(db);
+    answers[0] = { ...answers[0], choiceId: null, skipped: true };
+    const first = submitInitialDiagnostic(repos, profileId, answers);
+    expect(first).toMatchObject({ ok: true, status: "saved" });
+    const before = repos.diagnostic.getLatestSession(profileId)!;
+    expect(before.partial).toBe(true);
+    const saved = vi.spyOn(repos.skillProfile, "save");
+    const replay = submitInitialDiagnostic(repos, profileId, [...answers].reverse());
+    expect(replay).toEqual({ ok: true, status: "replayed", sessionId: before.id });
+    expect(saved).not.toHaveBeenCalled();
+    expect(repos.diagnostic.getLatestSession(profileId)).toEqual(before);
+    expect(repos.diagnostic.listSessions(profileId)).toHaveLength(1);
+  });
+
+  it("另一页提交了不同的选择或原稿，保留最先提交的内容", () => {
+    using db = createTestDb();
+    const { repos, profileId, answers } = learnerWithAnswers(db);
+    submitInitialDiagnostic(repos, profileId, answers);
+    const before = repos.diagnostic.getLatestSession(profileId)!;
+    for (const changed of [
+      answers.map((a, i) => i ? a : { ...a, choiceId: a.choiceId === "a" ? "b" : "a" }),
+      answers.map(a => a.text ? { ...a, text: "A different draft." } : a),
+    ]) {
+      expect(submitInitialDiagnostic(repos, profileId, changed)).toEqual({ ok: true, status: "conflict", sessionId: before.id });
+    }
+    expect(repos.diagnostic.getLatestSession(profileId)).toEqual(before);
+    expect(repos.diagnostic.listSessions(profileId)).toHaveLength(1);
+  });
+
+  it("不接受残缺、重复、无效选项、空白答卷或夹带跳过原稿的输入", () => {
+    using db = createTestDb();
+    const { repos, profileId, answers } = learnerWithAnswers(db);
+    for (const bad of [
+      answers.slice(1), [answers[1], ...answers.slice(1)],
+      [{ ...answers[0], choiceId: "z" }, ...answers.slice(1)],
+      answers.map(a => ({ ...a, choiceId: null, text: null, skipped: true })),
+      answers.map(a => a.text ? { ...a, skipped: true } : a),
+      answers.map(a => a.text ? { ...a, text: "  " } : a),
+    ]) {
+      expect(submitInitialDiagnostic(repos, profileId, bad).ok).toBe(false);
+    }
+    expect(repos.diagnostic.listSessions(profileId)).toEqual([]);
+    expect(repos.skillProfile.get(profileId)).toBeNull();
+  });
+
+  it("保存画像中断时，不留下半张答卷或空会话", () => {
+    using db = createTestDb();
+    const { repos, profileId, answers } = learnerWithAnswers(db);
+    vi.spyOn(repos.skillProfile, "save").mockImplementationOnce(() => { throw Error("write interrupted"); });
+    expect(() => submitInitialDiagnostic(repos, profileId, answers)).toThrow("write interrupted");
+    expect(repos.diagnostic.listSessions(profileId)).toEqual([]);
+    expect(submitInitialDiagnostic(repos, profileId, answers)).toMatchObject({ ok: true, status: "saved" });
+    expect(repos.diagnostic.listSessions(profileId)).toHaveLength(1);
+  });
+});
 
 describe("初诊结论必须有可核对的依据", () => {
   it("所有可做题均已作答时，音频缺失不算用户漏答", () => {
@@ -160,4 +224,18 @@ describe("初诊结论必须有可核对的依据", () => {
     const insufficient = { ...reading, status: "insufficient_evidence" as const, adjustedScore: 10 };
     expect(deriveRecommendations([insufficient]).find((row) => row.skill === "reading")?.priority).toBe("recommended");
   });
+});
+
+it("开始页与答题卡只统计可答题目，保留听力未评估提示，不向浏览器发送答案", () => {
+  const form = getDiagnosticForm();
+  const available = getDiagnosticItems().filter(item => item.type !== "pending_media");
+  expect(form.includesListening).toBe(false);
+  expect(form.items.map(item => item.id)).toEqual(available.map(item => item.id));
+  expect(form.minutes).toBe(Math.round(available.reduce((sum, item) => sum + item.estimatedSeconds, 0) / 60));
+  for (const item of form.items) {
+    expect(Object.keys(item).sort()).toEqual([
+      "choices", "difficulty", "dimension", "estimatedSeconds", "id", "passage", "prompt", "type",
+    ]);
+    for (const option of item.choices ?? []) expect(Object.keys(option).sort()).toEqual(["id", "label"]);
+  }
 });

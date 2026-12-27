@@ -20,11 +20,26 @@ import type { DiagnosticAnswerInput } from "@/types/actions";
  * 计划在诊断完成时立即生成，因为一条真实的产品路径必须"做完诊断就看到今天该做什么"。
  */
 
-export interface DiagnosticQuestionView {
-  item: DiagnosticItem;
-  index: number;
-  total: number;
+/** One source for the initial estimate, visible questions and question numbers.
+ * Keep the full bank for scoring historical sessions. Only send answerable prompts to the browser. */
+export function getDiagnosticForm() {
+  const items = DIAGNOSTIC_ITEMS.flatMap(item => {
+    if (item.type === "pending_media") return [];
+    return [{
+      id: item.id, type: item.type, dimension: item.dimension,
+      prompt: item.prompt, passage: item.passage ?? null,
+      choices: item.choices?.map(({ id, label }) => ({ id, label })) ?? null,
+      difficulty: item.difficulty, estimatedSeconds: item.estimatedSeconds,
+    }];
+  });
+  const seconds = items.reduce((sum, item) => sum + item.estimatedSeconds, 0);
+  return {
+    items, minutes: Math.max(1, Math.round(seconds / 60)),
+    includesListening: items.some(item => item.dimension === "listening"),
+  };
 }
+
+export type DiagnosticQuestionView = ReturnType<typeof getDiagnosticForm>["items"][number];
 
 export function getDiagnosticItems(): DiagnosticItem[] {
   return DIAGNOSTIC_ITEMS;
@@ -32,12 +47,6 @@ export function getDiagnosticItems(): DiagnosticItem[] {
 
 export function findItem(itemId: string): DiagnosticItem | null {
   return DIAGNOSTIC_ITEMS.find((item) => item.id === itemId) ?? null;
-}
-
-/** 诊断总时长估算，用于 onboarding 之后告知用户要花多久。 */
-export function estimateDiagnosticMinutes(): number {
-  const seconds = DIAGNOSTIC_ITEMS.reduce((sum, item) => sum + item.estimatedSeconds, 0);
-  return Math.max(1, Math.round(seconds / 60));
 }
 
 export function startDiagnostic(repos: Repositories, profileId: string): DiagnosticSession {
@@ -57,6 +66,47 @@ export interface SubmitDiagnosticResult {
 export interface SubmitDiagnosticError {
   ok: false;
   error: string;
+}
+
+/** A learner has one initial assessment. A lost reply or a stale tab must not replace it. */
+export function submitInitialDiagnostic(
+  repos: Repositories, profileId: string, answers: DiagnosticAnswerInput[],
+): (SubmitDiagnosticResult & { status: "saved" | "replayed" | "conflict" }) | SubmitDiagnosticError {
+  const { items } = getDiagnosticForm();
+  const invalid = { ok: false, error: "答卷与当前题目不符。请核对作答后再提交。" } as const;
+  if (!Array.isArray(answers) || answers.length !== items.length) return invalid;
+  const byId = new Map(answers.map(answer => [answer?.itemId, answer]));
+  for (const item of items) {
+    const answer = byId.get(item.id);
+    if (!answer || typeof answer.skipped !== "boolean") return invalid;
+    if (answer.skipped) {
+      if (answer.choiceId !== null || answer.text !== null) return invalid;
+    } else if (item.type === "mcq") {
+      if (answer.text !== null || !item.choices?.some(choice => choice.id === answer.choiceId)) return invalid;
+    } else if (answer.choiceId !== null || typeof answer.text !== "string" || !answer.text.trim()) {
+      return invalid;
+    }
+  }
+  if (answers.every(answer => answer.skipped)) return { ok: false, error: "至少作答一题才能提交。" };
+
+  return repos.transaction(() => {
+    const previousId = repos.skillProfile.get(profileId)?.basedOnDiagnosticId;
+    if (previousId) {
+      const session = repos.diagnostic.getSession(previousId);
+      if (!session?.completedAt || session.profileId !== profileId) {
+        return { ok: false, error: "无法核对已有的初诊记录。请先保留本页作答。" };
+      }
+      const same = session.answers.length === answers.length && session.answers.every(saved => {
+        const current = byId.get(saved.itemId);
+        return current?.skipped === saved.skipped && current.choiceId === saved.choiceId && current.text === saved.text;
+      });
+      return { ok: true, sessionId: previousId, status: same ? "replayed" : "conflict" };
+    }
+    const session = startDiagnostic(repos, profileId);
+    const result = submitDiagnostic(repos, { sessionId: session.id, answers });
+    if (!result.ok) throw new Error(result.error);
+    return { ...result, status: "saved" };
+  });
 }
 
 /**

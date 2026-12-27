@@ -1,26 +1,12 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
-import { Bookmark, Check, MinusCircle, X } from "lucide-react";
+import { useState } from "react";
+import { Bookmark, Check, Grid2X2, MinusCircle, X } from "lucide-react";
 import { cn } from "@/lib/client-utils";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
 import type { GradedQuestionView } from "@/services/expert-training";
 
-/** 使用实际网格列数计算键盘跳转，保持手机与桌面的焦点顺序。 */
-function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
-  const grid = event.currentTarget.closest("ul");
-  if (!grid) return;
-  const cells = grid.querySelectorAll<HTMLButtonElement>("button[data-cell]");
-  const columns = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-  const moves: Record<string, number> = {
-    ArrowLeft: index - 1, ArrowRight: index + 1, ArrowUp: index - columns,
-    ArrowDown: index + columns, Home: 0, End: cells.length - 1,
-  };
-  if (!Object.hasOwn(moves, event.key)) return;
-  event.preventDefault();
-  cells[moves[event.key]]?.focus();
-}
+import { QuestionGrid } from "@/components/exercise/question-map";
 
 export interface NavigatorEntry {
   questionId: string;
@@ -51,10 +37,12 @@ export function QuestionNavigator({
   const unanswered = entries.length - answeredCount;
   const current = entries[currentIndex];
 
-  function outcomeOf(index: number): GradedQuestionView["outcome"] | null {
-    const graded = results?.find((_, position) => position === index);
-    return graded?.outcome ?? null;
-  }
+  const cells = entries.map(entry => {
+    const outcome = mode === "review" ? results?.[entry.index]?.outcome ?? null : null;
+    const state = outcome === "correct" ? "正确" : outcome === "incorrect" ? "答错" :
+      mode === "review" ? "留空" : entry.answered ? "已作答" : "未作答";
+    return { label: cellLabel(entry, mode, outcome), number: entry.number ?? entry.index + 1, marked: entry.marked, state } as const;
+  });
 
   return (
     <StudyDialog open={open} onOpenChange={setOpen} placement="navigator" trigger={
@@ -66,17 +54,9 @@ export function QuestionNavigator({
         }
         className="tabular inline-flex min-h-11 items-center gap-1 rounded-sm border border-edge bg-surface px-1.5 text-[12px] font-medium whitespace-nowrap text-content transition-colors hover:border-accent hover:text-accent aria-expanded:border-accent aria-expanded:bg-accent-soft sm:gap-1.5 sm:px-3 sm:text-[13px]"
       >
-        <GridIcon />
-        {current ? (
-          <>
-            第 {current.number ?? currentIndex + 1} 题
-            <span className="hidden text-content-faint min-[440px]:inline">
-              · {currentIndex + 1} / {entries.length}
-            </span>
-          </>
-        ) : (
-          <span className="text-content-faint">— / {entries.length}</span>
-        )}
+        <Grid2X2 size={15} aria-hidden />
+        {mode === "review" ? "回看" : "答题卡"}
+        {current && <span className="hidden text-content-soft sm:inline">· 第 {current.number ?? currentIndex + 1} 题</span>}
       </button>
     }>
       <div className="flex items-center gap-2 border-b border-edge bg-surface px-5 py-2">
@@ -118,51 +98,7 @@ export function QuestionNavigator({
       </div>
 
       <div className="scroll-region min-h-0 flex-1 overflow-y-auto p-4">
-        <ul className="grid grid-cols-5 gap-2 lg:grid-cols-6">
-          {entries.map((entry) => {
-            const isCurrent = entry.index === currentIndex;
-            const outcome = mode === "review" ? outcomeOf(entry.index) : null;
-
-            return (
-              <li key={entry.questionId}>
-                <button
-                  type="button"
-                  data-cell
-                  data-initial-focus={isCurrent || undefined}
-                  onKeyDown={event => moveFocus(event, entry.index)}
-                  onClick={() => {
-                    onSelect(entry.index);
-                    setOpen(false);
-                  }}
-                  aria-current={isCurrent ? "true" : undefined}
-                  aria-label={cellLabel(entry, mode, outcome)}
-                  className={cn(
-                    "tabular relative grid h-12 w-full place-items-center rounded-sm border text-[13px] font-medium transition-colors",
-                    "focus-visible:outline-2 focus-visible:outline-offset-2",
-                    cellStyle(entry, isCurrent, mode, outcome),
-                  )}
-                >
-                  {entry.number ?? entry.index + 1}
-                  {(entry.answered && mode === "answering") || outcome === "correct" ? (
-                    <Check className="absolute bottom-1 right-1 size-3" strokeWidth={3} />
-                  ) : null}
-                  {outcome === "incorrect" ? (
-                    <X className="absolute bottom-1 right-1 size-3" strokeWidth={3} />
-                  ) : null}
-                  {mode === "review" && outcome === "skipped" ? (
-                    <MinusCircle className="absolute bottom-1 right-1 size-3" />
-                  ) : null}
-                  {entry.marked ? (
-                    <Bookmark
-                      className="absolute -top-1 -right-1 size-3.5 fill-warn text-warn"
-                      aria-hidden
-                    />
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <QuestionGrid cells={cells} index={currentIndex} wide go={index => { onSelect(index); setOpen(false); }} />
       </div>
 
       {/* 图例：颜色与形状的含义必须在界面上可查，而不是靠猜 */}
@@ -217,30 +153,6 @@ function cellLabel(
   return parts.join("，");
 }
 
-function cellStyle(
-  entry: NavigatorEntry,
-  isCurrent: boolean,
-  mode: "answering" | "review",
-  outcome: GradedQuestionView["outcome"] | null,
-): string {
-  const ring = isCurrent ? "ring-2 ring-accent ring-offset-1 ring-offset-surface-raised" : "";
-
-  if (mode === "review") {
-    const tone =
-      outcome === "correct"
-        ? "border-succ/40 bg-succ/10 text-succ"
-        : outcome === "incorrect"
-          ? "border-danger/40 bg-danger-soft text-danger"
-          : "border-edge-strong bg-surface-raised text-content-faint";
-    return cn(tone, ring);
-  }
-
-  const tone = entry.answered
-    ? "border-accent/40 bg-accent-soft text-accent"
-    : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint";
-  return cn(tone, ring);
-}
-
 function Legend({
   className,
   label,
@@ -260,21 +172,5 @@ function Legend({
       </span>
       {label}
     </li>
-  );
-}
-
-function GridIcon() {
-  return (
-    <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden fill="currentColor">
-      <rect x="1" y="1" width="4" height="4" rx="1" />
-      <rect x="6.5" y="1" width="4" height="4" rx="1" />
-      <rect x="12" y="1" width="3" height="4" rx="1" />
-      <rect x="1" y="6.5" width="4" height="4" rx="1" />
-      <rect x="6.5" y="6.5" width="4" height="4" rx="1" />
-      <rect x="12" y="6.5" width="3" height="4" rx="1" />
-      <rect x="1" y="12" width="4" height="3" rx="1" />
-      <rect x="6.5" y="12" width="4" height="3" rx="1" />
-      <rect x="12" y="12" width="3" height="3" rx="1" />
-    </svg>
   );
 }

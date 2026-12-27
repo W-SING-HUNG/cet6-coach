@@ -1,5 +1,9 @@
 "use client";
 
+import { FlagButton } from "@/components/exercise/question-map";
+import { QuestionHeading, QuestionSheet } from "@/components/exercise/workspace";
+import { Brand } from "@/components/nav/brand";
+import { ReadingTabs } from "@/components/exercise/reading-desk";
 import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs, storageScope } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
@@ -21,8 +25,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  BookOpen,
-  PencilLine,
   Bookmark,
   CheckCircle2,
   ChevronLeft,
@@ -57,36 +59,7 @@ import { SubmitDialog } from "./submit-dialog";
 import { CarefulReadingPanel, MatchingPanel, BankedClozePanel } from "./question-kinds";
 import { StimulusPane } from "./stimulus-pane";
 
-/**
- * 真题阅读训练的回答工作区。
- *
- * ── 与 v1 的根本差异：它是一件**工具**，不是一个页面 ──
- *
- * v1 把整份材料按顺序渲染成一篇长文档：先所有刺激材料，再所有题目。
- * 后果是学习者必须**在两屏之间来回滚动**才能对照原文做题 ——
- * 这不是风格问题，是任务结构问题。
- *
- * v2 按真实任务结构重排：
- *
- * 1. **桌面分栏**（55–60% 材料 / 40–45% 作答）。原文始终在视野内，
- *    两者**各自独立滚动**，滚动题目不会把原文推走。
- * 2. **一次一题**。不再把 10 题堆成一张竖排表单，而是聚焦当前题。
- * 3. **导航常驻**。上一题 / 题号（打开导航器）/ 下一题固定在作答栏底部，
- *    不需要滚到页面末尾才能翻题或交卷。
- * 4. **题型决定交互**。仔细阅读是"原文 + 单选"，长篇阅读是"段落匹配"，
- *    选词填空是"文章空位 + 词库"—— 三者不再共用一个通用卡片。
- * 5. **移动端不是缩小版分栏**，而是"材料 | 题目"分段切换。
- *
- * ── 不可动摇的语义（v1 已验证，v2 原样保留）──
- *
- * - **未提交时页面上没有答案**：`TrainingQuestionView` 不含 answer 字段。
- * - **草稿与改答案判定走域层纯函数**（`commitAnswer`）：打字不算改答案。
- * - **标记待回看与选项排除是纯本地界面状态**，不进提交载荷、不写台账、
- *   不影响判定结果。见 `use-training-session.ts` 的说明。
- * - **结果只来自服务端**：提交后 `router.refresh()` 读回已落库的事实。
- * - **计时是整体测量**：只上报一个总时长，不逐题归因。
- */
-
+/** 作答期间只显示题面。判分由服务端完成，标记、排除及阅读位置仅在本地使用。 */
 type Phase = "answering" | "submitting" | "error";
 
 export function Reader({
@@ -121,29 +94,7 @@ export function Reader({
   /** 移动端分段：材料还是题目。桌面端忽略。 */
   const [mobilePane, setMobilePane] = useState<"material" | "question">("question");
 
-  /**
-   * 移动端两个工作面的**滚动位置记忆**（纯临时交互状态）。
-   *
-   * ── 为什么需要它（实测根因）──
-   * 移动端两个面是**互斥显示**的（`hidden` / `block`），而滚动发生在
-   * **document 文档流**上（实测：材料态 `document.documentElement.scrollHeight`
-   * 约 2875px，`window.scrollY` 可达 1200；而材料栏自身的 `scroll-region`
-   * 在移动端 `scrollHeight === clientHeight`，因为 `lg:workspace-height`
-   * 只在 lg 断点生效）。
-   *
-   * 于是把材料面 `display:none` 时文档高度**塌缩到视口高度**，
-   * 浏览器立刻把 `window.scrollY` 钳制为 0 —— 切回来时阅读位置就丢了。
-   * 移动端切换时需要同步选题与滚动位置。
-   *
-   * ── 修法 ──
-   * 在**改变 `mobilePane` 之前**记录当前面的 `window.scrollY`；
-   * 目标面渲染出来、布局稳定后（下一帧）恢复该面的记录值。
-   * 两个面各自独立记忆，因此"题目滚到中间 → 看原文 → 回题目"也能回到原处。
-   *
-   * `useRef` 而不是 `useState`：它只在切换的那一刻被读写，
-   * 不参与渲染，因此不该触发重渲染。它也**不落库、不入证据**
- * （同一原则：这是临时界面状态）。
-   */
+  // 手机端原文和题目共用窗口滚动，隐藏某一面前要先记住位置。
   const paneScroll = useRef<{ material: number; question: number }>({
     material: 0,
     question: 0,
@@ -230,13 +181,35 @@ export function Reader({
     [allQuestions, api.answeredIds, api.markedIds],
   );
 
-  const goTo = useCallback(
-    (next: number) => {
-      if (questionCount === 0) return;
-      setIndex(Math.max(0, Math.min(questionCount - 1, next)));
-    },
-    [questionCount],
-  );
+  const questionScroll = useRef<HTMLDivElement>(null);
+  const articlePositions = useRef(new Map<string, number>());
+  const groupIds = useMemo(() => session.groups.flatMap(group =>
+    group.questions.map(() => group.id)), [session.groups]);
+
+  const goTo = useCallback((next: number) => {
+    if (!questionCount || submitting) return;
+    const target = Math.max(0, Math.min(questionCount - 1, next));
+    setIndex(target);
+    if (isDone || target === index) return;
+
+    // 同一篇文章翻题保留阅读位置。切换文章时，分别记住每篇读到了哪里。
+    const fromArticle = mobilePane === "material";
+    const materialTop = fromArticle ? window.scrollY : paneScroll.current.material;
+    articlePositions.current.set(groupIds[index], materialTop);
+    paneScroll.current.material = articlePositions.current.get(groupIds[target]) ?? 0;
+    paneScroll.current.question = 0;
+    if (fromArticle) {
+      paneRestore.current = 0;
+      setMobilePane("question");
+    }
+    requestAnimationFrame(() => {
+      const scroll = questionScroll.current;
+      if (!scroll) return;
+      scroll.scrollTop = 0;
+      if (window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
+      scroll.querySelector("h2")?.focus({ preventScroll: true });
+    });
+  }, [questionCount, submitting, isDone, index, mobilePane, groupIds]);
 
   /**
    * 当前题所属的**材料组**。
@@ -309,7 +282,7 @@ export function Reader({
   }, [goTo, index, submitOpen, isDone]);
 
   function handleSubmit(confirmedMinutes?: number) {
-    if (isDone) return;
+    if (isDone || submitting) return;
     setError(null);
     setSubmitOpen(false);
     setPhase("submitting");
@@ -328,7 +301,10 @@ export function Reader({
         confirmedMinutes,
         // 只上报"改过答案"的题。标记与排除**不在这里** —— 它们不是证据。
         changedQuestionIds: api.state.changed,
-      }, ...sessionArgs());
+      }, ...sessionArgs()).catch(() => ({
+        ok: false as const,
+        error: "暂时无法确认结果。作答仍在本页，连接恢复后可再次交卷。",
+      }));
 
       if (!response.ok) {
         setError(response.error);
@@ -362,7 +338,7 @@ export function Reader({
   return (
     <div
       className="flex min-h-dvh flex-col bg-surface"
-      style={{ ["--workspace-header-height" as string]: "3.25rem" }}
+      style={{ ["--workspace-header-height" as string]: "3.5rem" }}
     >
       <TrainingHeader
         timer={timer}
@@ -378,8 +354,8 @@ export function Reader({
             mode={isDone ? "review" : "answering"}
             results={result?.questions ?? null}
             onSelect={(next) => {
-              goTo(next);
-              switchMobilePane("question");
+              if (next === index) switchMobilePane("question");
+              else goTo(next);
             }}
           />
         }
@@ -397,82 +373,27 @@ export function Reader({
         />
       ) : (
         <>
-          {/* 移动端分段开关：桌面隐藏 */}
-          <div
-            data-testid="mobile-pane-switch"
-            className="sticky top-[var(--workspace-header-height)] z-20 border-b border-edge bg-surface-raised px-3 py-1.5 lg:hidden"
-          >
-            <div
-              role="tablist"
-              aria-label="材料与题目"
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                event.preventDefault();
-                const next = mobilePane === "question" ? "material" : "question";
-                switchMobilePane(next);
-                event.currentTarget.querySelectorAll("button")[next === "material" ? 0 : 1]?.focus();
-              }}
-              /* 两个 tab 各占一半；`p-1` 内边距 + 44px 的 tab 高度 = 52px 整体 */
-              className="grid grid-cols-2 gap-1 rounded-md bg-surface-sunken p-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === "material"}
-                aria-controls="pane-material"
-                tabIndex={mobilePane === "material" ? 0 : -1}
-                onClick={() => switchMobilePane("material")}
-                /* 触摸目标 ≥44px（F-4）：`min-h-11` = 2.75rem */
-                className={cn(
-                  "flex min-h-11 items-center justify-center gap-1.5 rounded-sm text-sm font-medium transition-colors",
-                  mobilePane === "material"
-                    ? "bg-surface-raised text-accent shadow-sm"
-                    : "text-content-soft",
-                )}
-              >
-                <BookOpen className="size-4" aria-hidden /> 查看原文
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobilePane === "question"}
-                aria-controls="pane-question"
-                tabIndex={mobilePane === "question" ? 0 : -1}
-                onClick={() => switchMobilePane("question")}
-                className={cn(
-                  "flex min-h-11 items-center justify-center gap-1.5 rounded-sm text-sm font-medium transition-colors",
-                  mobilePane === "question"
-                    ? "bg-surface-raised text-accent shadow-sm"
-                    : "text-content-soft",
-                )}
-              >
-                <PencilLine className="size-4" aria-hidden /> 作答
-                <span className="tabular text-xs text-content-soft">
-                  {index + 1}/{questionCount}
-                </span>
-              </button>
-            </div>
-          </div>
+          <ReadingTabs value={mobilePane} select={switchMobilePane} />
 
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="flex min-h-0 flex-1 flex-col lg:workspace-height lg:flex-none lg:flex-row">
             {/* ── 材料栏 ──────────────────────────────────────────────
-                桌面：独立滚动区，占 55–60%。
+                桌面：独立滚动区。
                 移动：整屏切换，与题目互斥显示。 */}
             <section
               id="pane-material"
               aria-label="阅读材料"
               className={cn(
-                "min-w-0 bg-surface-raised lg:block lg:w-[56%] lg:shrink-0 lg:border-r lg:border-edge",
+                "min-w-0 bg-surface-raised lg:block lg:w-[54%] lg:shrink-0 lg:border-r lg:border-edge",
                 mobilePane === "material" ? "block" : "hidden",
               )}
             >
-              <div data-material-scroll className="lg:workspace-height px-4 py-4 sm:px-6 lg:scroll-region lg:px-8 lg:py-6">
+              <div data-material-scroll tabIndex={0} className="relative px-5 py-5 focus-visible:-outline-offset-4 sm:p-6 lg:h-full lg:scroll-region lg:p-[3vw]">
                 <StimulusPane session={session} activeQuestion={current} />
               </div>
             </section>
 
             {/* ── 作答栏 ──────────────────────────────────────────────
-                桌面占 44%，内部为"题干区（滚动）+ 导航条（固定）"。 */}
+                桌面占 46%，题干与导航条分开滚动。 */}
             <section
               id="pane-question"
               aria-label="作答区"
@@ -481,7 +402,7 @@ export function Reader({
                 mobilePane === "question" ? "flex" : "hidden lg:flex",
               )}
             >
-              <div className="lg:workspace-height scroll-region min-h-0 flex-1 px-4 pt-4 pb-6 sm:px-6 lg:px-8 lg:pt-6">
+              <div ref={questionScroll} className="relative min-h-0 flex-1 p-3 sm:p-5 lg:scroll-region lg:p-[2vw]">
                 <QuestionFocus
                   key={current.id}
                   question={current}
@@ -510,18 +431,8 @@ export function Reader({
                 />
               </div>
 
-              {error ? (
-                <div className="px-4 pb-3 sm:px-6 lg:px-8">
-                  <Notice tone="danger" title="提交失败">
-                    {error}
-                    <span className="mt-1 block text-[12px]">
-                      你的作答仍在这页上（也在本地草稿里），修好问题后可以直接重试。
-                    </span>
-                  </Notice>
-                </div>
-              ) : null}
-
               <QuestionNavBar
+                error={error}
                 index={index}
                 total={questionCount}
                 onPrev={() => goTo(index - 1)}
@@ -550,8 +461,8 @@ export function Reader({
             .map(({ question, position }) => ({ position, number: question.number }))}
           pending={pending && submitting}
           onJump={(position) => {
-            goTo(position);
-            switchMobilePane("question");
+            if (position === index) switchMobilePane("question");
+            else goTo(position);
             /*
              * 跳转后必须**关闭弹层**。
              * 弹层的语义是"确认交卷"，而点击题号表达的是"我还没答完，先去答它"——
@@ -572,16 +483,7 @@ export function Reader({
 // 训练头
 // ---------------------------------------------------------------------------
 
-/**
- * 沉浸式训练头。
- *
- * 只放**真实有用**的信息：这是什么卷的哪一部分、已答多少、标记数、
- * 用时、离开的出口、以及导航器。刻意不放：内容版本、包状态、来源徽标 ——
- * 那些属于核对页，放在作答界面上只是把元数据倒给学习者。
- *
- * 当前题号**不在**这里重复：导航器按钮（`第 N / 总`）常驻头部右侧，
- * 它既显示位置又是跳转入口。同一个数字出现两遍只是噪声。
- */
+/** 训练与回看共用标题栏，移动端保持单行，原文切换紧贴标题栏。 */
 function TrainingHeader({
   timer,
   session,
@@ -605,38 +507,25 @@ function TrainingHeader({
   const progress = total > 0 ? (answered / total) * 100 : 0;
 
   return (
-    /*
-     * 训练头：**高度必须精确等于** `--workspace-header-height`。
-     *
-     * 变量定义在工作区共同祖先上（见 Reader 根节点），这里只**消费**它。
-     * 高度写成 `h-[var(--workspace-header-height)]` 而不是魔法数字，
-     * 因此"移动端分段控件紧贴头部下沿"由同一个来源保证。
-     *
-     * ── 移动端单行约束（F-2 的第二半）──
-     * 旧实现的内层行用了 `flex-wrap`，且把 `paperTitle` 一起塞进同一个
-     * 弹性行里。390 宽下这一行**必然换行**，头部实际高度变得大于 3.25rem，
-     * 于是粘性偏移错位（分段控件要么盖住头部、要么留缝隙）。
-     *
-     * 现在：整行 `flex-nowrap`；身份信息 `truncate`；
-     * 低优先级元数据（卷号、日期、标记数）在窄屏**隐藏**；
-     * 进度保留但用紧凑写法。因此移动端始终一行、高度恒定。
-     */
     <header className="reading-bar sticky top-0 z-30 h-[var(--workspace-header-height)] border-b border-edge bg-surface-raised">
       <div className="flex h-full flex-nowrap items-center gap-1 px-2 min-[360px]:gap-2 sm:gap-3 sm:px-5 lg:px-8">
         <Link
           href={`/practice/papers/${paperId}`}
-          onClick={() => { if (timer.running) void timer.pause(); }}
+          onClick={event => {
+            if (timer.running && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+              void timer.pause();
+          }}
           aria-label="离开"
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-[13px] text-content-soft transition-colors hover:bg-surface-sunken hover:text-content"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-content hover:bg-surface-sunken"
         >
-          <ArrowLeft className="size-4" />
-          <span className="hidden sm:inline">离开</span>
+          <ArrowLeft className="size-5" aria-hidden />
         </Link>
 
+        <Brand className="hidden border-r border-edge-strong pr-5 text-xl lg:inline-flex" />
         <div className="flex min-w-fit flex-1 flex-nowrap items-center gap-2 sm:min-w-0">
-          <span className="hidden truncate text-sm font-semibold text-content sm:inline">
+          <h1 className="sr-only truncate text-base font-semibold text-content sm:not-sr-only">
             {session.sectionLabel}
-          </span>
+          </h1>
           {/*
             会话状态是**真实有用**的信息：它回答
             "我现在是在做新一遍，还是在看上一遍的结果"。
@@ -650,12 +539,12 @@ function TrainingHeader({
             {result !== null ? "已完成" : "进行中"}
           </span>
           {/* 卷号/日期：低优先级，只在宽屏显示，避免窄屏换行 */}
-          <span className="hidden truncate font-normal text-content-faint lg:inline">
+          <span className="hidden min-w-0 truncate text-sm font-normal text-content-soft xl:inline">
             {session.paperTitle}
           </span>
         </div>
 
-        <div className="reading-controls ml-auto flex min-w-0 items-center gap-1 text-xs text-content-faint min-[360px]:gap-2 sm:gap-3">
+        <div className="reading-controls ml-auto flex min-w-0 items-center gap-1 text-xs text-content-soft min-[360px]:gap-2 sm:gap-3 sm:text-[13px]">
           {!result && <TimerControl timer={timer} />}
           <span
             className="tabular inline-flex shrink-0 items-center gap-1.5 font-medium whitespace-nowrap text-accent"
@@ -663,7 +552,7 @@ function TrainingHeader({
             aria-label={`已作答 ${answered} / ${total}`}
           >
             <CheckCircle2 className="hidden size-3.5 sm:block" />
-            已作答 {answered} / {total}
+            <span><span className="max-[359px]:sr-only">已作答 </span>{answered} / {total}</span>
           </span>
           {markedCount > 0 ? (
             <span className="tabular hidden items-center gap-1.5 text-warn sm:inline-flex">
@@ -734,35 +623,11 @@ function QuestionFocus({
   onShowMaterial: () => void;
 }) {
   return (
-    <div className={cn(styles.enter, "mx-auto flex max-w-2xl flex-col gap-3 sm:gap-5")}>
-      <div className="flex items-center gap-2">
-        <span aria-live="polite" className="tabular rounded-sm bg-accent-soft px-2.5 py-1.5 text-sm font-semibold text-accent">
-          {question.number !== null ? `第 ${question.number} 题` : `第 ${index + 1} 题`}
-        </span>
-        <span className="text-[12px] text-content-faint">
-          {index + 1} / {total}
-        </span>
-
-        <button
-          type="button"
-          onClick={onToggleMark}
-          aria-pressed={isMarked}
-          className={cn(
-            "ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium transition-colors",
-            isMarked
-              ? "border-warn/40 bg-warn-soft text-warn"
-              : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:text-content",
-          )}
-        >
-          <Bookmark className={cn("size-4", isMarked && ["fill-current", styles.enter])} />
-          {isMarked ? "已标记" : "标记"}
-        </button>
-      </div>
-
-      {/*
-        题型分发：三种阅读题型的回答方式在结构上不同，
-        因此各自有专用面板，而不是套同一个通用卡片。
-      */}
+    <QuestionSheet className={cn(styles.enter, styles.paperQuestion, "mx-auto max-w-[44rem]")}>
+      <QuestionHeading meta={<FlagButton marked={isMarked} onClick={onToggleMark} disabled={disabled} />}>
+        <h2 tabIndex={-1} aria-live="polite" className="outline-none">第 {question.number ?? index + 1} 题</h2>
+        <span className="tabular rounded-md bg-accent-soft px-2 py-1 text-[13px]">{index + 1} / {total}</span>
+      </QuestionHeading>
       {question.kind === "mcq" ? (
         <CarefulReadingPanel
           question={question}
@@ -800,7 +665,7 @@ function QuestionFocus({
           onShowMaterial={onShowMaterial}
         />
       )}
-    </div>
+    </QuestionSheet>
   );
 }
 
@@ -826,6 +691,7 @@ function QuestionNavBar(
         total: number;
         onPrev: () => void;
         onNext: () => void;
+        error: string | null;
         canSubmit: boolean;
         submitting: boolean;
         onSubmit: () => void;
@@ -845,6 +711,11 @@ function QuestionNavBar(
 
   return (
     <div className="sticky bottom-0 z-10 border-t border-edge bg-surface-raised pb-[env(safe-area-inset-bottom)] shadow-[0_-3px_14px_rgba(23,55,115,0.04)]">
+      {!isReview && props.error && (
+        <div className="max-h-[35dvh] overflow-y-auto px-3 pt-2.5 sm:px-5 lg:px-8">
+          <Notice tone="danger" title="提交失败">{props.error}</Notice>
+        </div>
+      )}
       <div className="flex items-center gap-2 px-3 py-2.5 sm:px-5 lg:px-8">
         <Button
           variant="secondary"
@@ -857,7 +728,7 @@ function QuestionNavBar(
         </Button>
 
         <Button
-          variant="secondary"
+          variant={hasNext ? "primary" : "secondary"}
           onClick={onNext}
           disabled={!hasNext || (!isReview && props.submitting)}
           className="min-h-11 flex-1 gap-1 px-2 sm:flex-none sm:gap-2 sm:px-4"
@@ -869,6 +740,7 @@ function QuestionNavBar(
 
         {!isReview ? (
           <Button
+            variant={hasNext ? "secondary" : "primary"}
             onClick={props.onSubmit}
             disabled={!props.canSubmit}
             loading={props.submitting}
@@ -929,7 +801,7 @@ function ReviewWorkspace({
         aria-label="阅读材料"
         id="review-material"
         tabIndex={-1}
-        className="order-last min-w-0 scroll-mt-14 border-t border-edge bg-surface-raised lg:order-first lg:w-[56%] lg:shrink-0 lg:border-t-0 lg:border-r"
+        className="order-last min-w-0 scroll-mt-14 border-t border-edge bg-surface-raised lg:order-first lg:w-[54%] lg:shrink-0 lg:border-t-0 lg:border-r"
       >
         <a href="#review-question" className="sticky top-[var(--workspace-header-height)] z-10 flex min-h-11 items-center justify-end gap-1.5 border-b border-edge bg-surface-raised px-4 text-sm font-medium text-accent lg:hidden">
           回到本题 <ArrowUp aria-hidden className="size-4" />

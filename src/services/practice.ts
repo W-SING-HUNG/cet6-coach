@@ -7,6 +7,7 @@ import type { Repositories } from "@/repositories/ports";
 import { addDays, nowISO, todayISO } from "@/lib/date";
 import { taskSubmissionSchema, type TaskSubmission } from "@/lib/validation";
 import { applyPracticeEvidence, enqueueReviewForWrongAnswer, recordPracticeWeaknesses } from "./profile";
+import { vocabularyExplanation, vocabularyRevision } from "./vocabulary-recap";
 import { getTaskReviewItems } from "./review-deck";
 import { fitAfterOverrun } from "./plan";
 import { isReadingTargetRef, projectReadingTask } from "./reading-plan";
@@ -268,13 +269,15 @@ export async function submitTask(
     // 写译仅记录练习和用时。没有客观题就不写答题、能力或复习证据。
     if (!graded.details.length) return { newWeaknesses: [], reviewItemsCreated: 0 };
 
+    const revision = content?.type === "vocabulary_set" ? vocabularyRevision(content) : null;
+    const choices = new Map(input.answers.map(answer => [answer.questionId, answer.choiceId]));
     repos.records.saveAttempts(
       graded.details.map((detail) => ({
         profileId,
         taskId: task.id,
-        contentItemId: content?.id ?? task.contentRef?.contentId ?? task.id,
+        contentItemId: revision ? `${revision}:${detail.questionId}` : content?.id ?? task.contentRef?.contentId ?? task.id,
         answerText: null,
-        choiceId: null,
+        choiceId: revision ? choices.get(detail.questionId) ?? null : null,
         correct: detail.correct,
         score: detail.correct ? 1 : 0,
         feedback: detail.explanation,
@@ -374,7 +377,7 @@ function gradeTaskContent(
         prompt: entry.sentence,
         correct: choice === entry.correctChoiceId,
         correctAnswer: entry.choices.find((c) => c.id === entry.correctChoiceId)?.label ?? entry.correctChoiceId,
-        explanation: `${entry.word} ${entry.phonetic} ${entry.definition}`,
+        explanation: vocabularyExplanation(entry),
         errorTag: entry.errorTag,
       }];
     });

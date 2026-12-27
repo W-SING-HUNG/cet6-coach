@@ -60,6 +60,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   const readingHistory = repos.expert.listCompletedReadingRuns(profileId, 10);
   const attempts = repos.records.listRecentAttempts(profileId, 60);
   const sessions = repos.records.listRecentSessions(profileId, 60);
+  const vocabulary = sessions.filter(session => session.kind === "vocabulary_recall" && session.taskId).slice(0, 6);
   const activityOnly = ([
     ["writing_drill", "写作练习"], ["translation_drill", "翻译练习"], ["review", "复习记录"],
   ] as const).flatMap(([kind, label]) => {
@@ -257,6 +258,20 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
             </Link>
           </section>
         ) : null}
+        {vocabulary.length > 0 && (
+          <section aria-label="词汇练习记录" className="rounded-md border border-edge bg-surface-raised px-5 py-4">
+            <h2 className="text-base font-semibold text-content">词汇练习记录</h2>
+            <ul className="mt-2 divide-y divide-edge">
+              {vocabulary.map(item => <li key={item.id}>
+                <Link href={`/practice/${item.taskId}`} prefetch={false}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 text-sm text-content-soft hover:text-accent">
+                  <span>{formatDisplayDate(formatISODate(new Date(item.finishedAt)))} · {item.durationMinutes} 分钟</span>
+                  <span className="tabular font-medium text-accent">答对 {item.correctCount} / {item.totalCount} · 回看记录</span>
+                </Link>
+              </li>)}
+            </ul>
+          </section>
+        )}
         {notes.length ? (
           <section aria-label="强化复盘笔记" className="rounded-md border border-edge bg-surface-raised px-5 py-4">
             <h2 className="text-base font-semibold text-content">强化复盘笔记</h2>

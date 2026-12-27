@@ -92,7 +92,7 @@ export default async function ReviewPage({
           <li key={item.id} className="rounded-md border border-edge bg-surface-raised px-4 py-3">
             <p className="break-words text-sm leading-relaxed text-content">{item.prompt}</p>
             <p className="mt-1 text-[13px] text-content-soft">
-              {SKILL_LABELS[item.skill]} · {relativeDay(item.dueOn, today)}到期 · 已复习 {item.reps} 次
+              {item.contentRef?.contentType === "vocabulary_set" ? "词汇" : SKILL_LABELS[item.skill]} · {relativeDay(item.dueOn, today)}到期 · 已复习 {item.reps} 次
             </p>
           </li>
         ))}

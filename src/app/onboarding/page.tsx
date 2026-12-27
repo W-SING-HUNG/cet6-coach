@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
-import { estimateDiagnosticMinutes, getDiagnosticItems } from "@/services/diagnostic";
+import { getDiagnosticForm } from "@/services/diagnostic";
 import { todayISO } from "@/lib/date";
 import { Brand } from "@/components/nav/brand";
 import { OnboardingForm } from "./onboarding-form";
@@ -11,6 +11,7 @@ export const metadata = { title: "开始使用" };
 export const dynamic = "force-dynamic";
 
 export default async function OnboardingPage() {
+  const diagnostic = getDiagnosticForm();
   const state = getOnboardingState(await getRepositories());
   if (state.onboarded && state.skillProfile?.basedOnDiagnosticId) redirect("/settings");
 
@@ -35,8 +36,9 @@ export default async function OnboardingPage() {
             existing={state.profile}
             existingGoal={state.goal}
             today={todayISO()}
-            diagnosticMinutes={estimateDiagnosticMinutes()}
-            itemCount={getDiagnosticItems().length}
+            diagnosticMinutes={diagnostic.minutes}
+            includesListening={diagnostic.includesListening}
+            itemCount={diagnostic.items.length}
           />
         </div>
       </div>

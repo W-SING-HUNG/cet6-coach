@@ -30,7 +30,7 @@ export type QuestionView = {
  * 这里直接让它在**类型层**不可能出现 —— 见下面 `reading_passage` 的映射。
  */
 export type ContentView =
-  | { kind: "vocabulary"; title: string; entries: Array<{ id: string; word: string; phonetic: string; sentence: string; choices: { id: string; label: string }[] }>; estimatedMinutes: number }
+  | { kind: "vocabulary"; title: string; entries: Array<{ id: string; sentence: string; choices: { id: string; label: string }[] }>; estimatedMinutes: number }
   | { kind: "translation"; title: string; sourceText: string; estimatedMinutes: number }
   | { kind: "writing"; title: string; prompt: string; minWords: number; maxWords: number; estimatedMinutes: number }
   | { kind: "listening_pending"; title: string; reason: string; required: string[]; estimatedMinutes: number }
@@ -76,10 +76,8 @@ export function getContentView(detail: {
         estimatedMinutes: content.estimatedMinutes,
         entries: content.entries.map((e) => ({
           id: e.id,
-          word: e.word,
-          phonetic: e.phonetic,
           sentence: e.sentence,
-          choices: e.choices,
+          choices: e.choices.map(({ id, label }) => ({ id, label })),
         })),
       };
     case "translation_prompt":

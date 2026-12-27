@@ -1,0 +1,83 @@
+.switcher {
+  position: sticky;
+  top: var(--workspace-header-height, var(--exercise-bar));
+  z-index: 19;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-edge);
+  background: white;
+}
+.switcher > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--color-surface-sunken);
+}
+.switcher button {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 6px;
+  color: var(--color-content-soft);
+  font-size: .875rem;
+  font-weight: 550;
+  border-radius: 9px;
+}
+.switcher button[aria-selected=true] { color: var(--color-accent); }
+.indicator {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: white;
+  box-shadow: 0 1px 4px #22423420;
+  visibility: hidden;
+}
+[aria-selected=true] .indicator { visibility: visible; }
+.desk {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--exercise-bar));
+  min-height: 20rem;
+}
+.desk .switcher { position: static; }
+.panes {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.panes > section {
+  position: relative;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 1rem 5rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-edge-strong) transparent;
+  padding: 1.25rem;
+}
+.panes > section[data-active=false] { display: none; }
+.material { background: white; }
+.material:focus-visible { outline-offset: -3px; }
+.panes .question { padding: .75rem; }
+.question > section { margin-inline: auto; max-width: 44rem; }
+@media (min-width: 640px) {
+  .panes > section { padding: clamp(1.5rem, 3vw, 3.375rem); }
+  .panes .question { padding: clamp(1.125rem, 2vw, 2.25rem); }
+}
+@media (min-width: 1024px) {
+  .switcher { display: none; }
+  .panes { grid-template-columns: minmax(0, 54fr) minmax(0, 46fr); }
+  .panes > section[data-active] { display: block; }
+  .material { border-right: 1px solid var(--color-edge); }
+}
+@media (forced-colors: active) {
+  [aria-selected=true] .indicator { outline: 2px solid Highlight; }
+}

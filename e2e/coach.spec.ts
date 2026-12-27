@@ -14,10 +14,15 @@ test("原创短课从练习进入，先答后讲，换题、刷新和进度统�
   const panel = page.getByRole("region", { name: "短课练习" });
   await expect(panel.getByText(/Only two of the eight/)).toBeVisible();
   await expect(panel.getByText(/正确答案/)).toHaveCount(0);
-  await panel.getByRole("button", { name: /Most cafés/ }).click();
+  const firstChoice = panel.getByRole("button", { name: /^A\s*Most cafés/ });
+  const hint = panel.getByText(/点选即提交/);
+  await expect(hint).toBeVisible();
+  expect((await hint.boundingBox())!.y).toBeLessThan((await firstChoice.boundingBox())!.y);
+  await firstChoice.click();
   await expect(panel.getByText(/most 要超过一半/)).toBeVisible();
   await expect(panel.locator("mark")).toHaveText("Only two of the eight");
   await expect(panel.getByText(/正确答案 B/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "换一句试试" })).toBeInViewport({ ratio: 0.95 });
   await expect(page.locator('[data-saved-mark="draw"]')).toBeVisible();
   const other = panel.locator("summary");
   // The disclosure chevron must have a box so its rotation is visible.
@@ -32,9 +37,11 @@ test("原创短课从练习进入，先答后讲，换题、刷新和进度统�
   await expect(panel.getByText(/most 要超过一半/)).toHaveCount(0);
   await panel.getByRole("button", { name: /Indoor recordings/ }).click();
   await expect(panel.getByText("本轮答对 1 / 2 题")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "回到今日计划" })).toBeInViewport({ ratio: 0.95 });
   await expect(panel.getByText(/起可复练/)).toBeVisible();
   await page.reload();
   await expect(panel.getByText("本轮答对 1 / 2 题")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "回到今日计划" })).toBeInViewport({ ratio: 0.95 });
   await expect(panel.getByRole("button", { name: /换一句/ })).toHaveCount(0);
   await page.goto("/progress");
   await page.getByRole("link", { name: "训练记录", exact: true }).click();

@@ -262,6 +262,8 @@ test.describe("回答工作区 v2：一题焦点与常驻导航", () => {
     // 先选第一个选项
     const firstOption = page.locator("fieldset label:has(input[type='radio'])").first();
     await firstOption.click();
+    await expect(firstOption.getByRole("radio")).toBeChecked();
+    await expect(firstOption).toHaveText(/^A/);
     await expect(page.getByText(/已作答 1\s*\/\s*\d+/).first()).toBeVisible();
 
     // 划掉**另一个**选项（第 3 个）
@@ -271,6 +273,8 @@ test.describe("回答工作区 v2：一题焦点与常驻导航", () => {
 
     const eliminateButtons = page.getByRole("button", { name: /排除选项/ });
     await eliminateButtons.nth(2).click();
+    await expect(firstOption.getByRole("radio")).toBeChecked();
+    await expect(options.nth(2).getByRole("radio")).not.toBeChecked();
 
     // 恢复按钮出现（语义已变），且选项文本被划掉
     await expect(page.getByRole("button", { name: /恢复选项/ }).first()).toBeVisible();
@@ -304,6 +308,8 @@ test.describe("回答工作区 v2：题型专用交互", () => {
     const { pageErrors, consoleErrors } = attachErrorCollectors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openAnswering(page, 1); // matching
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+      "长篇阅读应只在材料区滚动").toBeLessThanOrEqual(1);
 
     // 陈述句作为当前任务
     await expect(page.getByText("这句话出自哪一个段落？")).toBeVisible();
@@ -591,4 +597,36 @@ test.describe("回答工作区 v2：1024 尺寸", () => {
     expect(pageErrors, pageErrors.join("\n")).toHaveLength(0);
     expect(consoleErrors, consoleErrors.join("\n")).toHaveLength(0);
   });
+});
+
+test("手机交卷时连接中断，保留已选答案并在当前屏提示重试", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  await page.setViewportSize({ width: 390, height: 568 });
+  await openAnswering(page, 2);
+  const choice = page.getByRole("radio").first();
+  await choice.check();
+  const submit = page.getByRole("button", { name: "交卷", exact: true });
+  async function confirmSubmission() {
+    await submit.click();
+    await page.getByRole("dialog", { name: "确认交卷？" }).getByRole("button", { name: "确认交卷" }).click();
+  }
+  let failedOnce = false;
+  await page.route("**/*", route => {
+    const request = route.request();
+    if (!failedOnce && request.method() === "POST" && request.headers()["next-action"]) {
+      failedOnce = true;
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
+  await confirmSubmission();
+  await expect(page.getByText("提交失败")).toBeInViewport();
+  expect(failedOnce).toBe(true);
+  await expect(submit).toBeEnabled();
+  await expect(choice).toBeChecked();
+  await confirmSubmission();
+  await expect(page.getByText("本次结果已记录")).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
 });

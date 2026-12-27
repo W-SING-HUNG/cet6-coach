@@ -1,3 +1,5 @@
+import { contentRepository } from "@/content";
+import { vocabularyExplanation } from "./vocabulary-recap";
 import { isReviewDeckTask, reviewDeckIdsOf, REVIEW_MINUTES_PER_ITEM } from "@/domain/review-deck";
 import type { ReviewItem, StudyTask } from "@/domain/models";
 import type { ISODate } from "@/domain/types";
@@ -19,4 +21,18 @@ export function getTaskReviewItems(
     const item = byId.get(id);
     return item ? [item] : [];
   });
+}
+
+/** Only scheduled, ungraded self-checks may reveal a solution before completion. */
+export function reviewItemView({ id, prompt, skill, dueOn, contentRef, contentItemId }: ReviewItem) {
+  const item = { id, prompt, skill, dueOn };
+  if (contentRef?.contentType !== "vocabulary_set") return item;
+  const set = contentRepository.getItem("vocabulary_set", contentRef.contentId);
+  if (set?.type !== "vocabulary_set") return item;
+  const entry = set.entries.find(candidate =>
+    set.id + ":" + candidate.id === contentItemId && candidate.sentence === prompt);
+  if (!entry) return item;
+  const solution = entry.choices.find(choice => choice.id === entry.correctChoiceId);
+  if (!solution) return item;
+  return { ...item, check: { word: solution.label, explanation: vocabularyExplanation(entry) } };
 }

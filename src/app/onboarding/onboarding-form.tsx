@@ -21,12 +21,14 @@ export function OnboardingForm({
   existingGoal,
   today,
   diagnosticMinutes,
+  includesListening,
   itemCount,
 }: {
   existing: LearnerProfile | null;
   existingGoal: ExamGoal | null;
   today: string;
   diagnosticMinutes: number;
+  includesListening: boolean;
   itemCount: number;
 }) {
   const router = useRouter();
@@ -156,7 +158,7 @@ export function OnboardingForm({
           开始诊断 <ArrowRight className="size-5" aria-hidden />
         </Button>
         <p className={styles.hint}>
-          <Clock3 aria-hidden /> 共 {itemCount} 题，约 {diagnosticMinutes} 分钟，遇到不会的题可以跳过
+          <Clock3 aria-hidden /> 共 {itemCount} 题，约 {diagnosticMinutes} 分钟，可跳过{!includesListening && "。听力另练"}
         </p>
       </div>
     </form>

@@ -82,7 +82,7 @@ Summit Six 是一款在自己电脑上运行的大学英语六级（CET-6）备�
 
 ## 试做一道阅读题
 
-选自短课「识破选项里多出来的结论」。
+选自短课「识破选项里多出来的结论」。[查看电脑和手机上的阅读界面](docs/study-guide.md#questions)
 
 > A new filter may reduce noise in recordings made indoors.
 

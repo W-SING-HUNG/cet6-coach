@@ -38,7 +38,9 @@ export function TimeAdjuster({
   completedMinutes: number;
 }) {
   const router = useRouter();
-  const [expanded, setExpanded] = useState(false);
+  // The rest-day panel already has its own disclosure.
+  const [showOptions, setShowOptions] = useState(false);
+  const expanded = embedded || showOptions;
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -204,7 +206,7 @@ export function TimeAdjuster({
                   aria-pressed={shown === preset}
                   onClick={() => apply(preset)}
                   className={cn(
-                    "tabular min-h-10 rounded-sm border text-xs font-medium transition-colors",
+                    "tabular min-h-11 rounded-sm border text-[13px] font-medium transition-colors",
                     shown === preset
                       ? "border-accent bg-accent-soft text-accent"
                       : "border-edge text-content-soft hover:border-accent/60 hover:text-accent",
@@ -219,31 +221,33 @@ export function TimeAdjuster({
         </div>
       )}
 
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 lg:mt-3">
-        <button type="button" aria-expanded={expanded} className="min-h-11 text-[13px] font-medium text-accent lg:hidden"
-          onClick={() => { setSelection(null); setExpanded(!expanded); }}>{expanded ? "收起选项" : "调整今日时间"}</button>
-        <button
-          type="button"
-          disabled={pending || selection !== null || draft !== null || shown === 0}
-          aria-pressed={shown === 0}
-          onClick={() => apply(0)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-        >
-          <Moon className="size-4" aria-hidden />
-          {completedMinutes > 0 ? "今天就到这里" : "今天没时间"}
-        </button>
-        {shown !== regularMinutes ? (
+      {!embedded && (
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 lg:mt-3">
+          <button type="button" aria-expanded={expanded} className="min-h-11 text-[13px] font-medium text-accent lg:hidden"
+            onClick={() => { setSelection(null); setShowOptions(!showOptions); }}>{expanded ? "收起选项" : "调整今日时间"}</button>
           <button
             type="button"
-            disabled={pending || selection !== null || draft !== null}
-            onClick={() => apply(null)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] font-medium text-accent hover:underline disabled:opacity-50"
+            disabled={pending || selection !== null || draft !== null || shown === 0}
+            aria-pressed={shown === 0}
+            onClick={() => apply(0)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
           >
-            <RotateCcw className="size-3.5" aria-hidden />
-            {regularMinutes === 0 ? "恢复今天休息" : "恢复常规时间"}
+            <Moon className="size-4" aria-hidden />
+            {completedMinutes > 0 ? "今天就到这里" : "今天没时间"}
           </button>
-        ) : null}
-      </div>
+          {shown !== regularMinutes ? (
+            <button
+              type="button"
+              disabled={pending || selection !== null || draft !== null}
+              onClick={() => apply(null)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-[13px] font-medium text-accent hover:underline disabled:opacity-50"
+            >
+              <RotateCcw className="size-3.5" aria-hidden />
+              {regularMinutes === 0 ? "恢复今天休息" : "恢复常规时间"}
+            </button>
+          ) : null}
+        </div>
+      )}
 
       <div className={cn("time-hint mt-2 text-[13px] leading-relaxed", !expanded && !pending && !notice && draft === null && "max-lg:hidden")}>
         <p role="status" className="flex items-center gap-1.5 text-accent empty:hidden">
@@ -252,7 +256,7 @@ export function TimeAdjuster({
         {!pending && !notice && <p className="text-content-soft">{timeHint()}</p>}
       </div>
 
-      <dl className={cn("budget-values mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
+      {(!embedded || completedMinutes > 0) && <dl className={cn("budget-values mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
         <div>
           <dt className="text-content-faint">{previousPlan ? "原计划占用" : "计划占用"}</dt>
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
@@ -265,23 +269,25 @@ export function TimeAdjuster({
           <ProgressFill value={plannedMinutes} total={availableMinutes} className="bg-[#97baac]" />
           <ProgressFill value={completedMinutes} total={availableMinutes} />
         </div>}
-      </dl>
+      </dl>}
       {error ? <Notice tone="danger" className="mt-3">{error}</Notice> : null}
-      <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1", !expanded && "max-lg:hidden")}>
-        <Link href="/settings#study-weekly-rest" className="inline-flex min-h-9 items-center text-xs font-medium text-accent hover:underline">
-          {intensive ? "调整每周休息日" : "设置常规时间和休息日"}
-        </Link>
-        {availableMinutes > 0 ? (
-          <button
-            type="button"
-            disabled={pending || selection !== null || draft !== null}
-            onClick={() => apply()}
-            className="min-h-9 text-xs text-content-soft hover:underline disabled:opacity-50"
-          >
-            重新生成计划
-          </button>
-        ) : null}
-      </div>
+      {!embedded && (
+        <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1", !expanded && "max-lg:hidden")}>
+          <Link href="/settings#study-weekly-rest" className="inline-flex min-h-9 items-center text-xs font-medium text-accent hover:underline">
+            {intensive ? "调整每周休息日" : "设置常规时间和休息日"}
+          </Link>
+          {availableMinutes > 0 ? (
+            <button
+              type="button"
+              disabled={pending || selection !== null || draft !== null}
+              onClick={() => apply()}
+              className="min-h-9 text-xs text-content-soft hover:underline disabled:opacity-50"
+            >
+              重新生成计划
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

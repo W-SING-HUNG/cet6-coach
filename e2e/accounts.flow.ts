@@ -120,10 +120,11 @@ test("anonymous routes, origin, validation and account cookies", async ({ page, 
 });
 
 async function finishDiagnostic(page: Page) {
-  for (let i = 0; i < 17; i++) {
+  for (let i = 0; i < 40; i++) {
     if (await hasChoices(page)) await chooseFirstOptionPerGroup(page);
     else if (await hasTextarea(page)) await page.locator("textarea").fill(SAMPLE_ESSAY);
-    if (i < 16) await button(page, "下一题").click();
+    if (await button(page, "提交诊断").isVisible()) break;
+    await button(page, "下一题").click();
   }
   await button(page, "提交诊断").click();
   await expect(page).toHaveURL(/\/diagnostic\/result$/);
@@ -361,4 +362,110 @@ test("access forms and member pages fit narrow mobile and wide screens", async (
       await expectNoHorizontalOverflow(page, path);
     }
   }
+});
+
+test("a lost diagnostic reply and a second tab cannot duplicate or overwrite the first assessment", async ({ page, context }) => {
+  const entry = credentials();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createMember(page, entry, "June");
+  const second = await context.newPage();
+  await second.setViewportSize({ width: 360, height: 740 });
+  await second.goto(origin + "/diagnostic");
+  await second.getByRole("radio").nth(1).check();
+  const first = page.getByRole("radio").first();
+  await first.check();
+
+  const submit = async (tab: Page) => {
+    await button(tab, "提前提交诊断").click();
+    await button(tab, "仍然提交").click();
+  };
+  let dropped = false;
+  await page.route("**/diagnostic", async route => {
+    const request = route.request();
+    if (dropped || request.method() !== "POST" || !request.headers()["next-action"]) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    dropped = true;
+    await route.abort("failed");
+  });
+  await submit(page);
+  await expect(page.getByText(/暂时无法确认提交结果/)).toBeVisible();
+  await expect(first).toBeChecked();
+  expect(dropped).toBe(true);
+
+  using directory = new DatabaseSync(join(root, "accounts", "accounts.sqlite"), { readOnly: true });
+  const id = directory.prepare("SELECT id FROM member WHERE email = ?").get(entry.email)!.id;
+  using db = new DatabaseSync(join(root, "accounts", "study", id + ".sqlite"), { readOnly: true });
+  const records = () => db.prepare("SELECT id, completed_at FROM diagnostic_session").all();
+  const saved = records();
+  expect(saved).toHaveLength(1);
+  expect(saved[0].completed_at).toBeTruthy();
+  await submit(page);
+  await expect(page).toHaveURL(origin + "/diagnostic/result");
+  await expect(page.getByRole("heading", { name: "你的能力画像" })).toBeVisible();
+
+  await submit(second);
+  await expect(second.getByText("已有一份初诊结果")).toBeVisible();
+  await expect(second.getByRole("radio").nth(1)).toBeChecked();
+  await expect(button(second, "提前提交诊断")).toBeDisabled();
+  await expectNoHorizontalOverflow(second, "diagnostic conflict");
+  const result = context.waitForEvent("page");
+  await second.getByRole("link", { name: "在新窗口查看已保存的结果" }).click();
+  await expect(await result).toHaveURL(origin + "/diagnostic/result");
+  expect(records()).toEqual(saved);
+  expect(db.prepare("SELECT choice_id FROM diagnostic_answer WHERE skipped = 0").all()).toEqual([{ choice_id: "a" }]);
+});
+
+test("a partial vocabulary recap keeps the original choices private and never submits twice", async ({ page }) => {
+  const entry = credentials();
+  await createMember(page, entry, "Kai");
+  await finishDiagnostic(page);
+  await choosePracticeOnWeeklyRest(page);
+  await page.getByRole("slider", { name: "调整今天可用的分钟数" }).press("End");
+  await button(page, "应用").click();
+  await expect(page.getByText("已更新今天的计划。", { exact: true })).toBeVisible();
+  const row = page.locator("li[data-task]").filter({ hasText: "词汇巩固" });
+  await row.getByRole("link", { name: "开始" }).click();
+  await expect(page.getByRole("heading", { name: "词汇巩固" })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 667 });
+  const task = page.url();
+  await page.getByRole("radio", { name: "B contribute" }).check();
+  await button(page, "下一题").click();
+  await button(page, "下一题").click();
+  await page.getByRole("radio", { name: "C undermine" }).check();
+  await button(page, "提交作答").click();
+  await button(page, "仍然提交").click();
+
+  async function expectRecap() {
+    await expect(page.getByRole("heading", { name: "词汇复盘" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "练习反馈" })).toContainText("实际作答 2 题，答对 1 题");
+    await expect(button(page, "第 1 题，答错")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("article")).toContainText("你选了 contribute");
+    await expect(page.getByRole("article")).toContainText("正确答案 attribute");
+    await expect(page.locator("[data-cell]")).toHaveCount(2);
+    await button(page, "第 3 题，正确").click();
+    await expect(page.getByRole("article")).toContainText("你选了 undermine");
+    await expect(button(page, "提交作答")).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "词汇复盘");
+  }
+
+  await expectRecap();
+  await page.reload();
+  await expectRecap();
+  await button(page, "返回今日计划").click();
+  await row.getByRole("link", { name: "回看记录" }).click();
+  await expectRecap();
+  await signOut(page);
+  await createMember(page, credentials(), "Jules");
+  expect((await page.goto(task))?.status()).toBe(404);
+  await expect(page.locator("body")).not.toContainText("你选了");
+  await signOut(page);
+  await signIn(page, entry);
+  await expect(page.getByText(/已完成 1 \/ \d+/).first()).toBeVisible();
+  await page.goto(origin + "/progress?tab=records");
+  const records = page.getByRole("region", { name: "词汇练习记录" }).getByRole("link");
+  await expect(records).toHaveCount(1);
+  await records.click();
+  await expect(page).toHaveURL(task);
+  await expectRecap();
 });

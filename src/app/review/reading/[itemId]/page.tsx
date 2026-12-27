@@ -36,6 +36,25 @@ export default async function ReadingRetestPage({
   const backHref = plannedReview ? `/review?taskId=${encodeURIComponent(plannedReview.task.id)}` : taskId === undefined ? "/review" : "/today";
   const backLabel = plannedReview ? "回到今日复做" : taskId === undefined ? "回到复习队列" : "回到今日计划";
 
+  if (exercise.status === "ready") {
+    return (
+      <RetestExercise
+        key={`${exercise.attemptKey}:${plannedReview?.task.id ?? ""}`}
+        attemptKey={exercise.attemptKey}
+        itemId={itemId}
+        taskId={plannedReview?.task.id}
+        progress={plannedReview ? { answered: plannedReview.answered, total: plannedReview.total } : undefined}
+        group={exercise.group}
+        question={exercise.question}
+        label={exercise.label}
+        back={{ href: backHref, label: backLabel }}
+        source={<>
+          <SourceKindBadge kind={exercise.sourceKind} />
+          <VerificationBadge status={exercise.verificationStatus} />
+        </>}
+      />
+    );
+  }
   return (
     <div className="flex flex-col gap-5">
       <Link
@@ -46,34 +65,8 @@ export default async function ReadingRetestPage({
         <ArrowLeft aria-hidden="true" className="size-4" /> {backLabel}
       </Link>
 
-      {exercise.status === "ready" ? (
-        <>
-          <PageHeader
-            title={plannedReview ? "今日阅读复做" : "阅读错题复做"}
-            lead={exercise.label}
-            aside={
-              <div className="flex flex-wrap gap-2">
-                <SourceKindBadge kind={exercise.sourceKind} />
-                <VerificationBadge status={exercise.verificationStatus} />
-              </div>
-            }
-          />
-          <RetestExercise
-            key={`${exercise.attemptKey}:${plannedReview?.task.id ?? ""}`}
-            attemptKey={exercise.attemptKey}
-            itemId={itemId}
-            taskId={plannedReview?.task.id}
-            progress={plannedReview ? { answered: plannedReview.answered, total: plannedReview.total } : undefined}
-            group={exercise.group}
-            question={exercise.question}
-          />
-        </>
-      ) : (
-        <>
-          <PageHeader title={taskId === undefined ? "阅读错题复做" : "今日阅读复做"} />
-          <EmptyState title="暂时无法复做这道题" description={exercise.message} />
-        </>
-      )}
+      <PageHeader title={taskId === undefined ? "阅读错题复做" : "今日阅读复做"} />
+      <EmptyState title="暂时无法复做这道题" description={exercise.message} />
     </div>
   );
 }

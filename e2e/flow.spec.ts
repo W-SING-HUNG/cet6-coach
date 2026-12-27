@@ -95,6 +95,39 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expectNoHorizontalOverflow(page, "diagnostic");
 
     // ---------------------------------------------------------------- diagnostic
+    // 先从手机答题卡进入阅读。原文和选项各占一屏，切回时仍在刚读到的位置。
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 667 });
+    await page.getByRole("button", { name: "答题卡" }).click();
+    const picker = page.getByRole("dialog", { name: "答题卡" });
+    const reading = picker.getByRole("button", { name: /题，阅读，未作答/ }).first();
+    await reading.click();
+    const option = page.getByRole("radio").first();
+    await expect(option).toBeInViewport();
+    await option.check();
+    await page.getByRole("button", { name: "标记", exact: true }).click();
+    const material = page.getByRole("region", { name: "阅读材料" });
+    const originalTab = page.getByRole("tab", { name: "查看原文" });
+    await expect(material).toBeHidden();
+    await originalTab.click();
+    await page.getByRole("button", { name: "大字阅读" }).click();
+    const top = await material.evaluate(el => { el.scrollTop = 180; return el.scrollTop; });
+    expect(top).toBeGreaterThan(50);
+    await originalTab.press("ArrowRight");
+    await expect(option).toBeChecked();
+    await originalTab.click();
+    expect(await material.evaluate(el => el.scrollTop)).toBe(top);
+    await page.getByRole("tab", { name: "作答" }).click();
+    await page.getByRole("button", { name: "答题卡" }).click();
+    await expect(picker.getByRole("button", { name: /阅读，已作答，已标记/ })).toHaveCount(1);
+    await expect(picker.getByRole("button", { name: /缺音频/ })).toHaveCount(0);
+    const first = picker.getByRole("button", { name: /^第 1 题，/ });
+    await page.keyboard.press("Home");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(picker).toBeHidden();
+    await page.setViewportSize(desktop);
+
     // 逐题作答直到最后一题。点击 label（真实用户行为）而不是 sr-only 的 radio input。
     for (let guard = 0; guard < 40; guard += 1) {
       const progressText = await page.getByText(/第 \d+ \/ \d+ 题/).first().textContent();
@@ -162,24 +195,7 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expectNoHorizontalOverflow(page, "today");
 
     // ---------------------------------------------------------------- 开始任务
-    /*
-     * ── 本次收敛后这段路径的形态 ──
-     *
-     * 阅读训练现在**不再**走旧执行器：它的任务在 Today 上直接指向
-     * `/practice/papers/{paperId}/train/{sectionId}`（真实真题的 Expert
-     * Training 工作面）。该路径由 `zz-reading-convergence.spec.ts` 专门覆盖，
-     * 包含 使用者 报告的那条精确路径。
-     *
-     * 本节继续覆盖**旧闭环**的完整可用性 —— 写作 / 翻译 / 复习 / 词汇
-     * 仍然走 `/practice/[taskId]`，它们必须不受收敛影响。
-     *
-     * 判据用**任务行上的来源标记**：真实真题阅读任务现在带「真实历年真题」
-     * 徽标，旧闭环任务没有。因此"取第一条不带该徽标的行"精确表达了
-     * 真实意图 —— "旧闭环的任务点进去仍然可以作答并提交"。
-     *
-     * 这比"标题里含写作训练"稳：后者依赖"今天恰好排了写作任务"，
-     * 而那是 planner 按权重与可用时间算出来的结果，不是产品承诺。
-     */
+    // 真题阅读由独立用例覆盖。这里从今日计划进入第一项可作答的词汇或写译任务。
     const legacyRow = page
       .locator("li")
       .filter({ has: page.getByRole("link", { name: "开始" }) })
@@ -189,8 +205,14 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await legacyRow.getByRole("link", { name: "开始" }).click();
     await expect(page).toHaveURL(/\/practice\/[^/]+$/, { timeout: 30_000 });
 
-    if (await hasChoices(page)) {
-      await chooseFirstOptionPerGroup(page);
+    const vocabulary = await hasChoices(page);
+    if (vocabulary) {
+      for (let i = 0; i < 40; i++) {
+        await chooseFirstOptionPerGroup(page);
+        const next = page.getByRole("button", { name: "下一题" });
+        if (!await next.isVisible() || await next.isDisabled()) break;
+        await next.click();
+      }
     } else if (await hasTextarea(page)) {
       await page.locator("textarea").fill(SAMPLE_ESSAY);
     }
@@ -202,10 +224,25 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expect(submitButton).toBeEnabled();
     await submitButton.click();
 
-    // 成功反馈（loading → success 状态链）
-    await expect(page.getByText(/完成得不错|已经记录，继续加强/)).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText("反馈")).toBeVisible();
-    await expect(page.getByText("本地规则评分").first()).toBeVisible();
+    const feedback = page.getByRole("region", { name: "练习反馈" });
+    await expect(feedback.getByRole("heading", { name: "反馈" })).toBeVisible({ timeout: 60_000 });
+    if (vocabulary) {
+      await expect(feedback).toContainText("本地规则评分");
+      await expect(feedback).toContainText(/实际作答 [1-9]\d* 题/);
+      const chosen = page.getByText(/你选了/);
+      const selectedWord = await chosen.innerText();
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "词汇复盘" })).toBeVisible();
+      await expect(chosen).toHaveText(selectedWord);
+      await expect(submitButton).toHaveCount(0);
+    } else {
+      await expect(feedback).toContainText("自查材料 · 待复核");
+      await expect(feedback).toContainText(/\d+ 词/);
+      await expect(feedback).not.toContainText("%");
+      const check = page.getByRole("region", { name: "对照自查" });
+      await expect(check.getByText(SAMPLE_ESSAY, { exact: true })).toBeVisible();
+      await expect(check.getByRole("button", { name: "下载原稿" })).toBeEnabled();
+    }
 
     await shot(page, "flow-06-feedback");
     await expectNoHorizontalOverflow(page, "feedback");

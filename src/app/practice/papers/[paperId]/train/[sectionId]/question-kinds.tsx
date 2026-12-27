@@ -1,29 +1,10 @@
 "use client";
 
-import styles from "@/app/practice/exercise.module.css";
-
-import { Check, Eraser, Quote, Undo2 } from "lucide-react";
-import { cn } from "@/lib/client-utils";
+import { Eraser, Quote } from "lucide-react";
+import { AnswerBank, AnswerChoice, AnswerTile } from "@/components/exercise/answer-choice";
 import type { TrainingQuestionView } from "@/services/expert-training";
 
-/**
- * 三种阅读题型的作答面板。
- *
- * ── 为什么不共用一个通用 QuestionCard ──
- * 三种题型的**作答动作**在结构上不同：
- *   · 仔细阅读   —— 在 4 个选项里选一个（还要能划掉干扰项）
- *   · 长篇阅读   —— 在 A–O 里定位一个段落（答案是一个标号）
- *   · 选词填空   —— 从 15 个词里选一个填进某个空（词不重复使用）
- * 用同一个通用控件表达这三种，必然要么给阅读题塞一个多余的输入框，
- * 要么给选词填空丢掉"词库"这个真实结构。CET-6 的题型差异是**真实差异**，
- * 不是外观差异。
- *
- * ── 统一的作答语义 ──
- * 三者都遵守同一条边界规则（来自域层 `commitAnswer`）：
- * **离散选择以点击为提交边界**，因此 A→B 会被正确记为"改过答案"，
- * 而首次选择不会。打字不存在于此（全部改为点选了）。
- */
-
+// Preserve the question-specific transitions. Only the option controls are shared.
 interface PanelBase {
   question: TrainingQuestionView;
   value: string | null;
@@ -51,114 +32,25 @@ export function CarefulReadingPanel({
   return (
     <div>
       {question.stem ? (
-        <p lang="en" className="text-base leading-relaxed font-medium text-content [overflow-wrap:anywhere] sm:text-[17px]">{question.stem}</p>
+        <p id="reading-prompt" lang="en" className="question-stem">{question.stem}</p>
       ) : null}
-
-      <fieldset className="mt-4 flex min-w-0 flex-col gap-2.5" disabled={disabled}>
+      <fieldset className="mt-4 min-w-0 space-y-2.5" disabled={disabled} aria-describedby={question.stem ? "reading-prompt" : undefined}>
         <legend className="sr-only">选择一个答案</legend>
-
-        {question.options.map((option) => {
-          const selected = value === option.id;
-          const isEliminated = eliminated.includes(option.id);
-
-          return (
-            <div key={option.id} className="flex items-stretch gap-1.5">
-              {/*
-                选项本体是 <label> + 真实 radio input。
-                input 为 sr-only（视觉隐藏、保留键盘与读屏语义），
-                用户点击的是 label —— 这既是无障碍正解，也让 E2E 能按真实交互点 label。
-              */}
-              <label
-                className={cn(
-                  styles.choice,
-                  "flex min-h-12 min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-md border px-3 py-3 text-[15px] leading-relaxed",
-                  selected
-                    ? "border-accent bg-accent-soft text-content"
-                    : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:bg-surface",
-                  isEliminated && !selected && "border-edge bg-surface",
-                  disabled && "cursor-not-allowed opacity-70",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`q-${question.id}`}
-                  value={option.id}
-                  checked={selected}
-                  // 离散选项：点击**本身**就是提交边界（先写值，再立即提交）
-                  onChange={() => {
-                    onChoose(question.id, option.id);
-                    onCommit(question.id, option.id);
-                  }}
-                  className="sr-only"
-                />
-                <span
-                  aria-hidden
-                  className={cn(
-                    styles.badge,
-                    "grid size-6 shrink-0 place-items-center rounded-full border text-[13px] font-semibold transition-colors",
-                    selected
-                      ? "border-accent bg-accent text-surface-raised"
-                      : "border-edge-strong text-content-faint",
-                  )}
-                >
-                  {selected ? <Check className="size-4" strokeWidth={3} /> : option.id.toUpperCase()}
-                </span>
-
-                <span
-                  className={cn(
-                    "min-w-0 transition-colors",
-                    // 被排除的选项：划掉并后退，但**仍然可读**
-                    // —— 学习者经常要把它恢复回来
-                    isEliminated && !selected && "text-strike line-through",
-                  )}
-                >
-                  {option.label}
-                </span>
-              </label>
-
-              {/*
-                排除按钮刻意放在 label **外面**：
-                放进 label 内部会让"点排除"同时触发选项选中 —— 而排除
-                **不应改变已选答案**（它只是"我不想选它"）。
-
-                键盘可达性：它是真实的 <button>，因此 Tab 可达、Enter/Space 可触发。
-                Bluebook 用独立模式 + 专属快捷键把"排除"与"选择"在输入层隔开；
-                点击目标分离是同一意图在 Web 上的等价做法 —— 两者都不会误触对方。
-                学习者的实际动作路径也更短：不必先切模式。
-              */}
-              <button
-                type="button"
-                onClick={() => onToggleElimination(option.id)}
-                disabled={disabled}
-                aria-pressed={isEliminated}
-                aria-label={
-                  isEliminated
-                    ? `恢复选项 ${option.id.toUpperCase()}`
-                    : `排除选项 ${option.id.toUpperCase()}`
-                }
-                title={isEliminated ? "恢复这个选项" : "划掉这个选项（不影响你已选的答案）"}
-                className={cn(
-                  /*
-                   * 触摸目标 ≥44×44。
-                   * 用 `min-h-11 w-11`（2.75rem = 44px）而不是放大图标 ——
-                   * 视觉仍紧凑，命中区域变大。它与选项 label 之间仍有 6px
-                   * 间距，因此不会与"选择答案"互相误触。
-                   */
-                  "grid min-h-11 w-11 shrink-0 place-items-center rounded-md border transition-colors disabled:opacity-50",
-                  isEliminated
-                    ? "border-warn/40 bg-warn-soft text-warn"
-                    : "border-edge-strong bg-surface-raised text-content-faint hover:border-content-faint hover:text-content-soft",
-                )}
-              >
-                {isEliminated ? <Undo2 className="size-4" /> : <Eraser className="size-4" />}
-              </button>
-            </div>
-          );
-        })}
+        {question.options.map((option) => (
+          <AnswerChoice key={option.id} letter={option.id.toUpperCase()} text={option.label} lang="en"
+            radio={{ name: `q-${question.id}`, value: option.id, selected: value === option.id }}
+            disabled={disabled}
+            onChoose={() => {
+              onChoose(question.id, option.id);
+              onCommit(question.id, option.id);
+            }}
+            elimination={{ active: eliminated.includes(option.id), toggle: () => onToggleElimination(option.id) }}
+          />
+        ))}
       </fieldset>
-
-      <p className="mt-3 text-[12px] leading-relaxed text-content-faint">
-        点橡皮擦可划掉选项，再点一次恢复。划掉不会更改答案，也不计入改答。
+      <p className="mt-3 flex items-start gap-2 text-[13px] leading-relaxed text-content-soft">
+        <Eraser aria-hidden className="mt-0.5 size-4 shrink-0" />
+        点橡皮擦可划掉或恢复选项，已选答案不变。
       </p>
     </div>
   );
@@ -182,7 +74,7 @@ export function MatchingPanel({
 }) {
   return (
     <div>
-      <p lang="en" className="flex gap-2.5 text-base leading-relaxed text-content [overflow-wrap:anywhere]">
+      <p lang="en" className="question-stem flex gap-2.5">
         <Quote className="mt-1 size-4 shrink-0 text-accent" />
         <span className="min-w-0">{question.statement}</span>
       </p>
@@ -198,38 +90,17 @@ export function MatchingPanel({
       */}
       <fieldset className="mt-2.5" disabled={disabled}>
         <legend className="sr-only">选择这句话所在的段落标号</legend>
-        <ul className="flex flex-wrap gap-1.5">
-          {paragraphLabels.map((label) => {
-            const selected = value?.toUpperCase() === label.toUpperCase();
-            return (
-              <li key={label}>
-                <label
-                  className={cn(
-                    styles.choice,
-                    "grid size-11 cursor-pointer place-items-center rounded-md border text-[15px] font-semibold transition-colors",
-                    selected
-                      ? "border-accent bg-accent text-surface-raised"
-                      : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:bg-surface hover:text-content",
-                    disabled && "cursor-not-allowed opacity-70",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`q-${question.id}`}
-                    value={label}
-                    checked={selected}
-                    onChange={() => {
-                      onChoose(question.id, label);
-                      onCommit(question.id, label);
-                    }}
-                    className="sr-only"
-                  />
-                  {label}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
+        <AnswerBank paragraphs>
+          {paragraphLabels.map((label) => (
+            <AnswerTile key={label} text={label} paragraph disabled={disabled}
+              radio={{ name: `q-${question.id}`, value: label, selected: value?.toUpperCase() === label.toUpperCase() }}
+              onChoose={() => {
+                onChoose(question.id, label);
+                onCommit(question.id, label);
+              }}
+            />
+          ))}
+        </AnswerBank>
       </fieldset>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -301,9 +172,7 @@ export function BankedClozePanel({
       </div>
 
       <p className="mt-1.5 text-[12px] leading-relaxed text-content-faint">
-        词库共 {wordBank.length} 个词，每个词至多使用一次。
-        点一个已被其它空占用的词，会把它<em className="font-medium not-italic text-content-soft">移过来</em>
-        （原来的空会被清空）。
+        词库共 {wordBank.length} 个词，每词限用一次。点已用词会把它移到这里，原空将清空。
       </p>
 
       {/*
@@ -313,46 +182,15 @@ export function BankedClozePanel({
       */}
       <fieldset className="mt-3" disabled={disabled}>
         <legend className="sr-only">选择要填入第 {question.blankId} 空的词</legend>
-        <ul className="flex flex-wrap gap-1.5">
-          {wordBank.map((word) => {
-            const isSelected = selected.toLowerCase() === word.toLowerCase();
-            const usedByOther = usedElsewhere.some(
-              (other) => other.toLowerCase() === word.toLowerCase(),
-            );
-
-            return (
-              <li key={word} className="max-w-full">
-                <label
-                  className={cn(
-                    styles.choice,
-                    "inline-flex min-h-11 max-w-full cursor-pointer items-center rounded-md border px-2.5 text-[14px] font-medium",
-                    isSelected
-                      ? "border-accent bg-accent text-surface-raised"
-                      : usedByOther
-                        ? // 已被其它空占用：仍然可点（点击即转移），但明显退后
-                          "border-edge bg-surface text-content-faint hover:border-content-faint"
-                        : "border-edge-strong bg-surface-raised text-content-soft hover:border-content-faint hover:bg-surface hover:text-content",
-                    disabled && "cursor-not-allowed opacity-70",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`q-${question.id}`}
-                    value={word}
-                    checked={isSelected}
-                    // 单次原子分配：跨空转移由 hook 在一次状态写入内完成
-                    onChange={() => onAssign(word)}
-                    className="sr-only"
-                  />
-                  {word}
-                  {usedByOther ? (
-                    <span className="ml-1.5 text-[10px] text-content-faint">已用于其它空</span>
-                  ) : null}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
+        <AnswerBank>
+          {wordBank.map((word) => (
+            <AnswerTile key={word} text={word} disabled={disabled}
+              radio={{ name: `q-${question.id}`, value: word, selected: selected.toLowerCase() === word.toLowerCase() }}
+              inUse={usedElsewhere.some(other => other.toLowerCase() === word.toLowerCase())}
+              onChoose={() => onAssign(word)}
+            />
+          ))}
+        </AnswerBank>
       </fieldset>
 
       <div className="mt-3 flex flex-wrap items-center gap-3">

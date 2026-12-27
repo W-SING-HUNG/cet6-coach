@@ -39,7 +39,8 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
         const next = task.id === nextTaskId;
         const showReason = task.carryover || task.paused || task.isReadingRetest || task.kind === "review"
           || task.status === "in_progress" || task.canonicalDuplicate || !task.contentReady || skipped;
-        const SkillIcon = task.drillId === "recall" ? Brain : task.drillId === "correction" ? ClipboardCheck
+        const vocabulary = task.drillId === "recall" || task.kind === "vocabulary_recall";
+        const SkillIcon = vocabulary ? Brain : task.drillId === "correction" ? ClipboardCheck
           : task.skill === "reading" ? BookOpen : task.skill === "listening" ? Headphones
           : task.skill === "writing" ? PenLine : Languages;
         const Icon = task.paused ? PauseCircle : complete ? CheckCircle2 : task.contentReady || skipped ? SkillIcon : Lock;
@@ -55,7 +56,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
               !complete && task.contentReady && !skipped && !task.canonicalDuplicate && "focus-within:bg-accent-soft/60 hover:bg-accent-soft/60",
             )}
           >
-            <span className="track-glyph task-icon" data-track={task.drillId === "recall" ? "vocabulary" : task.skill} aria-hidden>
+            <span className="track-glyph task-icon" data-track={vocabulary ? "vocabulary" : task.skill} aria-hidden>
               <Icon className="size-5" />
             </span>
 
@@ -65,7 +66,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
                   {task.title}
                 </p>
                 {!complete && !skipped ? <PriorityTag priority={task.priority} /> : null}
-                <span className="text-[11px] text-content-faint">{task.kind === "guided_drill" ? "自备材料" : SKILL_LABELS[task.skill]}</span>
+                <span className="text-[11px] text-content-faint">{task.kind === "guided_drill" ? "自备材料" : vocabulary ? "词汇" : SKILL_LABELS[task.skill]}</span>
                 {task.isRealPaperReading ? (
                   <span className="rounded-sm border border-accent/20 bg-accent-soft px-1.5 py-px text-[11px] font-medium text-accent">
                     真实历年真题
@@ -116,8 +117,8 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
             </div>
 
             <div className="shrink-0 self-center">
-              {complete && task.kind === "guided_drill" ? (
-                <Link className="inline-flex min-h-10 items-center text-[13px] font-medium text-accent hover:underline"
+              {complete && (task.kind === "guided_drill" || task.kind === "vocabulary_recall") ? (
+                <Link className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent hover:underline"
                   href={task.href}>{task.paused ? "查看停点" : "回看记录"}</Link>
               ) : complete ? (
                 <span className="rounded-sm bg-succ/10 px-2 py-1 text-xs font-medium text-succ">

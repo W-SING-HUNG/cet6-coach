@@ -1,0 +1,172 @@
+.row, .tile {
+  --letter: 1.875rem;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-edge-strong);
+  border-radius: 12px;
+  color: var(--color-content);
+  scroll-margin-block: 8rem;
+  transition: border-color .15s, background-color .15s, box-shadow .15s;
+}
+.row {
+  display: flex;
+  align-items: stretch;
+}
+.option, .tile {
+  position: relative;
+  cursor: pointer;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.option {
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--letter) minmax(0,1fr);
+  gap: .8rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 3.5rem;
+  padding: .75rem 2.3rem .75rem .875rem;
+  border-radius: inherit;
+}
+.row:has(.erase) .option { padding-right: .25rem; }
+/* With an eraser on the right, keep the selected mark beside the letter. */
+.row:has(.erase) .check {
+  color: white;
+  background: var(--color-accent);
+  border-radius: 50%;
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  box-shadow: 0 0 0 2px var(--color-surface-raised);
+  top: calc(var(--letter) + .125rem);
+  left: calc(var(--letter) + .25rem);
+  pointer-events: none;
+}
+.letter {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  height: var(--letter);
+  font: 650 .875rem/1 var(--font-sans);
+  color: var(--color-content-soft);
+  border-radius: 9px;
+  background: var(--color-surface-sunken);
+  transition: color .15s, background-color .15s;
+}
+.option > span:nth-of-type(2) { padding-block: .125rem; }
+.check { position: absolute; right: .85rem; color: var(--color-accent); }
+.erase {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 0 11px 11px 0;
+  color: var(--color-content-faint);
+}
+.erase::before {
+  content: "";
+  position: absolute;
+  background: var(--color-edge);
+  top: calc(50% - .75rem);
+  left: 0;
+  height: 1.5rem;
+  width: 1px;
+}
+.erase[aria-pressed=true] { color: var(--color-warn); background: var(--color-warn-soft); }
+.row[data-crossed=true] { color: var(--color-content-faint); background: var(--color-surface); }
+.row[data-chosen=true] {
+  border-color: var(--color-accent);
+  background: #ecf7f1;
+  box-shadow: inset 0 0 0 .5px var(--color-accent);
+}
+.row[data-chosen=true] .letter, .tile[data-chosen=true] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: white;
+}
+.tile {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 .375rem;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: .35rem .675rem;
+  font-size: .9375rem;
+  font-weight: 550;
+  border-radius: 10px;
+}
+.tile[data-paragraph=true] { font-weight: 650; }
+.bank {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.375rem), 1fr));
+  gap: .5rem;
+}
+.bank[data-paragraph=true] { grid-template-columns: repeat(5, minmax(0,1fr)); }
+.tile[data-used=true] { color: var(--color-content-faint); background: var(--color-surface); }
+.tile small { font-size: .75rem; }
+.tile[data-chosen=true]::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 4px;
+  right: 4px;
+  bottom: 6px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(-45deg);
+}
+.option input, .tile input {
+  position: absolute;
+  opacity: 0;
+  width: var(--letter);
+  height: var(--letter);
+  cursor: inherit;
+}
+.option input { inset: .75rem auto auto .875rem; }
+.option:has(input:focus-visible), .option:focus-visible, .tile:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.option:disabled, :is(.option, .tile):has(input:disabled) { cursor: not-allowed; }
+@media (hover: hover) {
+  .row[data-chosen=false]:has(.option:hover):not(:has(:disabled)),
+  .tile[data-chosen=false]:hover:not(:has(:disabled)) {
+    border-color: var(--color-accent);
+    background-color: #f6faf7;
+  }
+  .erase:hover:enabled { background: var(--color-surface-sunken); color: var(--color-accent); }
+}
+@media (max-width: 639px) {
+  .row { --letter: 1.65rem; }
+  .option { min-height: 3.125rem; font-size: .96875rem; padding: .65rem 1.875rem .65rem .625rem; gap: .6rem; }
+  .option input { top: .65rem; left: .625rem; }
+  .letter { border-radius: 8px; font-size: .8125rem; }
+  .check { right: .625rem; }
+  .row:has(.erase) .option {
+    padding: .5rem .25rem .5rem .5rem;
+    gap: .52rem;
+    font-size: .9375rem;
+    line-height: 1.45;
+  }
+  .row:has(.erase) .option > span:nth-of-type(2) { padding-block: 0; }
+  .row:has(.erase) .option input { top: .5rem; left: .5rem; }
+  .row:has(.erase) .check { top: calc(var(--letter) - .125rem); left: calc(var(--letter) - .125rem); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row:has(:focus) [type=radio]:checked + .letter { animation: choose .2s ease-out; }
+  .tile:active, .option:active { transform: scale(.992); }
+}
+@keyframes choose { from { transform: scale(.9); } 55% { transform: scale(1.075); } }
+@media (forced-colors: active) {
+  .row[data-chosen=true], .tile[data-chosen=true] { outline: 2px solid Highlight; outline-offset: -4px; }
+  .row[data-chosen=true] .letter { border: 2px solid Highlight; }
+  .erase[aria-pressed=true] { outline: 1px dashed; }
+}

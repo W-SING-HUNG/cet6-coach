@@ -189,6 +189,9 @@ export async function choosePracticeOnWeeklyRest(page: Page) {
   if (!await page.getByRole("heading", { name: "今天休息" }).isVisible()) return;
   await expect(page.getByText("下一步", { exact: true })).toHaveCount(0);
   await page.getByText("今天想学一会儿", { exact: true }).click();
-  await page.getByRole("button", { name: "90 分钟", exact: true }).click();
+  const settings = page.getByRole("complementary", { name: "今日时间设置" });
+  await expect(settings.getByRole("slider", { name: "调整今天可用的分钟数" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "调整今日时间" })).toHaveCount(0);
+  await settings.getByRole("button", { name: "90 分钟", exact: true }).click();
   await expect(page.getByRole("heading", { name: "今天休息" })).toHaveCount(0);
 }

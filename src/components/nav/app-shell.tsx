@@ -93,6 +93,7 @@ export function AppShell({ children, member, lessons }: {
   }
   const shell = shellKindOf(pathname);
   const diagnostic = pathname.startsWith("/diagnostic");
+  const diagnosticSummary = diagnostic && pathname !== "/diagnostic";
   const setup = pathname === "/onboarding";
   const training = (/^\/practice\/[^/]+$/.test(pathname) && !["/practice/coach", "/practice/courses", "/practice/papers"].includes(pathname))
     || pathname.startsWith("/review/reading/") || pathname.startsWith("/practice/coach/");
@@ -130,8 +131,8 @@ export function AppShell({ children, member, lessons }: {
         </header>
       )}
       {showNav && <ActiveClock />}
-      {member && (setup || diagnostic) && <Link className="member-setup-link" href="/account">我的账号</Link>}
-      {diagnostic && <div className={cn("flex justify-center pt-5 sm:pt-7", member && "member-diagnostic-brand")}><Brand /></div>}
+      {member && (setup || diagnosticSummary) && <Link className="member-setup-link" href="/account">我的账号</Link>}
+      {diagnosticSummary && <div className={cn("flex justify-center pt-5 sm:pt-7", member && "member-diagnostic-brand")}><Brand /></div>}
       <main id="main" className={cn("app-canvas flex-1", shell === "immersive" && "min-h-0")}>
         {children}
       </main>

@@ -182,6 +182,7 @@ export interface RecordRepository {
     note: string;
   }>;
   listRecentAttempts(profileId: string, limit: number): AnswerAttempt[];
+  listTaskAttempts(profileId: string, taskId: string): AnswerAttempt[];
   /** 按日期聚合最近 N 天的学习分钟数与完成任务数。 */
   getActivity(profileId: string, days: number, today: ISODate): Array<{
     date: ISODate;

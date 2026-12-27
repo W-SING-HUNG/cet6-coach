@@ -10,6 +10,8 @@ import { getResumeOffer } from "@/services/resume-drill";
 import { getOnboardingState } from "@/services/onboarding";
 import { newNoteLimit } from "@/services/drill-reminders";
 import { drillReminders, getActiveGuidedDrill } from "@/services/guided-drill";
+import { reviewItemView } from "@/services/review-deck";
+import { getVocabularyRecap } from "@/services/vocabulary-recap";
 import { getTaskDetail, getTaskReviewItems, resolveLegacyReadingTask } from "@/services/practice";
 import { Notice } from "@/components/ui/states";
 import { GuidedDrill, GuidedRecap } from "./guided-drill";
@@ -79,36 +81,26 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
   }
 
   const contentView = getContentView(detail);
-  const dueItems = getTaskReviewItems(repos, profileId, detail.task, todayISO())
-    .map((item) => ({ id: item.id, prompt: item.prompt, skill: item.skill, dueOn: item.dueOn }));
+  const dueItems = contentView.kind === "review" && detail.task.status !== "completed"
+    ? getTaskReviewItems(repos, profileId, detail.task, todayISO()).map(reviewItemView) : [];
 
   return (
-    <div className={detail.task.kind === "writing_drill" || detail.task.kind === "translation_drill"
-      ? "mx-auto w-full max-w-6xl" : "mx-auto w-full max-w-3xl"}>
-      <Link
-        href="/today"
-        className="mb-3 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-content-soft transition-colors hover:text-accent"
-      >
-        <ArrowLeft className="size-3.5" />
-        返回今日计划
-      </Link>
-
-      <TaskRunner
-        task={{
-          id: detail.task.id,
-          title: detail.task.title,
-          kind: detail.task.kind,
-          skill: detail.task.skill,
-          priority: detail.task.priority,
-          rationale: detail.task.rationale,
-          estimatedMinutes: detail.task.estimatedMinutes,
-          status: detail.task.status,
-        }}
-        content={contentView}
-        unavailableReason={detail.unavailableReason}
-        dueItems={dueItems}
-      />
-    </div>
+    <TaskRunner key={detail.task.id}
+      task={{
+        id: detail.task.id,
+        title: detail.task.title,
+        kind: detail.task.kind,
+        skill: detail.task.skill,
+        priority: detail.task.priority,
+        rationale: detail.task.rationale,
+        estimatedMinutes: detail.task.estimatedMinutes,
+        status: detail.task.status,
+      }}
+      content={contentView}
+      recap={getVocabularyRecap(repos, profileId, detail)}
+      unavailableReason={detail.unavailableReason}
+      dueItems={dueItems}
+    />
   );
 }
 

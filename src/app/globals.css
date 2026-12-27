@@ -439,3 +439,51 @@
   .coach-panel.rounded-lg { border-radius: 16px; }
 }
 [data-shell="focused"].setup-shell .app-canvas { max-width: none; padding: 0; }
+
+/* Focused exercises provide their own toolbar and reading widths. */
+[data-shell] .app-canvas:has(> .exercise-view) {
+  max-width: none;
+  padding: 0;
+}
+
+.exercise-view {
+  --exercise-bar: 4.25rem;
+  --exercise-width: 68rem;
+  min-height: 100dvh;
+  background: #f4f6f3;
+}
+
+.question-stem {
+  font-size: clamp(1.0625rem, 1.33vw, 1.1875rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  color: var(--color-content);
+}
+@media (max-width: 639px) {
+  .exercise-view { --exercise-bar: 3.5rem; }
+}
+.exercise-prompt {
+  font-size: 1.125rem;
+  font-weight: 550;
+  line-height: 1.65;
+  color: var(--color-content);
+  overflow-wrap: anywhere;
+}
+.exercise-prompt:lang(en) {
+  font-family: var(--font-reading);
+  font-size: clamp(1.3125rem, 1.9vw, 1.625rem);
+  font-weight: 500;
+  line-height: 1.55;
+}
+.exercise-note {
+  margin-top: 1.15rem;
+  border-top: 1px solid var(--color-edge);
+  padding-top: 1.1rem;
+  font-size: .8125rem;
+  line-height: 1.75;
+  color: var(--color-content-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .question-body { animation: reveal .18s ease-out; }
+}

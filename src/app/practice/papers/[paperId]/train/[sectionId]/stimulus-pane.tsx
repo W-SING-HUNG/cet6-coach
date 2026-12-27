@@ -80,7 +80,7 @@ export function StimulusPane({
 
       {!hasMaterial ? (
         <p className="mt-4 text-[13px] leading-relaxed text-content-faint">
-          这一组材料在内容包中为空。这不是界面问题 —— 题面本身仍然可以作答。
+          未找到本组原文。请返回试卷核对材料，或对照纸质原文作答。
         </p>
       ) : null}
 
@@ -134,7 +134,9 @@ function MaterialHeading({
         两者都只陈述"该怎么做"，不做任何内容改写。
       */}
       <p className="mt-1 text-sm leading-relaxed text-content-soft">
-        {group.instructions ?? "按真题原样作答。下文的材料与题目都来自这份试卷本身，未做任何改写。"}
+        {group.instructions ?? (group.paragraphs ? "按真题原样作答，为每条陈述找到对应段落。" :
+          group.wordBank ? "按真题原样作答，从词库中选择合适的词填入空白处。" :
+          "按真题原样作答，选择有原文依据的一项。")}
       </p>
     </div>
   );
@@ -222,11 +224,11 @@ function LabeledParagraphs({
         <li key={paragraph.label} id={`para-${paragraph.label}`} className="flex gap-3 scroll-mt-4">
           <span
             aria-hidden
-            className="tabular sticky top-0 h-fit shrink-0 rounded-sm border border-accent/15 bg-accent-soft px-2 py-0.5 text-[13px] font-semibold text-accent"
+            className="tabular sticky top-[calc(var(--workspace-header-height,0px)+4.5rem)] h-fit lg:top-0 shrink-0 rounded-sm border border-accent/15 bg-accent-soft px-2 py-0.5 text-[13px] font-semibold text-accent"
           >
             {paragraph.label}
           </span>
-          <p lang="en" className={cn("prose-reading min-w-0 text-content", enlarged && "text-xl leading-[1.85]")}>
+          <p lang="en" className={cn("prose-reading relative min-w-0 text-content", enlarged && "text-xl leading-[1.85]")}>
             <span className="sr-only">段落 {paragraph.label}：</span>
             {paragraph.text}
           </p>

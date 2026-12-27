@@ -758,6 +758,13 @@ class SqliteRecordRepository implements RecordRepository {
     ).map(mapAttempt);
   }
 
+  listTaskAttempts(profileId: string, taskId: string): AnswerAttempt[] {
+    return allRows(this.db,
+      "SELECT * FROM answer_attempt WHERE profile_id = ? AND task_id = ?",
+      [profileId, taskId],
+    ).map(mapAttempt);
+  }
+
   getSessionForTask(profileId: string, taskId: string): StudySession | null {
     const row = firstRow(this.db,
       "SELECT * FROM study_session WHERE profile_id = ? AND task_id = ? ORDER BY finished_at DESC LIMIT 1",
