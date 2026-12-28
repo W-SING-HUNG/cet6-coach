@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { Ridgeline } from "@/components/nav/ridgeline";
 import { Brand } from "@/components/nav/brand";
 import { Button } from "@/components/ui/button";
 import { ProgressFill } from "@/components/ui/progress-fill";
@@ -7,11 +8,11 @@ import { cn } from "@/lib/client-utils";
 import type { ReactNode } from "react";
 import styles from "./workspace.module.css";
 
-export function ExerciseBar({ title, back, children, status }: {
+export function ExerciseBar({ title, back, children, progress }: {
   title: string;
   back?: { href: string; label: string; onLeave?: () => void };
   children?: ReactNode;
-  status?: ReactNode;
+  progress?: Progress;
 }) {
   return (
     <header className={styles.bar}>
@@ -27,7 +28,7 @@ export function ExerciseBar({ title, back, children, status }: {
         <h1>{title}</h1>
         <div className={cn(styles.tools, "reading-controls")}>{children}</div>
       </div>
-      {status}
+      {progress && <ExerciseProgress {...progress} />}
     </header>
   );
 }
@@ -47,19 +48,17 @@ export function QuestionHeading({ children, meta }: { children: ReactNode; meta?
   return <div className={styles.heading}>{children}{meta && <div className={styles.meta}>{meta}</div>}</div>;
 }
 
-/** Visual identity stays in the margin, away from the material and controls. */
-function SummitRange() {
+type Progress = { value: number; total: number; compact?: boolean };
+
+/** Keep progress tied to the count of answers even when a learner jumps between questions. */
+function ExerciseProgress({ value, total, compact }: Progress) {
+  if (total < 1) return null;
   return (
-    <svg aria-hidden className={styles.range} viewBox="0 0 180 95" fill="none">
-      <circle cx="123" cy="33" r="18" fill="#ffcf8b" />
-      <path fill="#ccdfd5" d="m6 95 48-45 23 8 24-16 22 10 26-20 31 11v52Z" />
-      <path fill="#99bdac" d="m9 95 52-44 11-3 23-27 13 16 7 2 38 37 27-17v36Z" />
-      <path fill="#f6fbf5" d="m49 62 13-11 10-3 23-27-7 17-6 3-9 15-7-3Zm46-41 13 16 7 2 22 21-22-13-6-3 2 9-12-16Z" />
-      <path fill="#629783" d="m53 95 30-25 10-1 11-17 13 15 10 3 20-3 33-23v51Z" />
-      <path fill="#306a5b" d="m97 95 14-16 8-3 12-10 13 6 12-6 24-10v39Z" />
-      <path fill="#164e43" d="m117 95 13-10 20 1 14-9 16-5v23Z" />
-      <path d="m55 18 5 2 5-5m-23 9 5 2 3-3m19 8 4 1 3-3" stroke="#709683" strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
+    <div className={cn(styles.track, compact && styles.compactTrack)}
+      role="progressbar" aria-label="本组作答进度" aria-valuemin={0}
+      aria-valuemax={total} aria-valuenow={value} aria-valuetext={`已完成 ${value} / ${total} 题`}>
+      <ProgressFill value={value} total={total} />
+    </div>
   );
 }
 
@@ -70,8 +69,8 @@ export function SidePanel({ title, status, children, value, total }: {
     <div className={styles.panelTitle}>
       <h2>{title}</h2>
       <div className="tabular text-sm text-content-soft">{status}</div>
-      <SummitRange />
-      <div aria-hidden className={styles.track}><ProgressFill value={value} total={total} /></div>
+      <Ridgeline className={styles.range} />
+      <ExerciseProgress value={value} total={total} />
     </div>
     <div className={styles.panelBody}>{children}</div>
   </section>;

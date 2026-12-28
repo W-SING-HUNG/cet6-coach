@@ -6,7 +6,6 @@ import { IncompleteDialog } from "@/components/exercise/incomplete-dialog";
 import { FlagButton, QuestionMap, QuestionPicker } from "@/components/exercise/question-map";
 import { ExerciseLayout, QuestionActions, QuestionHeading, QuestionSheet } from "@/components/exercise/workspace";
 import { Button } from "@/components/ui/button";
-import { ProgressFill } from "@/components/ui/progress-fill";
 import type { ContentView } from "./content-view";
 
 export function VocabularyExercise({ content, choices, onChoose, disabled, submit, canSubmit, busy, note, children }: {
@@ -78,12 +77,9 @@ export function VocabularyExercise({ content, choices, onChoose, disabled, submi
             ))}
           </fieldset>
         </div>
-        <div className="mt-4 flex items-center gap-3 min-[960px]:hidden">
-          <div className="h-1 grow overflow-hidden rounded-full bg-surface-sunken" aria-hidden>
-            <ProgressFill value={answered} total={total} />
-          </div>
-          <span role="status" className="tabular text-[13px] text-content-soft">已答 {answered}/{total}</span>
-        </div>
+        <p role="status" className="tabular mt-3 text-right text-[13px] text-content-soft min-[960px]:hidden">
+          已答 {answered}/{total}
+        </p>
         {children}
 
         <QuestionActions {...navigation} total={total} last={submitButton}>

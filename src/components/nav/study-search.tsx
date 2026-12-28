@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, CornerDownLeft, Search, X } from "lucide-react";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
@@ -23,8 +23,12 @@ const destinations = [
   ["使用说明", "/settings#study-help", "设置 数据 备份 存储 批改"],
 ];
 
+const subscribe = () => () => {};
+const keyboardLabel = () => /Mac|iPad|iPhone/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+
 export function StudySearch({ lessons }: { lessons: LessonIndex }) {
   const [open, setOpen] = useState(false);
+  const shortcut = useSyncExternalStore(subscribe, keyboardLabel, () => "Ctrl K");
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   function toggle(next: boolean) {
@@ -62,7 +66,7 @@ export function StudySearch({ lessons }: { lessons: LessonIndex }) {
   return (
     <StudyDialog open={open} onOpenChange={toggle} trigger={
       <button className="search-trigger" aria-label="查找功能和短课" aria-keyshortcuts="Control+k Meta+k">
-        <Search aria-hidden size={18} /><span>快速查找</span><kbd>⌘ / Ctrl K</kbd>
+        <Search aria-hidden size={18} /><span>快速查找</span><kbd>{shortcut}</kbd>
       </button>
     }>
       <StudyDialogTitle className="sr-only">查找功能和短课</StudyDialogTitle>

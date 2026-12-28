@@ -24,8 +24,8 @@ const buttonStyles = cva(
         danger: "border border-danger/40 text-danger hover:bg-danger-soft",
       },
       size: {
-        sm: "min-h-9 rounded-sm px-3 py-1.5 text-[13px]",
-        md: "min-h-10 rounded-sm px-4 py-2 text-sm",
+        sm: "min-h-11 sm:min-h-10 rounded-sm px-3 py-1.5 text-[13px]",
+        md: "min-h-11 rounded-sm px-4 py-2 text-sm",
         lg: "min-h-12 rounded-md px-6 py-2.5 text-[15px]",
       },
       block: { true: "w-full", false: "" },

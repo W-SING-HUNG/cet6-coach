@@ -53,8 +53,8 @@
   --pad: clamp(1.5rem, 2.65vw, 2.5rem);
   background: var(--color-surface-raised);
   border: 1px solid var(--color-edge);
-  border-radius: 20px;
-  box-shadow: 0 2px 3px #1f483206, 0 12px 32px -18px #1b453424;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel);
 }
 .sheet {
   padding: 0 var(--pad) var(--pad);
@@ -83,11 +83,20 @@
   position: relative;
   isolation: isolate;
   padding: 1.4rem 1.5rem;
-  background: linear-gradient(112deg,#eaf5ee 4%,#edf5eb 65%,#faf2df);
+  background: linear-gradient(118deg,#10352f,#184d41);
+  color: white;
+  overflow: hidden;
+  --color-content-soft: #e2f1e8;
 }
 .panelTitle h2 { margin-bottom: .3rem; font-size: 1.125rem; font-weight: 650; letter-spacing: -.015em; }
-.range { z-index: -1; position: absolute; right: 0; bottom: 0; width: 53%; }
-.track { position: absolute; bottom: 0; left: 0; width: 100%; height: 4px; background: #d6e6dc; }
+.range { z-index: -1; position: absolute; right: 0; bottom: -10px; width: 63%; mask-image: linear-gradient(90deg, transparent, black 38%); }
+.track { position: absolute; bottom: 0; left: 0; width: 100%; height: 3px; background: #d6e6dc; overflow: hidden; }
+.panelTitle .track { height: 4px; --color-accent: #fbd998; background: #33675b; }
+@media (min-width: 960px) { .compactTrack { display: none; } }
+@media (forced-colors: active) {
+  .track { background: Canvas; }
+  .track > span { background: Highlight; }
+}
 .panelBody { padding: 1.375rem; font-size: .875rem; }
 .step { gap: 10px; font-weight: 550; padding-block: .375rem; color: var(--color-content-soft); }
 .step + .step { margin-top: .375rem; }
@@ -112,7 +121,7 @@
   justify-content: space-between;
   padding: 1.25rem var(--pad) max(1.25rem, env(safe-area-inset-bottom));
   border-top: 1px solid var(--color-edge);
-  border-radius: 0 0 20px 20px;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: var(--color-surface-raised);
 }
 .actions button { min-height: 44px; }
@@ -138,13 +147,14 @@
   .back { margin-right: -.45rem; }
   .tools { gap: .5rem; font-size: .8125rem; }
   .layout { width: calc(100% - 1.5rem); padding: .875rem 0 max(1rem, env(safe-area-inset-bottom)); }
-  .sheet { --pad: 1rem; border-radius: 16px; }
+  .sheet { --pad: 1rem; border-radius: var(--radius-md); }
   .heading { min-height: 3.5rem; gap: .625rem; margin-bottom: 1rem; padding-block: .375rem; }
   .meta { gap: .5rem; }
   .heading h2 { font-size: .9375rem; }
   .actions {
     gap: .25rem;
     margin-top: 1.35rem;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
     padding: .75rem var(--pad) max(.75rem, env(safe-area-inset-bottom));
   }
   .actions button { padding-inline: .625rem; gap: 4px; }

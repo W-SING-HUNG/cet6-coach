@@ -1,6 +1,5 @@
 "use client";
 
-import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -99,9 +98,7 @@ export function RetestExercise({
   return (
     <div className="exercise-view">
       <ExerciseBar title={taskId ? "今日阅读复做" : "阅读错题复做"} back={{ ...back, onLeave: () => { void timer.pause(); } }}
-        status={progress && !result && <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
-          <ProgressFill value={progress.answered} total={progress.total} />
-        </div>}>
+        progress={progress && !result ? { value: progress.answered, total: progress.total } : undefined}>
         {!result && <><span className="hidden sm:inline">预计 2–4 分钟</span><TimerControl timer={timer} /></>}
       </ExerciseBar>
       <ReadingDesk result={!!result} material={<StimulusPane session={{ groups: [group] }} activeQuestion={question} />}>

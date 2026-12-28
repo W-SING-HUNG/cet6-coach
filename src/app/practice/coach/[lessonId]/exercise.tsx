@@ -2,7 +2,6 @@
 
 import { ExerciseBar, ExerciseLayout, QuestionFooter, QuestionHeading, QuestionSheet, SidePanel, StepStatus } from "@/components/exercise/workspace";
 import { AnswerChoice } from "@/components/exercise/answer-choice";
-import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
@@ -206,7 +205,8 @@ export function CoachExercise({ initial }: { initial: CoachView }) {
 
   return (
     <div className="exercise-view">
-      <ExerciseBar title="三分钟短课" back={{ href: "/practice/coach", label: "全部短课" }}>
+      <ExerciseBar title="三分钟短课" progress={{ value: answeredThisRound, total: 2, compact: true }}
+        back={{ href: "/practice/coach", label: "全部短课" }}>
         <span role="status" className="inline-flex items-center gap-1.5 text-[13px] text-content-soft">
           {pending ? "正在保存…" : error ? "保存待确认" : view.answered > 0 ? (
             <><SavedMark key={view.answered} animate={justSaved} className="size-4 text-accent" />进度已保存</>
@@ -229,9 +229,6 @@ export function CoachExercise({ initial }: { initial: CoachView }) {
             <QuestionHeading meta={<span>{retest ? "间隔复练" : "首次学习"}</span>}>
               <h2>{finished ? "本轮完成" : `第 ${step} / 2 题`}</h2>
               <span className="rounded-md bg-accent-soft px-2 py-1 text-[13px]">{TRACK_LABELS[view.track]}</span>
-              <div className="relative hidden h-1 w-20 overflow-hidden rounded-full bg-surface-inset min-[400px]:block min-[960px]:hidden">
-                <ProgressFill value={answeredThisRound} total={2} />
-              </div>
             </QuestionHeading>
             <h2 className="mb-4 text-xl font-semibold tracking-tight sm:text-[24px]">{view.title}</h2>
             {reviewing ? (

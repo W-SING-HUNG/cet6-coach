@@ -6,7 +6,6 @@ import { FlagButton, QuestionMap, QuestionPicker } from "@/components/exercise/q
 import { ExerciseBar, ExerciseLayout, QuestionActions, QuestionHeading, QuestionSheet } from "@/components/exercise/workspace";
 import { ReadingDesk } from "@/components/exercise/reading-desk";
 import { IncompleteDialog } from "@/components/exercise/incomplete-dialog";
-import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -206,11 +205,7 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
 
   return (
     <div className="exercise-view">
-      <ExerciseBar title="能力诊断" status={
-        <div className={cn("absolute inset-x-0 bottom-0 h-0.5 overflow-hidden", !reading && "min-[960px]:hidden")}>
-          <ProgressFill value={answered} total={available} />
-        </div>
-      }>
+      <ExerciseBar title="能力诊断" progress={{ value: answered, total: available, compact: !reading }}>
         {minutes && <span className="hidden items-center gap-1.5 sm:inline-flex"><Clock3 size={15} aria-hidden />约 {minutes} 分钟</span>}
         {!isLast && <Button {...submit} variant="ghost" className="min-h-11 px-2 text-[13px]">提前提交诊断</Button>}
         {member && <Link href="/account" title="我的账号" aria-label="我的账号" className="grid size-11 place-items-center">

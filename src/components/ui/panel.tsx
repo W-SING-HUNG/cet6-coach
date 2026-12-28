@@ -63,16 +63,16 @@ export function PageHeader({
   return (
     <header className="page-title flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="min-w-0">
-        {chapter && !eyebrow && <p lang="en" aria-hidden className="section-label">{chapter}</p>}
         {eyebrow ? (
           <p className="mb-2 text-[12px] font-semibold tracking-wide text-accent">{eyebrow}</p>
         ) : null}
-        <h1 className="text-[26px] leading-tight font-bold tracking-tight text-content sm:text-[32px]">
-          {title}
-        </h1>
-        {lead ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-content-soft">{lead}</p> : null}
+        <div className="title-line">
+          <h1 className="text-2xl font-bold text-content sm:text-[30px]">{title}</h1>
+          {chapter && !eyebrow && <span lang="en" aria-hidden className="section-label">{chapter}</span>}
+        </div>
+        {lead ? <p className="page-lead mt-1.5 text-sm leading-relaxed text-content-soft">{lead}</p> : null}
       </div>
-      {aside ? <div className="shrink-0">{aside}</div> : null}
+      {aside ? <div className="page-actions min-w-0 max-w-full">{aside}</div> : null}
     </header>
   );
 }

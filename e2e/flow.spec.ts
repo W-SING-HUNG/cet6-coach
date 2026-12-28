@@ -100,11 +100,14 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await page.setViewportSize({ width: 390, height: 667 });
     await page.getByRole("button", { name: "答题卡" }).click();
     const picker = page.getByRole("dialog", { name: "答题卡" });
+    const progress = page.getByRole("progressbar", { name: "本组作答进度" });
     const reading = picker.getByRole("button", { name: /题，阅读，未作答/ }).first();
     await reading.click();
+    await expect(progress).toHaveAttribute("aria-valuenow", "0");
     const option = page.getByRole("radio").first();
     await expect(option).toBeInViewport();
     await option.check();
+    await expect(progress).toHaveAttribute("aria-valuenow", "1");
     await page.getByRole("button", { name: "标记", exact: true }).click();
     const material = page.getByRole("region", { name: "阅读材料" });
     const originalTab = page.getByRole("tab", { name: "查看原文" });
@@ -114,6 +117,7 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     const top = await material.evaluate(el => { el.scrollTop = 180; return el.scrollTop; });
     expect(top).toBeGreaterThan(50);
     await originalTab.press("ArrowRight");
+    await expect(progress).toHaveAttribute("aria-valuenow", "1");
     await expect(option).toBeChecked();
     await originalTab.click();
     expect(await material.evaluate(el => el.scrollTop)).toBe(top);

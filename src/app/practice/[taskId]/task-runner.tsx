@@ -94,11 +94,11 @@ export function TaskRunner({
 
   const answeredCount = useMemo(() => {
     if (content.kind === "vocabulary") {
-      return Object.keys(choices).length;
+      return content.entries.filter(entry => choices[entry.id]).length;
     }
     if (content.kind === "review") return reviewed.size;
     return text.trim().length > 0 ? 1 : 0;
-  }, [choices, reviewed, text, content.kind]);
+  }, [choices, reviewed, text, content]);
 
   const requiredCount = useMemo(() => {
     if (content.kind === "vocabulary") return content.entries.length;
@@ -224,6 +224,7 @@ export function TaskRunner({
   return (
     <div className="exercise-view">
       <ExerciseBar title={content.kind === "vocabulary" ? "词汇巩固" : task.title}
+        progress={content.kind === "vocabulary" ? { value: answeredCount, total: requiredCount, compact: true } : undefined}
         back={{ href: "/today", label: "返回今日计划", onLeave: () => { void timer.pause(); } }}>
         <span className="hidden sm:inline">目标 {task.estimatedMinutes} 分钟</span>
         <TimerControl timer={timer} />

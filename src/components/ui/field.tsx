@@ -42,7 +42,7 @@ export function Field({
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={cn(fieldBase, "h-10 border-edge-strong text-sm focus:border-accent", className)}
+      className={cn(fieldBase, "h-11 border-edge-strong text-sm focus:border-accent", className)}
       {...props}
     />
   );

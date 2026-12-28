@@ -5,7 +5,7 @@
   max-width: 100%;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-edge-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   color: var(--color-content);
   scroll-margin-block: 8rem;
   transition: border-color .15s, background-color .15s, box-shadow .15s;
@@ -54,7 +54,7 @@
   height: var(--letter);
   font: 650 .875rem/1 var(--font-sans);
   color: var(--color-content-soft);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--color-surface-sunken);
   transition: color .15s, background-color .15s;
 }
@@ -101,7 +101,7 @@
   padding: .35rem .675rem;
   font-size: .9375rem;
   font-weight: 550;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 .tile[data-paragraph=true] { font-weight: 650; }
 .bank {

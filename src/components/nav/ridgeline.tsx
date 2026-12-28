@@ -1,23 +1,35 @@
-/** Decorative engraving for the study rail. */
-export function Ridgeline() {
-  return <svg className="ridgeline" aria-hidden viewBox="0 0 240 166" preserveAspectRatio="none" fill="none">
-    <defs>
-      <linearGradient id="sky-glow" x2="0" y2="1">
-        <stop stopColor="#ffcf89" />
-        <stop offset="1" stopColor="#d78250" />
-      </linearGradient>
-      <pattern id="hatch" width="6" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(34)">
-        <path stroke="#bfe4ce" strokeOpacity=".29" d="M1 0v7" />
-      </pattern>
-    </defs>
-    <circle cx="168" cy="52" r="21" fill="url(#sky-glow)" />
-    <path fill="#245449" d="M0 75 27 54l23 11 24-8 32 16 41-25 32 20 34-27 27 5v120H0Z" />
-    <path fill="#43806c" d="m0 110 43-23 16-17 17-3 34-43 15 17 8 2 42 43 23-15 9 5 33-29v119H0Z"/>
-    <path fill="#96bc99" d="m40 90 19-20 17-3 34-43-11 27-13 6-9 16-10-1Zm70-66 15 17 8 2 24 26-24-16-11-3 6 11-13-11Z"/>
-    <path fill="url(#hatch)" d="M0 110 58 71l14 3 12-8 26-42 30 60 41 18-96 32Z"/>
-    <path fill="#265e51" d="M0 69 23 88 54 92 83 109 110 107 150 88 165 93 209 66 224 65 240 58V166H0Z"/>
-    <path fill="#19483e" d="M0 98 28 107 54 103 82 122 118 126 159 113 183 96 209 93 240 75v91H0Z"/>
-    <path fill="#103b33" d="M0 110 71 133l47-4 36 4 29-14 24 1 33-18v64H0Z"/>
-    <path stroke="#cbdbac" strokeWidth=".9" strokeOpacity=".85" d="m201 26 5 1 3-4m-24-5 4 1 3-4m-10 13 3 1 2-3"/>
-  </svg>;
+import { useId } from "react";
+
+/** The same engraving sits in the study rail and the answer card. */
+export function Ridgeline({ className = "ridgeline" }: { className?: string }) {
+  const id = useId();
+  return (
+    <svg className={className} aria-hidden viewBox="0 0 240 138" preserveAspectRatio="xMidYMax slice" fill="none">
+      <defs>
+        <linearGradient id={id + "-light"} x2="0" y2="1">
+          <stop stopColor="#f9dda7" />
+          <stop offset="1" stopColor="#e9ac6b" />
+        </linearGradient>
+        <linearGradient id={id + "-mist"} x2="0" y2="1">
+          <stop stopColor="#76a992" stopOpacity=".42" />
+          <stop offset="1" stopColor="#52927b" stopOpacity=".06" />
+        </linearGradient>
+        <pattern id={id + "-ink"} width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(33)">
+          <path d="M0 0v3" stroke="#bddace" strokeWidth=".6" />
+        </pattern>
+      </defs>
+      <g stroke="#a3ccbb" strokeOpacity=".26" strokeWidth=".65">
+        <path d="M92 38h49m32 0h56M63 50h123m9 0h22M3 62h52m107 0h78M41 27h48m36 0h42" />
+        <circle cx="156" cy="49" r="31" strokeDasharray="1.5 3" />
+      </g>
+      <circle cx="156" cy="49" r="15" fill={`url(#${id}-light)`} />
+      <path fill="#245248" d="M0 67 10 60l8 5 5-3 13 10 16-7 7 5 8-8 23-8 24 14 10-5 5 4 11-3 12-9 4 2 15-10 8 8 10-3 19 12 21-13 11 4v83H0Z" />
+      <path fill={`url(#${id}-mist)`} stroke="#8cbaa4" strokeWidth=".8" strokeLinejoin="round" d="m-2 95 36-17 10 1 9-4 14-13 5 1 10-10 5-2 8-12 6-1 8-12 7 9 4 7 7 4 9 13 8 2 9 8 14 3 13 7 7 1 29-13 26-2v78H-2Z" />
+      <path fill={`url(#${id}-ink)`} d="M34 78 44 79l9-4 14-13 5 1 10-10 5-2 8-12 6-1 8-12-11 25-10 4-8 12-16 7-21 12-32 9zm77-46 9 11 7 4 9 12 8 2 8 8-21-7-11-9Z" />
+      <path stroke="#c6ddc6" strokeWidth=".7" strokeLinejoin="round" opacity=".75" d="m58 78 12-12 5 1 12-14 11-3 11-24-3 19 4 5-5 11m-11-8-6 10-9 3-8 9m44-34 9 9 6 10 12 6" />
+      <path fill="#123f37" stroke="#507e71" strokeWidth=".7" d="M-3 76 8 77l16 7 5-1 10 6 18 3 9-4 7 2 14-8 11-1 15-9 20 9 13-3 15 1 10-6 9 3 9-9 7 2 10-6 6 2 15-9 16-1v91H-3Z" />
+      <path fill="#0d322d" stroke="#3c695e" strokeWidth=".7" d="M-2 89q25 0 62 12l27-4 14-4 25 5 28-7 10 1 28-12 12 1 21-9 17 1v73H-2Z" />
+      <path d="M28 109h142m-90 6h139m-106 6h43" stroke="#6ba38f" opacity=".35" strokeWidth=".6" />
+    </svg>
+  );
 }

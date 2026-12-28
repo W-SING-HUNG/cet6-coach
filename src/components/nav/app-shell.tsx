@@ -54,7 +54,7 @@ function NavLink({ item, pathname, marker }: {
 }) {
   const active = pathname === item.href || pathname.startsWith(item.href + "/");
   return (
-    <Link className="coach-tab" href={item.href} aria-current={active ? "page" : undefined}>
+    <Link className="coach-tab" href={item.href} aria-current={pathname === item.href ? "page" : active ? "location" : undefined}>
       {marker && <span ref={active ? marker : undefined} aria-hidden className="selection-mark" />}
       <NavIcon item={item} />
       {item.zh}
@@ -116,7 +116,7 @@ export function AppShell({ children, member, lessons }: {
               <div className="study-resources">
                 <p>常用工具</p>
                 {resources.map(item => <Link key={item.href} href={item.href}
-                  className="coach-tab" data-current={pathname === item.href}>
+                  className="coach-tab" aria-current={pathname === item.href ? "page" : pathname.startsWith(item.href + "/") ? "location" : undefined}>
                   <item.icon aria-hidden />{item.zh}
                 </Link>)}
               </div>
