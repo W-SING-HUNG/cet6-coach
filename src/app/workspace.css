@@ -277,8 +277,8 @@
 }
 .calendar-detail svg, .cycle-guide summary svg { color: var(--color-accent); flex-shrink: 0; }
 .cycle-guide summary { display: flex; align-items: center; gap: 12px; padding-block: 12px; }
-.cycle-guide summary svg { transition: transform .2s; }
-.cycle-guide details[open] summary svg { transform: rotate(180deg); }
+.cycle-guide summary svg, .cycle-stages summary svg { transition: transform .2s; }
+.cycle-guide details[open] summary svg, .cycle-stages details[open] summary svg { transform: rotate(180deg); }
 .mock-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mock-dates li {
   padding: 12px;
@@ -297,6 +297,32 @@
   .mock-dates li { flex-direction: row; align-items: center; }
 }
 .cycle-builder .view-switcher button { scroll-margin-top: 8px; }
+@media (max-width: 1023px) {
+  .cycle-sections:not([data-section=stages]) .cycle-stages,
+  .cycle-sections:not([data-section=mocks]) .mock-schedule,
+  .cycle-sections:not([data-section=term]) .cycle-term { display: none; }
+}
+@media (min-width: 1024px) {
+  .cycle-sections > .view-switcher { display: none; }
+}
+@media (max-width: 639px) {
+  .plan-page > .page-title:has(.page-actions) {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .plan-page .page-title:has(.page-actions) .section-label,
+  .plan-page .page-actions svg:last-child { display: none; }
+  .plan-page .page-actions a { padding-inline: 10px; gap: 6px; font-size: 13px; }
+  .cycle-overview > div:first-child > div:first-child { column-gap: 9px; }
+  .cycle-overview > div:first-child > div:first-child > p { font-size: 13px; }
+  .cycle-overview > div:first-child h2 { font-size: 18px; }
+  .cycle-overview h2 > span { width: 32px; height: 32px; }
+  .cycle-overview dl { padding-block: 12px; row-gap: 7px; }
+  .cycle-stages li:not(:last-child) { padding-bottom: 15px; }
+}
 @media (min-width:1024px) {
   [data-shell=focused].study-space .app-canvas { max-width: 1240px; }
   .preference-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }

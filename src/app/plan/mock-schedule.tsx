@@ -94,7 +94,7 @@ export function TermPlan({ assessment, ended, maintenance, overdue = 0 }: {
 }) {
   if (maintenance) return <MaintenancePanel view={maintenance} />;
   return (
-    <Panel aria-label="开学后怎么练" className="mt-5 space-y-2 text-sm leading-relaxed text-content-soft sm:p-6">
+    <Panel aria-label="开学后怎么练" className="cycle-term space-y-2 text-sm leading-relaxed text-content-soft lg:mt-5">
       <h3 className="flex items-center gap-2 text-base font-semibold text-content">
         <GraduationCap className="size-5 text-accent" aria-hidden /> 开学后怎么练
       </h3>

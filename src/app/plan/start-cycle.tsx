@@ -6,7 +6,7 @@ import { useRef, useState, useTransition, type FormEvent } from "react";
 import { ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, Route, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import { useSelectionMotion } from "@/components/ui/study-motion";
+import { ViewSwitcher } from "@/components/ui/view-switcher";
 import { StudySlider } from "@/components/ui/study-slider";
 import { Field, Input } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
@@ -54,7 +54,6 @@ export function StartCycle({
   const [minutes, setMinutes] = useState(savedMinutes ?? 180);
   const [approvedDates, setApprovedDates] = useState<string[]>([]);
   const [previewView, setPreviewView] = useState<typeof previewViews[number][0]>("calendar");
-  const previewMark = useSelectionMotion();
   const previewControl = useRef<HTMLButtonElement>(null);
   const [previewDate, setPreviewDate] = useState("");
   const [customEnd, setCustomEnd] = useState<string | null>(savedMinutes ? savedEndOn ?? null : null);
@@ -270,15 +269,8 @@ export function StartCycle({
 
       {preview ? (
         <div className="grid min-w-0 gap-4 sm:gap-5">
-          <div role="group" aria-label="计划预览" className="view-switcher">
-            {previewViews.map(([key, label]) => (key !== "mocks" || intensive) && (
-              <button key={key} type="button" ref={previewView === key ? previewControl : undefined}
-                aria-pressed={previewView === key} onClick={() => setPreviewView(key)}>
-                <span className="selection-mark" aria-hidden ref={previewView === key ? previewMark : undefined} />
-                {label}
-              </button>
-            ))}
-          </div>
+          <ViewSwitcher label="计划预览" options={intensive ? previewViews : previewViews.slice(0, 2)}
+            selected={previewView} onSelect={setPreviewView} selectedRef={previewControl} />
           {selected && (
             <Panel hidden={previewView !== "calendar"} aria-labelledby="preview-heading">
               <h2 id="preview-heading" className="mb-3 flex items-center gap-2 text-lg font-semibold">

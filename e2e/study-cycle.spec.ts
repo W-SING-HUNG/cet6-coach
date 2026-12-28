@@ -153,6 +153,18 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
   await startButton.click();
   const intensiveEnd = addDays(startOn, 41);
   await expect(currentCycle.locator(`time[datetime="${intensiveEnd}"]`)).toBeVisible();
+  const details = page.getByRole("group", { name: "本轮计划详情" });
+  const stages = page.getByRole("region", { name: "阶段目标与进度" });
+  const mocks = page.getByRole("region", { name: "整卷安排" });
+  await expect(stages).toBeVisible();
+  await expect(mocks).toBeHidden();
+  await details.getByRole("button", { name: "整卷安排" }).click();
+  await expect(mocks).toBeVisible();
+  await expect(stages).toBeHidden();
+  await details.getByRole("button", { name: "开学后" }).click();
+  await expect(mocks).toBeHidden();
+  await expect(page.getByRole("region", { name: "开学后怎么练" })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "已开启的强化计划");
   await page.getByRole("link", { name: "登记与核对整卷" }).click();
   await expect(page).toHaveURL(/\/plan\/mocks$/);
   const log = page.locator("#mock-log");

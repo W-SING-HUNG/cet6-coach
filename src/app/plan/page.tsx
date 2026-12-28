@@ -12,6 +12,7 @@ import type { StudyCycleSection } from "@/services/study-cycle-evidence";
 import { getMaintenanceView } from "@/services/maintenance";
 import { getRecallSummary } from "@/services/drill-reminders";
 import { RecallLink } from "@/components/learning-brief";
+import { CycleSections } from "./cycle-sections";
 import { DayTime } from "./day-time";
 import { StartCycle } from "./start-cycle";
 import { MockSchedule, TermPlan } from "./mock-schedule";
@@ -58,7 +59,7 @@ export default async function PlanPage() {
   );
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="plan-page flex flex-col gap-4 sm:gap-5">
       <PageHeader
         title="六级阶段计划"
         aside={view?.intensive ? (
@@ -97,17 +98,23 @@ export default async function PlanPage() {
             </div>
           ) : null}
           {recall.total && !maintenance ? <RecallLink summary={recall} /> : null}
-          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
-            <PhaseList view={view} />
-            {view.intensive ? (
-              <div className="min-w-0">
+          {view.intensive ? (
+            <CycleSections
+              stages={<PhaseList view={view} />}
+              mocks={
                 <MockSchedule slots={view.intensive.schedule} targetScore={goal?.targetScore}
                   calendar={view.calendar} today={today} results={view.intensive.results} />
-                {!maintenance ? <TermPlan overdue={recall.overdue} assessment={view.intensive.assessment} ended={view.calendar.state === "ended"} /> : null}
-              </div>
-            ) : <ReadingComparison view={view} />}
-          </div>
-
+              }
+              term={maintenance ? null : (
+                <TermPlan overdue={recall.overdue} assessment={view.intensive.assessment} ended={view.calendar.state === "ended"} />
+              )}
+            />
+          ) : (
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
+              <PhaseList view={view} />
+              <ReadingComparison view={view} />
+            </div>
+          )}
         </>
       ) : null}
       {!upcoming && setup ? (
@@ -136,7 +143,7 @@ function CycleStatus({ view, today, examDate }: { view: StudyCycleView; today: s
   const next = hideAction ? null : action ?? (active && !resting ? { href: "/today", label: "去今日计划" } : null);
 
   return (
-    <Panel aria-labelledby="cycle-status" className="cycle-overview grid items-center gap-5 sm:p-6 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
+    <Panel aria-labelledby="cycle-status" className="cycle-overview grid items-center gap-4 sm:p-6 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <h2 id="cycle-status" className="flex items-center gap-2 text-xl font-semibold text-content">
@@ -223,7 +230,7 @@ const milestoneLabels = { upcoming: "待开始", open: "进行中", met: "已达
 function PhaseList({ view }: { view: StudyCycleView }) {
   const { calendar, milestones, evidence } = view;
   return (
-    <Panel aria-labelledby="cycle-phases" className="min-w-0 sm:p-6">
+    <Panel aria-labelledby="cycle-phases" className="cycle-stages">
       <h2 id="cycle-phases" className="mb-5 flex items-center gap-2 text-lg font-semibold text-content">
         <Route className="size-5 text-accent" aria-hidden /> 阶段目标与进度
       </h2>
@@ -247,18 +254,22 @@ function PhaseList({ view }: { view: StudyCycleView }) {
                   {milestoneLabels[milestone.status]}
                 </span>
               </div>
-              <details open={current || milestone.status === "missed"} className="mt-1">
-              <summary className="min-h-10 cursor-pointer py-2 text-[13px] text-content-soft hover:text-accent">
-                {formatDisplayDate(phase.startOn)}
-                {phase.startOn === phase.endOn ? null : ` 至 ${formatDisplayDate(phase.endOn)}`}
-                {" · "}可用 {minutesLabel(phase.availableMinutes)}
-              </summary>
-              <p className="text-sm leading-relaxed text-content-soft">{milestone.target}</p>
-              {milestone.status !== "upcoming" ? (
-                <p className="mt-1 text-[13px] leading-relaxed text-content-soft">
-                  {milestone.progress} · 已记录 {minutesLabel(activity.recordedMinutes)}
-                </p>
-              ) : null}
+              <details open={current || milestone.status === "missed"}>
+                <summary className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-[13px] text-content-soft hover:text-accent">
+                  <span className="tabular flex flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>{formatDisplayDate(phase.startOn)}
+                      {phase.startOn !== phase.endOn && " 至 " + formatDisplayDate(phase.endOn)}
+                    </span>
+                    <span className="whitespace-nowrap">可用 {minutesLabel(phase.availableMinutes)}</span>
+                  </span>
+                  <ChevronDown size={16} className="shrink-0" aria-hidden />
+                </summary>
+                <p className="text-sm leading-relaxed text-content-soft">{milestone.target}</p>
+                {milestone.status !== "upcoming" && (
+                  <p className="mt-1 text-[13px] leading-relaxed text-content-soft">
+                    {milestone.progress} · 已记录 {minutesLabel(activity.recordedMinutes)}
+                  </p>
+                )}
               </details>
             </li>
           );
