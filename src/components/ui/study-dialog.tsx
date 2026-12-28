@@ -11,6 +11,7 @@ interface StudyDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   trigger?: ReactElement;
+  returnFocus?: () => HTMLElement | null | undefined;
   children: ReactNode;
   placement?: "sheet" | "navigator";
   dismissOutside?: boolean;
@@ -20,7 +21,7 @@ interface StudyDialogProps {
 
 /** 答题时锁住背景。没有固定触发按钮时，仍能回到原来的焦点。 */
 export function StudyDialog({
-  open, onOpenChange, trigger, children, placement = "sheet", busy = false,
+  open, onOpenChange, trigger, returnFocus, children, placement = "sheet", busy = false,
   dismissOutside = true, className,
 }: StudyDialogProps) {
   const content = useRef<HTMLDivElement>(null);
@@ -43,9 +44,10 @@ export function StudyDialog({
             }
           }}
           onCloseAutoFocus={event => {
-            if (!trigger && origin.current?.isConnected) {
+            const target = returnFocus?.() ?? (trigger ? null : origin.current);
+            if (target?.isConnected) {
               event.preventDefault();
-              origin.current.focus({ preventScroll: true });
+              target.focus({ preventScroll: true });
             }
           }}
           onInteractOutside={event => { if (!dismissOutside || busy) event.preventDefault(); }}

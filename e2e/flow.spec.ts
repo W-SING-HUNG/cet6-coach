@@ -108,6 +108,12 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await page.setViewportSize({ width: 390, height: 667 });
     await page.getByRole("button", { name: "答题卡" }).click();
     const picker = page.getByRole("dialog", { name: "答题卡" });
+    await expect(picker).toBeVisible();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(picker).toBeHidden();
+    await expect(page.getByRole("complementary").getByRole("button", { name: /^第 1 题，/ })).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 667 });
+    await page.getByRole("button", { name: "答题卡" }).click();
     const progress = page.getByRole("progressbar", { name: "本组作答进度" });
     const reading = picker.getByRole("button", { name: /题，阅读，未作答/ }).first();
     await reading.click();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Bookmark, Check, Grid2X2, MinusCircle, SkipForward, X } from "lucide-react";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
 import { cn } from "@/lib/client-utils";
@@ -100,10 +100,27 @@ export function QuestionMap({ children, ...props }: MapProps & { children?: Reac
 
 export function QuestionPicker({ always, ...props }: MapProps & { always?: boolean }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { answered, available } = summary(props.cells);
+  // 平板转为宽屏后，侧栏接替弹层。阅读双栏仍使用弹层。
+  useEffect(() => {
+    const button = trigger.current;
+    if (!open || always || !button || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!button.getClientRects().length) setOpen(false);
+    });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [open, always]);
+
+  function focusAfterResize() {
+    const button = trigger.current;
+    if (always || !button || button.getClientRects().length) return null;
+    return button.closest("main")?.querySelector<HTMLButtonElement>('aside button[data-cell][aria-current="true"]');
+  }
   return (
-    <StudyDialog open={open} onOpenChange={setOpen} trigger={
-      <button type="button" disabled={props.disabled} className={cn(styles.picker, !always && styles.compact)} aria-label="答题卡">
+    <StudyDialog open={open} onOpenChange={setOpen} returnFocus={focusAfterResize} trigger={
+      <button ref={trigger} type="button" disabled={props.disabled} className={cn(styles.picker, !always && styles.compact)} aria-label="答题卡">
         <Grid2X2 size={16} aria-hidden />答题卡
       </button>
     }>
