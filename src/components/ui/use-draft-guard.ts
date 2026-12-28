@@ -5,7 +5,7 @@ import { useEffect } from "react";
 const warning = "尚未提交的作答只在这一页里，离开后可能丢失。确定离开吗？";
 
 /** 仅在有草稿时注册。常规刷新由浏览器提示，站内链接走 Next 路由前单独确认。 */
-export function useDraftGuard(dirty: boolean) {
+export function useDraftGuard(dirty: boolean, message = warning) {
   useEffect(() => {
     if (!dirty) return;
     function beforeUnload(event: BeforeUnloadEvent) {
@@ -19,7 +19,7 @@ export function useDraftGuard(dirty: boolean) {
       if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download") ||
           (link.target && link.target !== "_self") || link.origin !== location.origin ||
           (link.pathname === location.pathname && link.search === location.search)) return;
-      if (!window.confirm(warning)) {
+      if (!window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -30,6 +30,6 @@ export function useDraftGuard(dirty: boolean) {
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", navigate, true);
     };
-  }, [dirty]);
-  return () => !dirty || window.confirm(warning);
+  }, [dirty, message]);
+  return () => !dirty || window.confirm(message);
 }

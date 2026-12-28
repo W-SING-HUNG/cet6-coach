@@ -323,12 +323,54 @@
   .cycle-overview dl { padding-block: 12px; row-gap: 7px; }
   .cycle-stages li:not(:last-child) { padding-bottom: 15px; }
 }
+.settings-layout { display: grid; gap: 18px; }
+.settings-links a {
+  min-height: 44px;
+  padding-inline: 12px;
+  gap: 6px;
+  border: 1px solid var(--color-edge);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+}
+.settings-links a:hover { border-color: var(--color-accent); text-decoration: none; }
+.preference-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 16px;
+  padding-block: 12px 0;
+  border-top: 1px solid var(--color-edge);
+}
+.preference-actions[data-dirty=true] {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-surface-raised);
+  z-index: 10;
+  padding-bottom: 10px;
+}
+.preference-actions [role=alert] { width: 100%; }
+.preference-card :is(select,input) { scroll-margin-block: 110px; min-height: 44px; }
+@media (max-width: 639px) {
+  .preference-actions[data-dirty=true] { bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  .settings-links { gap: 8px; }
+  .settings-links a { padding-inline: 10px; }
+  .preference-card > h2 { padding-bottom: 12px; margin-bottom: 12px; }
+  .preference-card > .grid { gap: 12px; }
+}
 @media (min-width:1024px) {
   [data-shell=focused].study-space .app-canvas { max-width: 1240px; }
-  .preference-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
-  .preference-grid .preference-card > .grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
-  .preference-grid .preference-card { padding: 24px; }
-  .preference-grid .preference-card > h2 { margin-bottom: 22px; font-size: 20px; }
+  .settings-layout {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 20px;
+  }
+  .settings-layout > .preference-grid { display: contents; }
+  #time-preferences { grid-area: 1 / 2 / 3 / 3; }
+  .preference-card > .grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .preference-card { padding: 22px 24px; }
+  .preference-card > h2 { margin-bottom: 18px; font-size: 20px; }
 }
 
 /* Markers live inside the controls so resizing and wrapping need no observers. */

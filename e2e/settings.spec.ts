@@ -4,7 +4,7 @@ import { attachErrorCollectors } from "./helpers";
 
 
 test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
-  /* 前置状态只建一次：三条用例共用同一个已 onboard 的实例。 */
+  /* 多项设置共用同一个已完成初诊的实例。 */
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -169,6 +169,53 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
 
     expect(pageErrors, `浏览器 pageerror：\n${pageErrors.join("\n")}`).toHaveLength(0);
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);
+  });
+
+  test("单日休息可直接保存，离开前提醒一次，取消后保留另一组草稿", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings");
+    const restDate = addDays(todayISO(), 11);
+    const date = page.getByLabel("提前安排休息日期");
+    const name = page.getByLabel("考试名称");
+    const previousName = await name.inputValue();
+    const save = page.getByRole("button", { name: "保存时间" });
+    const remove = page.getByRole("button", { name: `移除 ${restDate} 的休息安排` });
+    await name.fill("冬季学习");
+    await page.getByRole("link", { name: "时间与休息日" }).click();
+    await date.fill(restDate);
+    await expect(save).toBeEnabled();
+    await expect(page.getByText(/保存时间会包含这一天/)).toBeVisible();
+
+    const prompts: string[] = [];
+    page.on("dialog", async (dialog) => {
+      prompts.push(dialog.message());
+      await dialog.dismiss();
+    });
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "今日" }).click();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("设置尚未保存");
+    await expect(date).toHaveValue(restDate);
+    await save.click();
+    await expect(page.getByText("常规时间已保存，今日计划已重建。")).toBeVisible();
+    await expect(name).toHaveValue("冬季学习");
+    await expect(date).toHaveValue("");
+    await expect(remove).toBeVisible();
+    await expect(save).toBeDisabled();
+    await page.getByRole("button", { name: "撤销修改" }).click();
+    await expect(name).toHaveValue(previousName);
+    await page.reload();
+    await expect(remove).toBeVisible();
+    await expect(name).toHaveValue(previousName);
+    await date.fill(restDate);
+    await expect(page.getByText("这一天已在休息安排中。")).toBeVisible();
+    await expect(save).toBeDisabled();
+    await remove.click();
+    await expect(date).toHaveValue("");
+    await save.click();
+    await expect(page.getByText("常规时间已保存，今日计划已重建。")).toBeVisible();
+    await page.reload();
+    await expect(remove).toHaveCount(0);
+    expect(prompts).toHaveLength(1);
   });
 
   test("可保存每周休息日并添加、移除单独的休息日期", async ({ page }) => {
