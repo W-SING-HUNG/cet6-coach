@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
 import { Notice } from "@/components/ui/states";
-import { type MockAssessment, isAwaitingReview, mockStandard, MOCK_STANDARD } from "@/domain/full-mock";
+import { type MockAssessment, isAwaitingReview, MOCK_STANDARD } from "@/domain/full-mock";
 import type { MockGuidance } from "@/domain/mock-guidance";
 import type { FullMockResult } from "@/domain/models";
 import { addDays, formatDisplayDate } from "@/lib/date";
+import { MockCriteria } from "./mock-criteria";
 import { saveMaintenanceAction } from "./maintenance-actions";
 import { saveFullMockAction } from "./mock-actions";
 
@@ -226,7 +227,6 @@ export function MockLog(props: MockProps & {
   const records = props.results.filter((item) => item.cycleId === cycleId && item.date >= startOn &&
     item.date <= endOn && item.date <= today).sort((a, b) => b.date.localeCompare(a.date));
   const { ready, message, qualifying } = props.assessment;
-  const standard = mockStandard(props.targetScore);
   const [editing, setEditing] = useState<string | null>(null);
   const editor = useRef<HTMLDivElement>(null);
   const [justSaved, setJustSaved] = useState(false);
@@ -258,23 +258,13 @@ export function MockLog(props: MockProps & {
         {editing ? <MockForm key={editing} {...props} initialDate={editing} onSaved={() => { setEditing(null); setJustSaved(true); }} /> : null}
       </div>
       <div hidden={!!editing} className="space-y-4">
+        {today < startOn && (
+          <p className="text-sm leading-relaxed text-content-soft">
+            已预约寒假强化，从 <time dateTime={startOn}>{formatDisplayDate(startOn)}</time> 起可以登记本轮成绩。
+          </p>
+        )}
         {justSaved && <Notice tone="success">整卷记录已保存，验收结果已更新。</Notice>}
-        <div id="mock-comparison" tabIndex={-1}
-          className="scroll-mt-24 space-y-3 text-sm leading-relaxed text-content-soft">
-          <dl className="mock-criteria tabular">
-            <div><dt>听力至少答对</dt><dd>{standard.listening}<span> / 25</span></dd></div>
-            <div><dt>阅读至少答对</dt><dd>{standard.reading}<span> / 30</span></dd></div>
-            <div><dt>用时（分钟）</dt><dd>{standard.minMinutes}–{standard.maxMinutes}</dd></div>
-          </dl>
-          <p>
-            {props.checkpointStart && <>取 {formatDisplayDate(windowStart)} 至 {formatDisplayDate(endOn)} 的最后两次记录。</>}
-            两套不同的新卷至少间隔 {MOCK_STANDARD.gapDays} 天，均须独立限时做完四部分，写作和翻译都通过复核。
-          </p>
-          <p className="text-[13px]">
-            {props.targetScore ? <strong className="font-medium text-accent">目标 {props.targetScore} 分 · </strong> : null}
-            由你登记成绩，答对题数不能直接换算为六级分数。
-          </p>
-        </div>
+        <MockCriteria targetScore={props.targetScore} period={props.checkpointStart ? { start: windowStart, end: endOn } : undefined} />
         <Notice tone={ready ? "success" : "info"} title={ready ? "本轮两次整卷验收均达标" : `最近两份中单卷达标 ${qualifying}/2`}>
           {today > endOn && ready ? "寒假验收结果已保留。最新复测和练习量请看开学维持计划。" : message}
         </Notice>

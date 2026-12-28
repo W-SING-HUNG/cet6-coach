@@ -387,7 +387,9 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
           ) : null}
           {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
           {next.task.kind === "guided_drill" && !mock ? (
-            <span className="inline-flex items-center gap-1.5"><NotebookPen className="size-4" aria-hidden />自备材料</span>
+            <span className={cn("items-center gap-1.5", guidedSkill ? "hidden md:inline-flex" : "inline-flex")}>
+              <NotebookPen className="size-4" aria-hidden />自备材料
+            </span>
           ) : null}
           {next.isRealPaperReading ? (
             <span className="font-medium text-accent">真实历年真题</span>
