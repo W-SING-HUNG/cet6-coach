@@ -8,7 +8,8 @@ import { formatDisplayDate, todayISO } from "@/lib/date";
 import { getRepositories } from "@/lib/study-request";
 import { coachHome } from "@/services/coach";
 import { getOnboardingState } from "@/services/onboarding";
-import { ReturnToPractice, trackIcons } from "../library-ui";
+import { StudyTrack } from "@/components/study-track";
+import { ReturnToPractice } from "../library-ui";
 
 export const metadata = { title: "三分钟短课" };
 export const dynamic = "force-dynamic";
@@ -30,34 +31,33 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
         aside={
           <div className="min-w-48">
             <p className="tabular text-sm text-content-soft">已通过复练 {home.passed} / {items.length} · 到期 {home.dueCount}</p>
-            <progress aria-label="已通过复练的短课" max={items.length} value={home.passed} className="mt-2 block h-1.5 w-full overflow-hidden rounded-full accent-accent" />
+            <progress aria-label="已通过复练的短课" max={items.length} value={home.passed} className="study-meter mt-2" />
           </div>
         } />
       {!active ? <CoachPick home={home} source="coach" /> : null}
-      <nav aria-label="按专项筛选短课" className="flex flex-wrap gap-1.5">
+      <nav aria-label="按专项筛选短课" className="lesson-filters">
         {([undefined, ...tracks]).map((track) => (
           <Link key={track ?? "all"} href={track ? `/practice/coach?track=${track}` : "/practice/coach"}
             aria-current={active === track ? "page" : undefined}
-            className="inline-flex min-h-10 items-center rounded-sm border border-edge bg-surface-raised px-3.5 text-sm font-medium text-content-soft transition-colors hover:border-accent/40 hover:text-accent aria-[current=page]:border-accent aria-[current=page]:bg-accent aria-[current=page]:text-surface-raised">
+            className="inline-flex min-h-11 items-center justify-center rounded-sm border border-edge bg-surface-raised px-3.5 text-sm font-medium text-content-soft transition-colors hover:border-accent/40 hover:text-accent aria-[current=page]:border-accent aria-[current=page]:bg-accent aria-[current=page]:text-surface-raised">
             {track ? TRACK_LABELS[track] : "全部"}
           </Link>
         ))}
       </nav>
       <div className={active ? "" : "grid items-start gap-3 md:grid-cols-2"}>
         {(active ? [active] : tracks).map((track) => {
-          const Icon = trackIcons[track];
           const lessons = items.filter((item) => item.track === track);
           return (
             <details key={track} open={!!active || track === tracks[0]}
-              className="group/track min-w-0 rounded-xl border border-edge bg-surface-raised px-4 open:pb-4 sm:px-5">
+              className="group/track coach-panel min-w-0 rounded-lg border border-edge bg-surface-raised px-4 open:pb-4 sm:px-5">
               <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 text-base font-semibold text-content hover:text-accent">
-                <Icon aria-hidden className="size-5 text-accent" />{TRACK_LABELS[track]}
+                <StudyTrack track={track} className="lesson-symbol" />{TRACK_LABELS[track]}
                 <span className="ml-auto text-[13px] font-normal text-content-soft">
                   已通过 {lessons.filter(item => item.phase === "passed").length} / {lessons.length}
                 </span>
                 <ChevronDown aria-hidden className="size-4 text-content-soft group-open/track:rotate-180 motion-safe:transition-transform" />
               </summary>
-              <ul className="mt-3 -mb-2 divide-y divide-edge border-t border-edge">
+              <ul className="-mb-2 divide-y divide-edge border-t border-edge">
                 {lessons.map(({ id, title, phase, state }, index) => {
                   const Status = phase === "passed" ? CheckCircle2 : phase === "due" ? RotateCcw : CircleDashed;
                   return (

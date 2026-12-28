@@ -326,11 +326,8 @@ export const DIAGNOSTIC_ITEMS: DiagnosticItem[] = [
     dimension: "listening",
     type: "pending_media",
     difficulty: 3,
-    prompt: "长对话理解（音频素材待补）",
-    pendingReason:
-      "CET-6 听力理解需要真实音频刺激。Phase 1 未内置音频，也不使用来源不明的真题音频，" +
-      "因此听力维度**尚未有效评估** —— 它不会得到分数，也不会被推断为弱项。" +
-      "本题的存在是为了让数据模型与 UI 如实表达这一状态。",
+    prompt: "听力理解",
+    pendingReason: "本次诊断没有配套音频，听力不计分，也不会被判为弱项。",
     estimatedSeconds: 0,
     tags: ["listening.audio_required"],
   },

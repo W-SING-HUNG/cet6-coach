@@ -127,8 +127,7 @@ function UnavailableReading({ reason }: { reason: string }) {
         这条阅读训练当前不可用
       </h1>
       <p className="mt-2.5 text-[13.5px] leading-relaxed text-content-soft">
-        面向 CET-6 的阅读训练只使用真实历年真题。这条任务无法解析到可用的真题材料，
-        因此它不会退回到产品自造的练习题 —— 那类内容不能代表真实考试的难度与陷阱结构。
+        这条任务暂时没有可用的真题。请先检查试卷和用途，再回到「今日」重新生成计划。
       </p>
 
       <Notice tone="warn" className="mt-5" title="具体原因">
@@ -138,14 +137,14 @@ function UnavailableReading({ reason }: { reason: string }) {
       <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-edge pt-4">
         <Link
           href="/practice/papers"
-          className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-accent bg-surface-raised px-3.5 text-[13px] font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-accent bg-surface-raised px-3.5 text-[13px] font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
         >
           <BookOpenCheck className="size-4" />
           查看真题库
         </Link>
         <Link
           href="/today"
-          className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-edge-strong px-3.5 text-[13px] font-medium text-content transition-colors hover:border-content-faint"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm border border-edge-strong px-3.5 text-[13px] font-medium text-content transition-colors hover:border-content-faint"
         >
           返回今日计划
           <ArrowRight className="size-3.5" />

@@ -185,7 +185,7 @@
   font-weight: 600;
   color: var(--color-accent);
 }
-.agenda-row[aria-current] .agenda-start, .practice-agenda .agenda-start {
+:is(.agenda-row[aria-current], .practice-agenda) .agenda-start:not(:hover) {
   background: var(--color-accent-soft);
   border-color: #c9e3d7;
 }
@@ -198,7 +198,6 @@
 .lesson-hero::before { mask-image: linear-gradient(90deg,transparent,#000 42%); background-image: url("/art/journal.webp"); width: 52%; background-position: center 52%; }
 .lesson-hero h2 { margin-block: 12px 8px; }
 .lesson-hero .bg-accent { padding-inline: 20px; }
-.track-card { transition: border-color .18s, box-shadow .18s, transform .18s; }
 .track-glyph {
   display: grid;
   place-items: center;
@@ -215,8 +214,73 @@
 .track-glyph[data-track="writing"] { background: #e6edf6; color: #3b5a83; }
 .track-glyph[data-track="translation"] { background: #f0e9f4; color: #765381; }
 .task-icon { width: 38px; height: 38px; border-radius: 12px; }
-@media (hover:hover) {
-  .track-card:hover { transform: translateY(-3px); box-shadow: 0 10px 22px -10px #214d3f2b; }
+.track-links {
+  padding: 16px 24px 12px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-lg);
+}
+.track-links ul {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: 4px 0;
+  margin-inline: -10px;
+}
+.track-links li { position: relative; padding-inline: 6px; }
+.track-links li + li::before {
+  content: "";
+  position: absolute;
+  inset: 22% auto 22% 0;
+  border-left: 1px solid var(--color-edge);
+}
+.track-card {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(6px, .75vw, 12px);
+  height: 100%;
+  min-height: 60px;
+  padding: 7px 2px;
+  border-radius: var(--radius-sm);
+  transition: background .16s, color .16s;
+}
+.track-meta { color: var(--color-content-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.track-card[data-active] .track-meta { color: var(--color-accent); font-weight: 600; }
+.track-card .track-glyph, .track-glyph.lesson-symbol { width: 36px; height: 36px; border-radius: 11px; }
+.track-card .track-glyph { transition: transform .18s; }
+@media (hover: hover) {
+  .track-card:hover { color: var(--color-accent); background: #f5f8f5; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .track-card:hover .track-glyph { transform: translateY(-2px); }
+}
+.study-meter {
+  appearance: none;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-accent);
+  background: var(--color-edge);
+}
+.study-meter::-webkit-progress-bar { background: var(--color-edge); }
+.study-meter::-webkit-progress-value { background: var(--color-accent); border-radius: 6px; }
+.study-meter::-moz-progress-bar { background: var(--color-accent); border-radius: 6px; }
+.lesson-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 959px) {
+  .track-links ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .track-links li:nth-child(4)::before { display: none; }
+}
+@media (max-width: 639px) {
+  .track-links { padding: 14px 16px 10px; border-radius: var(--radius-md); }
+  .track-card { flex-direction: column; gap: 5px; text-align: center; }
+  .track-card .track-glyph, .track-glyph.lesson-symbol { width: 32px; height: 32px; border-radius: 10px; }
+  .track-card svg, .lesson-symbol svg { width: 17px; height: 17px; }
+  .track-card:not([data-active]) .track-meta { display: none; }
+  .lesson-filters { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .lesson-filters a { font-size: 13px; padding-inline: 2px; }
 }
 .time-control dl dd { font-size: 16px; letter-spacing: -.025em; font-weight: 650; }
 @media (max-width: 767px) {
@@ -250,6 +314,8 @@
   .today-hero > *, .day-message > div { max-width: 100%; }
   .task-heading { min-height: 82px; }
   .task-heading > div, .lesson-hero > div:first-child p:first-child { max-width: 56%; gap: 6px 10px; font-size: 12px; }
+  .lesson-hero > div:first-child > div { width: 100%; }
+  .lesson-hero > div:first-child p:first-child { max-width: 63%; gap: 4px 8px; }
   .task-heading h2, .lesson-hero h2 { max-width: 60%; font-size: 22px; margin-top: 9px; }
   .today-hero .coach-button.bg-accent { margin-top: 16px; }
   .today-hero .task-heading > div > p { font-size: 13px; }
@@ -267,9 +333,6 @@
   .day-date svg { display: none; }
   .agenda-summary > span:first-child { display: none; }
   .task-icon { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .track-card:hover { transform: none; }
 }
 
 /* A single dark surface highlights live timing and key statistics. */

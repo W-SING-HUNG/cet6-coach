@@ -1,45 +1,42 @@
 import Link from "next/link";
-import {
-  ArrowLeft, ArrowRight, BookMarked, BookOpen, CalendarCheck2, FileText, FolderOpen, Headphones,
-  Languages, ListTree, PenLine, type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarCheck2, FileText, FolderOpen } from "lucide-react";
+import { StudyTrack } from "@/components/study-track";
 import { TRACK_LABELS, type CoachTrack } from "@/domain/coach";
 import type { StudyCycle } from "@/domain/models";
 import { formatDisplayDate } from "@/lib/date";
 import type { CoachHome } from "@/services/coach";
 import { Panel } from "@/components/ui/panel";
 
-export const trackIcons: Record<CoachTrack, LucideIcon> = {
-  reading: BookOpen, vocabulary: BookMarked, grammar: ListTree, listening: Headphones,
-  writing: PenLine, translation: Languages,
-};
-
 export function TrackLinks({ home }: { home: CoachHome }) {
   return (
-    <ul className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-6">
-      {(Object.keys(TRACK_LABELS) as CoachTrack[]).map((track) => {
-        const Icon = trackIcons[track];
-        const items = home.items.filter((item) => item.track === track);
-        const due = items.filter((item) => item.phase === "due").length;
-        const open = items.filter((item) => item.phase === "open").length;
-        return (
-          <li key={track}>
-            <Link href={`/practice/coach?track=${track}`}
-              className="track-card group flex h-full flex-col items-center gap-2 rounded-lg border border-edge bg-surface-raised px-1 py-4 transition-colors hover:border-accent/40 sm:flex-row sm:justify-start sm:gap-3 sm:px-4">
-              <span className="track-glyph" data-track={track}>
-                <Icon aria-hidden className="size-5 motion-safe:transition-transform motion-safe:group-hover:-rotate-6" />
-              </span>
-              <span className="min-w-0 text-center sm:text-left">
-                <span className="block text-sm font-semibold text-content">{TRACK_LABELS[track]}</span>
-                <span className="mt-0.5 block text-xs text-content-soft">
-                  {open ? `${open} 课待续` : due ? `${due} 课到期` : `${items.length} 节短课`}
+    <nav aria-label="按专项选择短课" className="coach-panel track-links">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-1">
+        <h2 className="text-base font-semibold">专项短课</h2>
+        <p className="text-[13px] text-content-soft">共 {home.items.length} 课 · 每轮练 2 题</p>
+      </div>
+      <ul>
+        {(Object.keys(TRACK_LABELS) as CoachTrack[]).map((track) => {
+          const items = home.items.filter((item) => item.track === track);
+          const due = items.filter((item) => item.phase === "due").length;
+          const open = items.filter((item) => item.phase === "open").length;
+          const passed = items.filter((item) => item.phase === "passed").length;
+          return (
+            <li key={track}>
+              <Link href={`/practice/coach?track=${track}`} className="track-card" data-active={open || due ? "" : undefined}>
+                <StudyTrack track={track} />
+                <span className="grid min-w-0 gap-0.5">
+                  <span className="text-sm font-semibold">{TRACK_LABELS[track]}</span>
+                  <span className="track-meta">
+                    {open ? `${open} 课待续` : due ? `${due} 课到期`
+                      : passed ? `通过 ${passed}/${items.length}` : `${items.length} 节短课`}
+                  </span>
                 </span>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

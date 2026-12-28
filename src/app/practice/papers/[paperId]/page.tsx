@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Clock, Headphones, Info, Languages, Lock, PenLine, Play } from "lucide-react";
+import { StudyTrack } from "@/components/study-track";
+import { ArrowLeft, ArrowRight, ChevronDown, Clock, Info, Lock, Play } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getPaperDetailView } from "@/services/papers";
@@ -32,10 +33,10 @@ export const dynamic = "force-dynamic";
 
 
 const PARTS = {
-  写作: { icon: PenLine, id: "paper-writing" },
-  听力: { icon: Headphones, id: "paper-listening" },
-  阅读: { icon: BookOpen, id: "paper-reading" },
-  翻译: { icon: Languages, id: "paper-translation" },
+  写作: "paper-writing",
+  听力: "paper-listening",
+  阅读: "paper-reading",
+  翻译: "paper-translation",
 };
 const JUMPS = [
   { title: "调整用途", id: "paper-pool" },
@@ -346,14 +347,12 @@ function StructureBlock({
 }) {
   const sections = (content?.sections ?? []).filter((section) => types.includes(section.type));
 
-  const { icon: Icon, id } = PARTS[title];
+  const id = PARTS[title];
   return (
     <details id={id} open={title === "阅读" && sections.length > 0}
       className="group min-w-0 scroll-mt-24 rounded-lg border border-edge bg-surface-raised open:border-accent/30">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-lg px-4 py-2 transition-colors hover:bg-surface-sunken sm:px-5">
-        <span className="track-glyph task-icon" aria-hidden data-track={sectionSkill(types[0])}>
-          <Icon className="size-5" />
-        </span>
+        <StudyTrack track={sectionSkill(types[0])} className="task-icon" />
         <h3 className="text-base font-semibold text-content">{title}</h3>
         <span className="ml-auto text-xs text-content-soft">
           {sections.length === 0 ? "暂无内容" : title === "阅读" && startable ? sections.length + " 大题可训练" : sections.length + " 大题"}

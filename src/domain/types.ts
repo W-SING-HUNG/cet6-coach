@@ -108,9 +108,7 @@ export const DIMENSION_EVIDENCE_REQUIREMENTS: Record<DiagnosticDimension, Dimens
   writing: {
     minValidItems: 1,
     expectedItems: 1,
-    rationale:
-      "Phase 1 的写作诊断被刻意设计为 1 道完整写作样本 —— 写作的测量单位是「一篇作文」而非「多道题」。" +
-      "该样本含 6 个 rubric 要点，足以支撑低置信度的方向性估计。",
+    rationale: "根据一篇完整作文的 6 个要点给出初步建议，单篇样本的可信度有限。",
   },
   translation: {
     minValidItems: 1,
@@ -120,7 +118,7 @@ export const DIMENSION_EVIDENCE_REQUIREMENTS: Record<DiagnosticDimension, Dimens
   listening: {
     minValidItems: 0,
     expectedItems: 0,
-    rationale: "无音频素材，缺少有效测量工具，恒为 unassessed（不适用证据充足性判定）。",
+    rationale: "本次诊断没有配套音频，无法评估听力。",
   },
 };
 

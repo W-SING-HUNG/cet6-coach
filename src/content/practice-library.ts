@@ -346,27 +346,23 @@ export const WRITING_PROMPTS: WritingPromptContent[] = [
   },
 ];
 
-/**
- * 听力内容的正式 pending 记录。
- * 这不是"忘了做"，而是明确记录 Phase 1 的素材缺口及其补全条件。
- */
+/** 旧版听力任务仍可读取。缺少配套音频时提供线下练习指引。 */
 export const LISTENING_PENDING: ListeningPendingContent[] = [
   {
     id: "listen-pending-short-conversation",
     type: "listening_pending",
-    title: "短对话理解",
-    reason:
-      "CET-6 听力短对话需要音频素材与配套题目。Phase 1 未内置音频，也不使用来源不明的真题音频。",
-    requiredAssets: ["8 段 30-60 秒原创英文对话音频", "每段 1-2 道配套选择题", "音频文本稿（用于解析）"],
+    title: "对话理解",
+    reason: "这条练习没有配套音频。用纸质真题练习时，先听录音独立作答，再对照原文找出转折和说话人的意图。",
+    requiredAssets: ["对话题和配套录音", "答案和听力原文"],
     estimatedMinutes: 10,
     tags: ["listening.audio_required"],
   },
   {
     id: "listen-pending-lecture",
     type: "listening_pending",
-    title: "讲座/讲话理解",
-    reason: "讲座题型需要 2-3 分钟的英文音频材料，同样属于 Phase 1 范围外的素材缺口。",
-    requiredAssets: ["3 段 2-3 分钟原创英文学术讲座音频", "每段 3 道配套题目", "完整音频文本稿"],
+    title: "讲座和讲话理解",
+    reason: "这条练习没有配套音频。用纸质真题练习时，先记下讲座的主题和例子，作答后重听错题对应的片段。",
+    requiredAssets: ["讲座或讲话题和配套录音", "答案和听力原文"],
     estimatedMinutes: 15,
     tags: ["listening.audio_required"],
   },

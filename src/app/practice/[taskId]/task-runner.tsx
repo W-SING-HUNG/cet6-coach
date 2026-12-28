@@ -193,7 +193,7 @@ export function TaskRunner({
       <div className={width}>
         <TaskHeader task={task} />
         {content.kind === "listening_pending" ? (
-          <PendingState className="mt-5" title={`${content.title}：音频素材待补`} reason={content.reason} required={content.required} />
+          <PendingState className="mt-5" title={`${content.title} · 线下练习`} reason={content.reason} required={content.required} />
         ) : (
           <Notice tone="warn" className="mt-5" title="这个任务当前无法执行">
             {unavailableReason ?? (content.kind === "unsupported" ? content.reason : "内容不可用。")}

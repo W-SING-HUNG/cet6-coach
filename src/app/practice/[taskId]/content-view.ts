@@ -65,9 +65,7 @@ export function getContentView(detail: {
       return {
         kind: "unsupported",
         title: content.title,
-        reason:
-          "这条任务引用的是产品自造的练习篇章，而面向 CET-6 的阅读训练现在只使用真实历年真题。" +
-          "请回到 Today 让计划重新生成 —— 它会给出一条真实真题阅读训练。",
+        reason: "这条旧练习没有对应的真实历年真题。请在真题库选择可训练的试卷，再回到「今日」重新生成计划。",
       };
     case "vocabulary_set":
       return {

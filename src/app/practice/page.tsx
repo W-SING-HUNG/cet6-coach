@@ -1,3 +1,5 @@
+import { taskLabel } from "@/components/task-label";
+import { StudyTrack } from "@/components/study-track";
 import { CoachPick } from "@/components/coach-pick";
 import { coachHome } from "@/services/coach";
 import Link from "next/link";
@@ -54,7 +56,6 @@ export default async function PracticePage() {
   const vocab = contentRepository.listVocabularySets();
   const translations = contentRepository.listTranslationPrompts();
   const writings = contentRepository.listWritingPrompts();
-  const listening = contentRepository.listListeningPending();
 
   const pendingTasks = view.tasks.filter((t) => t.task.status === "pending" || t.task.status === "in_progress");
   /*
@@ -69,7 +70,7 @@ export default async function PracticePage() {
   const cycle = repos.studyCycles.getLatest(state.profile.id);
   const RestIcon = view.restReason ? Coffee : ListChecks;
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 sm:gap-5">
       <PageHeader
         title="练习"
         lead="选一节短课学方法，或用真题独立练习。"
@@ -84,25 +85,24 @@ export default async function PracticePage() {
           </div>
         }
       />
-      <div className="space-y-3">
-        <CoachPick home={home} source="practice" />
-        <TrackLinks home={home} />
-        <p className="text-[13px] leading-relaxed text-content-soft">
-          每课 6 道例题。先看讲解，隔天换题复练。
-        </p>
-      </div>
+      <CoachPick home={home} source="practice" />
+      <TrackLinks home={home} />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-6">
-          <section aria-labelledby="planned-heading">
-            <h2 id="planned-heading" className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold text-content">
-              <CalendarDays className="size-5 text-accent" aria-hidden />今天计划里的训练
-              {pendingTasks.length > 0 ? (
-                <Link className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm font-medium text-accent" href="/today">全部 {pendingTasks.length} 项 <ArrowRight className="size-4" aria-hidden /></Link>
-              ) : null}
-            </h2>
+      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4 sm:space-y-5">
+          <Panel aria-labelledby="planned-heading" className="practice-agenda py-0 sm:py-0">
+            <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-edge">
+              <h2 id="planned-heading" className="flex items-center gap-2 text-base font-semibold">
+                <CalendarDays className="size-5 text-accent" aria-hidden />今天计划里的训练
+              </h2>
+              {pendingTasks.length > 0 && (
+                <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-accent" href="/today">
+                  全部 {pendingTasks.length} 项 <ArrowRight className="size-4" aria-hidden />
+                </Link>
+              )}
+            </div>
             {pendingTasks.length === 0 ? (
-              <Panel as="div" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
                 <span className="grid size-11 shrink-0 place-items-center rounded-full bg-warn-soft text-warn">
                   <RestIcon aria-hidden className="size-5" />
                 </span>
@@ -117,12 +117,14 @@ export default async function PracticePage() {
                 <Link href={view.cyclePause ? "/plan" : "/today"} className={resourceLink}>
                   {view.cyclePause ? "查看阶段计划" : "返回今日"}
                 </Link>
-              </Panel>
+              </div>
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-surface-raised px-4 py-4">
-                <div className="min-w-0">
-                  <p className="text-[14px] font-medium text-content">{item.displayTitle}</p>
-                  <p className="mt-0.5 text-[12px] text-content-faint">
+              <div className="flex items-center gap-3 py-4">
+                <StudyTrack className="task-icon" track={item.task.kind === "vocabulary_recall" || item.task.contentRef?.contentId === "recall"
+                  ? "vocabulary" : item.task.skill} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold">{taskLabel(item.displayTitle, item.displayMinutes)}</p>
+                  <p className="mt-0.5 text-[13px] text-content-soft">
                     {item.task.priority === "core"
                       ? "核心"
                       : item.task.priority === "recommended"
@@ -150,16 +152,15 @@ export default async function PracticePage() {
                 ) : (
                   <Link
                     href={plannedTaskHref(item)}
-                    className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-sm bg-accent-soft px-3 text-sm font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
+                    className="agenda-start shrink-0"
                   >
                     {item.task.status === "in_progress" ? "继续" : "开始"}
                     <span className="sr-only">{item.displayTitle}</span>
-                    <ArrowRight aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
                   </Link>
                 )}
               </div>
             )}
-          </section>
+          </Panel>
 
           {!paperOnly && (
             <section aria-labelledby="trainable-heading">
@@ -168,7 +169,8 @@ export default async function PracticePage() {
                   <FileStack className="size-5 text-accent" aria-hidden />真题库
                 </h2>
                 <p className="text-sm text-content-soft">
-                  共 <span className="tabular">{library.counts.total} 份</span> · 可训练阅读大题 {trainable.reduce((sum, paper) => sum + paper.targets.length, 0)} 个
+                  共 <span className="tabular">{library.counts.total} 份</span>
+                  {library.counts.total > 0 && <> · 可训练阅读大题 {trainable.reduce((sum, paper) => sum + paper.targets.length, 0)} 个</>}
                 </p>
               </div>
               {trainable.length === 0 ? (
@@ -249,21 +251,18 @@ export default async function PracticePage() {
           ) : null}
 
         </div>
-        <aside aria-label="自备与内置材料" className="min-w-0 space-y-6">
+        <aside aria-label="自备与内置材料" className="min-w-0 space-y-4 sm:space-y-5">
           <PaperGuide cycle={cycle} today={today} />
-          <section aria-labelledby="library-heading">
-            <h2
-              id="library-heading"
-              className="mb-3 text-[15px] font-semibold tracking-tight text-content"
-            >
-              原创练习素材
-            </h2>
-            <details className="group rounded-lg border border-edge bg-surface-raised">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-content hover:text-accent">
-                <span>查看素材清单 · 共 {readings.length + translations.length + writings.length + vocab.length} 项</span>
+          <Panel as="div" className="divide-y divide-edge py-0 sm:py-0">
+            <details className="group">
+              <summary className="flex min-h-14 cursor-pointer items-center gap-2 text-sm font-medium hover:text-accent">
+                <LibraryBig aria-hidden size={18} className="text-accent" />原创练习素材
+                <span className="ml-auto text-[13px] text-content-soft">
+                  共 {readings.length + translations.length + writings.length + vocab.length} 项
+                </span>
                 <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180 motion-safe:transition-transform" />
               </summary>
-              <div className="grid gap-x-6 gap-y-4 border-t border-edge px-4 py-4 sm:grid-cols-2 lg:grid-cols-1">
+              <div className="grid gap-x-6 gap-y-4 border-t border-edge py-4 sm:grid-cols-2 lg:grid-cols-1">
                 <ContentGroup
                   icon={<BookOpenCheck className="size-4" />}
                   title="阅读"
@@ -302,43 +301,22 @@ export default async function PracticePage() {
                 />
               </div>
             </details>
-          </section>
-
-          <section aria-labelledby="listening-heading">
-            <h2
-              id="listening-heading"
-              className="mb-1.5 text-[15px] font-semibold tracking-tight text-content"
-            >
-              听力素材（待补）
-            </h2>
-            <p className="mb-3 max-w-3xl text-[13px] leading-relaxed text-content-soft">
-              内置练习暂缺真题原声。练习时请使用自备试卷的配套录音。
-            </p>
-            <details className="group rounded-lg border border-edge bg-surface-raised">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-content hover:text-accent">
-                查看所需材料
-                <ChevronDown aria-hidden className="size-4 group-open:rotate-180 motion-safe:transition-transform" />
+            <details className="group">
+              <summary className="flex min-h-14 cursor-pointer items-center gap-2 text-sm font-medium hover:text-accent">
+                <Headphones aria-hidden size={18} className="text-accent" />听力练习准备
+                <span className="ml-auto text-[13px] text-content-soft">配套录音</span>
+                <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180 motion-safe:transition-transform" />
               </summary>
-              <div className="grid gap-2.5 border-t border-edge p-3">
-                {listening.map((item) => (
-                  <Panel key={item.id} className="border-warn/25 bg-warn-soft">
-                    <div className="flex items-start gap-3">
-                      <Headphones className="mt-0.5 size-4 shrink-0 text-warn" />
-                      <div className="min-w-0">
-                        <p className="text-[14px] font-medium text-content">{item.title}</p>
-                        <p className="mt-1 text-[13px] leading-relaxed text-content-soft">{item.reason}</p>
-                        <ul className="mt-2 space-y-0.5 text-[12px] text-content-soft">
-                          {item.requiredAssets.map((asset) => (
-                            <li key={asset}>· {asset}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </Panel>
-                ))}
-              </div>
+              <ol className="list-decimal space-y-2 border-t border-edge py-4 pl-5 text-sm leading-relaxed text-content-soft">
+                <li>准备同一套六级真题、配套录音、答案和听力原文。</li>
+                <li>按录音顺序独立作答。完成前先不暂停、不重播，也不看原文。</li>
+                <li>核对答案，再重听错题，标出没听清的词或理解错的句子。</li>
+              </ol>
+              <p className="pb-4 text-[13px] leading-relaxed text-content-soft">
+                短课练答题方法。要检验整卷水平，请在阶段计划里用一套没做过的真题完成模考。
+              </p>
             </details>
-          </section>
+          </Panel>
         </aside>
       </div>
     </div>

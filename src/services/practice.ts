@@ -245,7 +245,7 @@ export async function submitTask(
     return {
       ok: false,
       error:
-        "听力训练需要音频素材，Phase 1 尚未内置。这是一个待补的内容缺口，不是一个可以点掉的按钮。",
+        "这条练习没有配套的音频素材，无法在线提交。请在「练习」查看听力练习准备。",
     };
   }
 

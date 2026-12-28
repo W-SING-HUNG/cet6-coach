@@ -1,10 +1,9 @@
-import { ArrowUpRight, BookOpen, BookMarked, Headphones, Languages, PenLine, PlayCircle } from "lucide-react";
+import { StudyTrack } from "@/components/study-track";
+import { ArrowUpRight, PlayCircle } from "lucide-react";
 import { CourseAccordion, CourseSection } from "@/components/ui/course-accordion";
 import { Panel } from "@/components/ui/panel";
 import { audioLabel, COURSE_GUIDES, COURSE_TRACKS, courseProgress, seriesLink, videoClock, videoLink } from "@/domain/course-guide";
 import { drillContext, type DrillHistory } from "@/domain/drill-work";
-
-const icons = { reading: BookOpen, listening: Headphones, writing: PenLine, translation: Languages, recall: BookMarked };
 
 export function VideoShelf({ history }: { history: DrillHistory[] }) {
   const { resume } = drillContext(history);
@@ -21,13 +20,10 @@ export function VideoShelf({ history }: { history: DrillHistory[] }) {
           const guide = COURSE_GUIDES[track];
           const { next, marks, watched, audio } = courseProgress(history, track);
           const pending = track !== "recall" && resume[track];
-          const Icon = icons[track];
           return (
             <CourseSection key={track} value={track} count={guide.videos.length} watched={watched}
               title={<>
-                <span className="track-glyph" data-track={track === "recall" ? "vocabulary" : track}>
-                  <Icon aria-hidden className="size-5" />
-                </span>
+                <StudyTrack track={track === "recall" ? "vocabulary" : track} />
                 <span className="min-w-0 font-semibold">
                   {guide.label}
                   {next && marks[next.id] && <span className="block text-xs font-normal text-accent">续看 · {videoClock(marks[next.id].seconds)}</span>}

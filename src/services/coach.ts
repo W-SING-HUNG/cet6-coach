@@ -36,7 +36,7 @@ export function coachHome(repos: Repositories, profileId: string, today: string,
   const reason = !pick ? "" : pick.phase === "open" ? "上次已答完第一题，接着把方法用到另一句。"
     : pick.phase === "due" ? "间隔复练已到时间，先凭记忆独立试一次。"
     : pick === fromMock ? `${advice?.reason}可以试试这节${TRACK_LABELS[pick.track]}方法课。`
-    : pick === fromDiagnostic ? `初诊建议复查${TRACK_LABELS[pick.track]}。未确认错因，先用新题练习。`
+    : pick === fromDiagnostic ? `根据入门诊断，先用两道新题检验${TRACK_LABELS[pick.track]}。`
     : "先自己试，再对照示范，用第二题检验。";
   // 复练只统计已交完的轮次，避免通过查看进度提前知道第一题的对错。
   const scored = items.flatMap(({ state, phase }) => {
