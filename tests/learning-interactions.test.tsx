@@ -81,7 +81,9 @@ it("另一窗口交卷后保留本页文字，允许复制并在新窗口查看�
   expect(result.getAttribute("target")).toBe("_blank");
   expect(draft.value).toBe("My second draft");
   expect(draft.readOnly).toBe(true);
-  expect((button("提交诊断") as HTMLButtonElement).disabled).toBe(true);
+  const lockedSubmit = await screen.findByRole("button", { name: "提交诊断" });
+  expect((lockedSubmit as HTMLButtonElement).disabled).toBe(true);
+  await user.click(lockedSubmit);
   expect(submitDiagnosticAction).toHaveBeenCalledTimes(1);
 });
 
