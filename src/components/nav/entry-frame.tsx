@@ -12,7 +12,7 @@ export function EntryFrame({ children, setup = false, member = false }: {
       <div className={styles.scene}>
         <div className={styles.head}>
           <div className={styles.signature}><Brand /><span lang="en">CET-6 PREP</span></div>
-          {member && <Link className={styles.account} href="/account">
+          {member && <Link prefetch={false} className={styles.account} href="/account">
             <CircleUserRound aria-hidden size={17} />我的账号
           </Link>}
         </div>

@@ -47,6 +47,7 @@ function NavIcon({ item }: { item: typeof PLAN }) {
   return <item.icon aria-hidden />;
 }
 
+// 导航项是按账号和学习进度生成的动态页面，点击后再加载。
 function NavLink({ item, pathname, marker }: {
   item: typeof PLAN;
   pathname: string;
@@ -54,7 +55,7 @@ function NavLink({ item, pathname, marker }: {
 }) {
   const active = pathname === item.href || pathname.startsWith(item.href + "/");
   return (
-    <Link className="coach-tab" href={item.href} aria-current={pathname === item.href ? "page" : active ? "location" : undefined}>
+    <Link prefetch={false} className="coach-tab" href={item.href} aria-current={pathname === item.href ? "page" : active ? "location" : undefined}>
       {marker && <span ref={active ? marker : undefined} aria-hidden className="selection-mark" />}
       <NavIcon item={item} />
       {item.zh}
@@ -80,11 +81,11 @@ export function AppShell({ children, member, lessons }: {
       <div className="member-space">
         <header className="member-top">
           <div className="member-bound">
-            <Link href="/" aria-label="Summit Six 首页"><Brand /></Link>
-            <Link href="/" className="member-back">返回学习 <BookOpen aria-hidden size={16} /></Link>
+            <Link prefetch={false} href="/" aria-label="Summit Six 首页"><Brand /></Link>
+            <Link prefetch={false} href="/" className="member-back">返回学习 <BookOpen aria-hidden size={16} /></Link>
           </div>
           <nav className="member-bound" aria-label="账号导航">
-            {tabs.map(([href, text]) => <Link href={href} key={href} aria-current={pathname === href ? "page" : undefined}>{text}</Link>)}
+            {tabs.map(([href, text]) => <Link prefetch={false} href={href} key={href} aria-current={pathname === href ? "page" : undefined}>{text}</Link>)}
           </nav>
         </header>
         <main id="main" className="member-bound member-body">{children}</main>
@@ -109,13 +110,13 @@ export function AppShell({ children, member, lessons }: {
       {showNav && (
         <header className="coach-bar">
           <div className={cn("coach-row", member && "with-member")}>
-            <Link className="inline-flex" href="/today" aria-label={`${brand.name} 首页`}><Brand /></Link>
+            <Link prefetch={false} className="inline-flex" href="/today" aria-label={`${brand.name} 首页`}><Brand /></Link>
             <StudySearch key={pathname} lessons={lessons} />
             <nav className="hidden grow items-center sm:flex" aria-label="学习导航">
               {STUDY.map(item => <NavLink key={item.href} item={item} pathname={pathname} marker={primaryMark} />)}
               <div className="study-resources">
                 <p>常用工具</p>
-                {resources.map(item => <Link key={item.href} href={item.href}
+                {resources.map(item => <Link prefetch={false} key={item.href} href={item.href}
                   className="coach-tab" aria-current={pathname === item.href ? "page" : pathname.startsWith(item.href + "/") ? "location" : undefined}>
                   <item.icon aria-hidden />{item.zh}
                 </Link>)}
@@ -124,14 +125,14 @@ export function AppShell({ children, member, lessons }: {
               <NavLink item={SETTINGS} pathname={pathname} marker={primaryMark} />
             </nav>
             <div className="sm:hidden"><NavLink item={PLAN} pathname={pathname} /></div>
-            {member && <Link href="/account" aria-label="我的账号" className="member-avatar-link">
+            {member && <Link prefetch={false} href="/account" aria-label="我的账号" className="member-avatar-link">
               <span data-pro={member.pro}>{member.initial}</span><b>我的账号</b>
             </Link>}
           </div>
         </header>
       )}
       {showNav && <ActiveClock />}
-      {member && diagnosticSummary && <Link className="member-setup-link" href="/account">我的账号</Link>}
+      {member && diagnosticSummary && <Link prefetch={false} className="member-setup-link" href="/account">我的账号</Link>}
       {diagnosticSummary && <div className={cn("flex justify-center pt-5 sm:pt-7", member && "member-diagnostic-brand")}><Brand /></div>}
       <main id="main" className={cn("app-canvas flex-1", shell === "immersive" && "min-h-0")}>
         {children}

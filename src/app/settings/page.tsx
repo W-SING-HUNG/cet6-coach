@@ -36,7 +36,7 @@ export default async function SettingsPage() {
           </nav>
         }
       />
-      {viewer && <Link href="/account" className="member-settings-link"><span className="min-w-0"><span className="block truncate">{state.profile.displayName}</span><span className="block truncate text-sm font-normal text-content-soft">{viewer.email}</span></span><span className="shrink-0">管理账号 →</span></Link>}
+      {viewer && <Link prefetch={false} href="/account" className="member-settings-link"><span className="min-w-0"><span className="block truncate">{state.profile.displayName}</span><span className="block truncate text-sm font-normal text-content-soft">{viewer.email}</span></span><span className="shrink-0">管理账号 →</span></Link>}
       <div className="settings-layout">
         <SettingsForms profile={state.profile} goal={state.goal} defaults={DEFAULT_ONBOARDING} today={todayISO()} />
         <Panel id="study-help" className="scroll-mt-24">
