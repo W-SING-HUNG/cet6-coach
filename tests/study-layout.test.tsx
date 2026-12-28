@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { taskLabel } from "@/components/task-label";
 import { WeekPulse } from "@/app/today/week-pulse";
 import { Outlook } from "@/app/review/outlook";
+import { ActivityHeat } from "@/app/progress/activity-heat";
 import { reviewOutlook } from "@/domain/review-outlook";
 import { TimeAdjuster } from "@/app/today/time-adjuster";
 import { addDays } from "@/lib/date";
@@ -113,4 +114,26 @@ it("整周没有到期项时保留七个可选日期，不显示空数量标记"
   expect(week.querySelector("strong")).toBeNull();
   expect(screen.getByText("初一，安心过年")).toBeTruthy();
   expect(screen.getByText("暂无到期项")).toBeTruthy();
+});
+
+it("进度日历只把实际记录显示为训练，跨周方向键保留星期位置", async () => {
+  const user = userEvent.setup();
+  const days = Array.from({ length: 28 }, (_, index) => ({
+    date: addDays("2027-01-10", index), minutes: 0, sessions: 0, tasksCompleted: 0,
+  }));
+  days[20] = { ...days[20], minutes: 67, sessions: 2, tasksCompleted: 1 };
+  const { rerender } = render(<ActivityHeat activity={days} />);
+  const dates = screen.getAllByRole("button");
+  expect(dates.filter(item => item.tabIndex === 0)).toEqual([dates[27]]);
+  expect(screen.getByText(/暂无训练记录/)).toBeTruthy();
+  dates[27].focus();
+  await user.keyboard("{ArrowUp}");
+  expect(document.activeElement).toBe(dates[20]);
+  expect(screen.getByText(/2 次训练 · 67 分钟 · 完成 1 项任务/)).toBeTruthy();
+  await user.keyboard("{Home}");
+  expect(document.activeElement).toBe(dates[0]);
+  await user.keyboard("{End}");
+  expect(document.activeElement).toBe(dates[27]);
+  rerender(<ActivityHeat activity={days.map(day => ({ ...day, minutes: 0, sessions: 0, tasksCompleted: 0 }))} />);
+  expect(screen.queryByText("少")).toBeNull();
 });

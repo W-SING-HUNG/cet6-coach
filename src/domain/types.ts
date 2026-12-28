@@ -118,7 +118,7 @@ export const DIMENSION_EVIDENCE_REQUIREMENTS: Record<DiagnosticDimension, Dimens
   listening: {
     minValidItems: 0,
     expectedItems: 0,
-    rationale: "本次诊断没有配套音频，无法评估听力。",
+    rationale: "本次诊断没有配套音频，缺少可计分的听力作答，因此不评估听力，也不据此判断弱项。",
   },
 };
 
