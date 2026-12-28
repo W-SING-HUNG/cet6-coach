@@ -293,19 +293,21 @@ export function TaskRunner({
           ) : null}
 
           {failure}
-          <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-edge bg-surface py-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-            <div className="flex flex-wrap items-center gap-4">
+          <div className={styles.submitRow}>
+            {content.kind === "review" ? (
               <div>
                 <p className="tabular text-sm text-content-soft" role="status">
-                  {content.kind === "review" ? "已核对" : "已作答"} <strong className="text-accent">{answeredCount}</strong> / {requiredCount}
+                  已核对 <strong className="text-accent">{answeredCount}</strong> / {requiredCount}
                 </p>
-                {requiredCount > 1 ? (
-                  <div className={cn(styles.track, "mt-1.5")} aria-hidden>
-                    <ProgressFill value={answeredCount} total={requiredCount} />
-                  </div>
-                ) : null}
+                {requiredCount > 1 && <div className={cn(styles.track, "mt-1.5")} aria-hidden>
+                  <ProgressFill value={answeredCount} total={requiredCount} />
+                </div>}
               </div>
-            </div>
+            ) : (
+              <p className={styles.wordCount} aria-hidden>
+                <strong>{countEnglishWords(text)}</strong> 词
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" className="min-h-11" disabled={phase === "submitting"} onClick={() => {
                 if (canLeave()) { void timer.pause(); router.push("/today"); }
@@ -408,7 +410,7 @@ function TextBody({
           {wordTarget ? describeWordCount(words, wordTarget.min, wordTarget.max) : `约 ${words} 词`}
         </p>
         <p className="mt-2 text-[13px] leading-relaxed text-content-soft">
-          只记录练习摘要和用时。离开前请下载原稿。
+          交卷后只保存摘要和用时。需要原稿时，请下载保存。
         </p>
       </section>
     </div>
