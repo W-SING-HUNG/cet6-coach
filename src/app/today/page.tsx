@@ -1,3 +1,4 @@
+import { taskLabel } from "@/components/task-label";
 import { MaintenancePanel } from "@/components/maintenance-panel";
 import { PaperTip, RecallLink } from "@/components/learning-brief";
 import { getMaintenanceView } from "@/services/maintenance";
@@ -46,7 +47,7 @@ export default async function TodayPage() {
   const cycle = getStudyCycleView(repos, state.profile.id, today);
   const maintenance = getMaintenanceView(repos, state.profile.id, today);
   if (maintenance) return (
-    <div className="today-view space-y-4 sm:space-y-6">
+    <div className="today-view">
       <TodayHeader view={view} />
       <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(310px,32%,380px)]">
         <MaintenancePanel view={maintenance} compact />
@@ -77,17 +78,17 @@ export default async function TodayPage() {
   const allowTimeChange = !lunarNewYear && !view.cyclePause;
 
   return (
-    <div className="today-view space-y-4 sm:space-y-6">
+    <div className="today-view">
       <TodayHeader view={view} />
 
-      <div className="grid items-start gap-4 sm:gap-5 lg:grid-cols-[minmax(0,1fr)_clamp(310px,32%,380px)] lg:grid-rows-[auto_auto_1fr]">
+      <div className="today-grid">
         <div className="min-w-0">
           <section aria-label="接下来做什么" aria-live="polite">
             <PrimaryAction view={view} restMessage={restMessage} />
           </section>
         </div>
 
-        <div className="contents lg:col-start-2 lg:row-start-1 lg:row-span-3 lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
+        <div className="today-side">
           {allowTimeChange ? (
             <aside aria-label="今日时间设置" className="min-w-0">
               {calendarRest ? (
@@ -143,9 +144,9 @@ export default async function TodayPage() {
           {!restDay ? view.warnings.map((warning) => (
             <Notice key={warning} tone="warn">{warning}</Notice>
           )) : null}
-          {!cycle && !restDay && <StartPlan view={view} />}
           {recall?.due ? <RecallLink summary={recall} /> : null}
           {view.tasks.length > 0 ? <DailyTasks view={view} /> : null}
+          {!cycle && !restDay && <StartPlan />}
           {cycle || restDay ? <StudyCycleSummary cycle={cycle} resting={restDay} /> : null}
           {tip ? <PaperTip tip={tip} /> : showExtra && !recall?.due ? (
             <CoachPick home={coachHome(repos, state.profile.id, today, state.skillProfile)} source="today" />
@@ -156,16 +157,13 @@ export default async function TodayPage() {
   );
 }
 
-function StartPlan({ view }: { view: TodayView }) {
-  const free = Math.max(0, view.availableMinutes - view.plannedMinutes);
+function StartPlan() {
   return (
     <Link href="/plan" className="plan-invite">
       <CalendarPlus aria-hidden size={21} />
       <span>
         <strong>制定阶段计划</strong>
-        <span>{free >= 15
-          ? `今天已安排 ${minutesLabel(view.plannedMinutes)}，另有 ${minutesLabel(free)} 可自由安排。`
-          : "当前按天安排练习。"}想系统练真题，可选择寒假强化或四周阅读。</span>
+        <span>选择寒假强化或四周阅读，提前排好学习日、休息日和真题练习。</span>
       </span>
       <ArrowRight size={18} aria-hidden />
     </Link>
@@ -177,13 +175,21 @@ function DailyTasks({ view }: { view: TodayView }) {
   const visible = view.tasks.filter(t => !t.task.contentRef?.resume || t.waitingToResume);
   return (
     <Panel className="task-agenda px-0 py-0 sm:px-0 sm:py-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-edge px-4 py-4 sm:px-6">
+      <div className="agenda-heading">
         <h2 className="flex items-center gap-2 text-base font-semibold text-content">
           <ListChecks aria-hidden className="size-5 text-accent" />今天的任务
         </h2>
-        <p className="tabular text-[13px] text-content-soft">
-          已完成 {view.completedCount} / {view.totalCount}
-        </p>
+        <div className="agenda-summary tabular">
+          <span>{view.completedMinutes > 0 ? '已用约 ' + minutesLabel(view.completedMinutes) : '预计 ' + minutesLabel(view.plannedMinutes)}</span>
+          <span className="agenda-count">
+            <svg aria-hidden viewBox="0 0 44 44" fill="none" strokeWidth="4">
+              <circle cx="22" cy="22" r="19" className="stroke-edge" />
+              <circle cx="22" cy="22" r="19" pathLength="1" strokeDasharray="1" strokeLinecap="round"
+                strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
+            </svg>
+            已完成 {view.completedCount} / {view.totalCount}
+          </span>
+        </div>
       </div>
       <TaskList
         nextTaskId={view.nextTask?.task.id ?? null}
@@ -233,18 +239,18 @@ function TodayHeader({ view }: { view: TodayView }) {
   return (
     <header className="today-heading">
       <div className="min-w-0">
+        <h1>{view.examCountdownActive ? `距离考试还有 ${view.daysRemaining} 天` : "六级长期备考"}</h1>
         <p className="day-date">
+          <CalendarDays aria-hidden size={15} />
           <time dateTime={view.date}>{formatDisplayDate(view.date)}</time>
           <span aria-hidden>·</span>
           <span>{view.examCountdownActive ? view.examName : "CET-6"}</span>
         </p>
-        <h1 className="mt-1.5 text-2xl leading-tight font-bold tracking-tight sm:text-[32px]">
-          {view.examCountdownActive ? `距离考试还有 ${view.daysRemaining} 天` : "六级长期备考"}
-        </h1>
       </div>
       <div className="day-metrics">
+        <Target size={20} aria-hidden />
         <div>
-          <strong><Target aria-hidden />目标 {view.targetScore} 分</strong>
+          <strong>目标 {view.targetScore} 分</strong>
           {view.examCountdownActive ? (
             <time dateTime={view.examDate} className="tabular">{view.examDate}</time>
           ) : (
@@ -253,20 +259,6 @@ function TodayHeader({ view }: { view: TodayView }) {
             </Link>
           )}
         </div>
-        {view.totalCount > 0 && (
-          <div className="task-meter tabular">
-            <svg aria-hidden viewBox="0 0 44 44" fill="none" strokeWidth="4">
-              <circle cx="22" cy="22" r="19" className="stroke-edge" />
-              <circle cx="22" cy="22" r="19" pathLength="1" strokeDasharray="1" strokeLinecap="round"
-                strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
-            </svg>
-            <div>
-              <strong>任务 {view.completedCount}/{view.totalCount}</strong>
-              {view.completedMinutes > 0 ? <span>已用约 {minutesLabel(view.completedMinutes)}</span>
-                : <span>预计 {minutesLabel(view.plannedMinutes)}</span>}
-            </div>
-          </div>
-        )}
       </div>
     </header>
   );
@@ -351,6 +343,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     );
   }
 
+  const title = taskLabel(next.displayTitle, next.displayMinutes);
   const isReadingRetest = next.task.contentRef?.contentType === "reading_retest";
   const continuation = next.task.contentRef?.continuation;
   const guidedSkill = next.task.kind === "guided_drill" && drillSkill(next.task.contentRef?.contentId);
@@ -369,9 +362,9 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     : next.isRealPaperReading
       ? "按题目要求作答，交卷后核对答案，再回到今日继续。"
       : next.task.kind === "translation_drill"
-        ? "先独立翻译，再对照参考译文检查遗漏和误译。离开前记得下载原稿。"
+        ? "独立翻译后，核对漏译和误译。离开前下载原稿。"
         : next.task.kind === "writing_drill"
-          ? "先审题列提纲，再计时写作。完成后对照要点自查，下载原稿留给老师复核。"
+          ? "先列提纲，再计时写作。完成后自查，下载原稿留给老师复核。"
           : next.task.kind === "vocabulary_recall"
             ? "先看例句选词，提交后核对词义和搭配。没把握的词可以留空。"
             : "做完后提交，先看反馈，再回到今日继续。";
@@ -383,8 +376,8 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
           <p className="inline-flex items-center gap-1.5 rounded-full bg-[#ffdfb1] px-2.5 py-1 font-semibold text-[#804015]">
             <Play className="size-3 fill-current" aria-hidden />下一步
           </p>
-          {next.displayMinutes !== null && !next.displayTitle.includes(minutesLabel(next.displayMinutes)) ? (
-            <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />这项约 {minutesLabel(next.displayMinutes)}</span>
+          {next.displayMinutes !== null && !title.includes(minutesLabel(next.displayMinutes)) ? (
+            <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />约 {minutesLabel(next.displayMinutes)}</span>
           ) : null}
           {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
           {next.task.kind === "guided_drill" ? (
@@ -395,7 +388,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
           ) : null}
         </div>
         <h2 className="mt-4 text-xl leading-snug font-semibold text-content [overflow-wrap:anywhere] sm:text-[23px]">
-          {next.displayTitle}
+          {title}
         </h2>
       </div>
       {guidedSkill && <p className="mt-2 text-sm font-medium text-accent">

@@ -5,7 +5,7 @@ import { sessionArgs } from "@/lib/study-session";
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Clock, Minus, Moon, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { Check, ChevronDown, Clock, Minus, Moon, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Notice } from "@/components/ui/states";
 import { Input } from "@/components/ui/field";
 import { StudySlider } from "@/components/ui/study-slider";
@@ -52,10 +52,14 @@ export function TimeAdjuster({
   const editButton = useRef<HTMLButtonElement>(null);
   const amount = useValueMotion<HTMLSpanElement>(availableMinutes);
   const remaining = Math.max(0, plannedMinutes - completedMinutes);
+  const unallocated = Math.max(0, availableMinutes - plannedMinutes);
   const valid = draft !== "" && Number.isInteger(Number(draft)) && Number(draft) >= 0 && Number(draft) <= 600;
 
   const preview = draft !== null && valid && Number(draft) !== availableMinutes ? Number(draft) : selection;
   const previousPlan = preview !== null || pending;
+
+  const showFreeTime = !previousPlan && completedMinutes === 0;
+  const simpleHint = !embedded && !previousPlan && !notice && draft === null && shown === regularMinutes && !isShortDay && completedMinutes === 0;
 
   function timeHint() {
     if (preview !== null) {
@@ -68,7 +72,7 @@ export function TimeAdjuster({
     }
     if (isShortDay && shown > 0) return "今天时间少，先做排得下的重点任务。";
     if (completedMinutes > 0) return `今天已用约 ${minutesLabel(completedMinutes)}，计入总时间。`;
-    return "拖动滑杆或点击数字，只调整今天。";
+    return "仅调整今天的安排";
   }
 
   function closeEditor() {
@@ -102,7 +106,7 @@ export function TimeAdjuster({
   }
 
   return (
-    <div className={embedded ? "time-control pt-3" : "time-control coach-panel rounded-lg border border-edge bg-surface-raised px-4 py-2 lg:p-5"}>
+    <div className={embedded ? "time-control pt-3" : "time-control coach-panel rounded-lg border border-edge bg-surface-raised px-4 py-2 lg:px-5 lg:pt-5 lg:pb-2"}>
       <h2 className="flex items-center gap-2 text-base max-lg:sr-only font-semibold text-content">
         <Clock className="size-5 text-accent" aria-hidden />
         今天有多少时间
@@ -169,7 +173,7 @@ export function TimeAdjuster({
               aria-invalid={!valid} aria-describedby="time-limit"
             />
             <Button type="submit" className="shrink-0 px-3" disabled={!valid} icon={<Check className="size-4" aria-hidden />}>应用</Button>
-            <Button variant="ghost" className="size-10 shrink-0 px-0" aria-label="取消修改时间" onClick={closeEditor}>
+            <Button variant="ghost" className="size-11 shrink-0 px-0" aria-label="取消修改时间" onClick={closeEditor}>
               <X className="size-4" aria-hidden />
             </Button>
           </div>
@@ -222,15 +226,18 @@ export function TimeAdjuster({
       )}
 
       {!embedded && (
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 lg:mt-3">
-          <button type="button" aria-expanded={expanded} className="min-h-11 text-[13px] font-medium text-accent lg:hidden"
-            onClick={() => { setSelection(null); setShowOptions(!showOptions); }}>{expanded ? "收起选项" : "调整今日时间"}</button>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 lg:mt-2">
+          {simpleHint && <p className="hidden text-[13px] text-content-soft lg:block">{timeHint()}</p>}
+          <button type="button" aria-expanded={expanded} className="group inline-flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-accent lg:hidden"
+            onClick={() => { setSelection(null); setShowOptions(!showOptions); }}>
+            {expanded ? "收起选项" : "调整今日时间"}
+            <ChevronDown aria-hidden className="size-4 group-aria-expanded:rotate-180 motion-safe:transition-transform" />
+          </button>
           <button
             type="button"
             disabled={pending || selection !== null || draft !== null || shown === 0}
-            aria-pressed={shown === 0}
             onClick={() => apply(0)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-surface px-3 text-[13px] font-medium text-content transition-colors hover:bg-accent-soft hover:text-accent disabled:opacity-50"
           >
             <Moon className="size-4" aria-hidden />
             {completedMinutes > 0 ? "今天就到这里" : "今天没时间"}
@@ -249,7 +256,7 @@ export function TimeAdjuster({
         </div>
       )}
 
-      <div className={cn("time-hint mt-2 text-[13px] leading-relaxed", !expanded && !pending && !notice && draft === null && "max-lg:hidden")}>
+      <div className={cn("time-hint mt-2 text-[13px] leading-relaxed", simpleHint && "lg:hidden", !expanded && !pending && !notice && draft === null && "max-lg:hidden")}>
         <p role="status" className="flex items-center gap-1.5 text-accent empty:hidden">
           {pending ? "正在更新今天的计划…" : notice && <><SavedMark />{notice}</>}
         </p>
@@ -262,18 +269,18 @@ export function TimeAdjuster({
           <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
         </div>
         <div className="border-l border-edge pl-3">
-          <dt className="text-content-faint">{previousPlan ? "原计划剩余" : "剩余任务预计"}</dt>
-          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(remaining)}</dd>
+          <dt className="text-content-faint">{previousPlan ? "原计划剩余" : showFreeTime ? "可自由安排" : "剩余任务预计"}</dt>
+          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(showFreeTime ? unallocated : remaining)}</dd>
         </div>
         {availableMinutes > 0 && <div className="budget-track" aria-hidden>
-          <ProgressFill value={plannedMinutes} total={availableMinutes} className="bg-[#97baac]" />
+          <ProgressFill value={plannedMinutes} total={availableMinutes} className="bg-[#488875]" />
           <ProgressFill value={completedMinutes} total={availableMinutes} />
         </div>}
       </dl>}
       {error ? <Notice tone="danger" className="mt-3">{error}</Notice> : null}
       {!embedded && (
         <div className={cn("mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1", !expanded && "max-lg:hidden")}>
-          <Link href="/settings#study-weekly-rest" className="inline-flex min-h-9 items-center text-xs font-medium text-accent hover:underline">
+          <Link href="/settings#study-weekly-rest" className="inline-flex min-h-11 items-center text-[13px] font-medium text-accent hover:underline">
             {intensive ? "调整每周休息日" : "设置常规时间和休息日"}
           </Link>
           {availableMinutes > 0 ? (
@@ -281,7 +288,7 @@ export function TimeAdjuster({
               type="button"
               disabled={pending || selection !== null || draft !== null}
               onClick={() => apply()}
-              className="min-h-9 text-xs text-content-soft hover:underline disabled:opacity-50"
+              className="min-h-11 text-[13px] text-content-soft hover:underline disabled:opacity-50"
             >
               重新生成计划
             </button>

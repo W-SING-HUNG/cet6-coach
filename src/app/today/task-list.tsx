@@ -1,6 +1,8 @@
+import { StudyTrack } from "@/components/study-track";
+import { taskLabel } from "@/components/task-label";
 import Link from "next/link";
 import { AgendaRows } from "./agenda-rows";
-import { BookOpen, Headphones, Languages, PenLine, ChevronDown, Brain, ClipboardCheck, CheckCircle2, Clock, Lock, PauseCircle } from "lucide-react";
+import { ChevronDown, ClipboardCheck, CheckCircle2, Clock, Lock, PauseCircle } from "lucide-react";
 import { cn, minutesLabel } from "@/lib/utils";
 import { PRIORITY_LABELS, SKILL_LABELS, type Skill, type TaskPriority } from "@/domain/types";
 
@@ -40,10 +42,10 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
         const showReason = task.carryover || task.paused || task.isReadingRetest || task.kind === "review"
           || task.status === "in_progress" || task.canonicalDuplicate || !task.contentReady || skipped;
         const vocabulary = task.drillId === "recall" || task.kind === "vocabulary_recall";
-        const SkillIcon = vocabulary ? Brain : task.drillId === "correction" ? ClipboardCheck
-          : task.skill === "reading" ? BookOpen : task.skill === "listening" ? Headphones
-          : task.skill === "writing" ? PenLine : Languages;
-        const Icon = task.paused ? PauseCircle : complete ? CheckCircle2 : task.contentReady || skipped ? SkillIcon : Lock;
+        const name = taskLabel(task.title, task.estimatedMinutes);
+        const subject = task.kind === "guided_drill" ? "自备材料" : vocabulary ? "词汇" : SKILL_LABELS[task.skill];
+        const statusIcon = task.paused ? PauseCircle : complete ? CheckCircle2 : !task.contentReady && !skipped ? Lock
+          : task.drillId === "correction" ? ClipboardCheck : undefined;
 
         return (
           <li
@@ -51,22 +53,20 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
             data-task={task.id}
             aria-current={next ? "step" : undefined}
             className={cn(
-              "flex items-start gap-2 px-4 py-4 transition-colors last:rounded-b-md sm:gap-3 sm:px-6",
+              "agenda-row transition-colors",
               next && "bg-accent-soft/35",
               !complete && task.contentReady && !skipped && !task.canonicalDuplicate && "focus-within:bg-accent-soft/60 hover:bg-accent-soft/60",
             )}
           >
-            <span className="track-glyph task-icon" data-track={vocabulary ? "vocabulary" : task.skill} aria-hidden>
-              <Icon className="size-5" />
-            </span>
+            <StudyTrack className="task-icon" track={vocabulary ? "vocabulary" : task.skill} icon={statusIcon} />
 
             <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p className={cn("text-[15px] font-semibold", complete ? "text-content-soft" : "text-content")}>
-                  {task.title}
+                  {name}
                 </p>
                 {!complete && !skipped ? <PriorityTag priority={task.priority} /> : null}
-                <span className="text-[11px] text-content-faint">{task.kind === "guided_drill" ? "自备材料" : vocabulary ? "词汇" : SKILL_LABELS[task.skill]}</span>
+                {!name.includes(subject) && <span className="text-xs text-content-faint">{subject}</span>}
                 {task.isRealPaperReading ? (
                   <span className="rounded-sm border border-accent/20 bg-accent-soft px-1.5 py-px text-[11px] font-medium text-accent">
                     真实历年真题
@@ -74,8 +74,8 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
                 ) : null}
               </div>
 
-              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-3 text-[13px] leading-relaxed text-content-soft">
-                {task.estimatedMinutes !== null && !task.title.includes(minutesLabel(task.estimatedMinutes)) && (
+              <div className="agenda-details">
+                {task.estimatedMinutes !== null && !name.includes(minutesLabel(task.estimatedMinutes)) && (
                   <span className="whitespace-nowrap">
                     <Clock className="mr-1 inline size-3 align-[-1px]" aria-hidden />
                     {!!task.earlier?.length && (complete ? "本段 " : "接下来 ")}
@@ -86,7 +86,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
                   <span>{task.rationale}</span>
                 ) : (
                   <details className="group min-w-0">
-                    <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1 text-content-soft hover:text-accent">
+                    <summary className="agenda-reason">
                       任务说明
                       <ChevronDown aria-hidden className="size-3.5 group-open:rotate-180 motion-safe:transition-transform" />
                     </summary>
@@ -137,7 +137,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
               ) : (
                 <Link
                   href={task.href}
-                  className="inline-flex min-h-10 items-center rounded-sm border border-accent/20 bg-surface-raised px-3 text-[13px] font-medium text-accent transition-colors hover:bg-accent hover:text-surface-raised"
+                  className="agenda-start"
                 >
                   {task.status === "in_progress" ? "继续" : "开始"}
                 </Link>
@@ -154,12 +154,12 @@ function PriorityTag({ priority }: { priority: TaskPriority }) {
   return (
     <span
       className={cn(
-        "rounded-sm border px-1.5 py-px text-[11px]",
+        "rounded-md px-1.5 py-0.5 text-xs leading-tight font-medium",
         priority === "core"
-          ? "border-accent/20 bg-accent-soft text-accent"
+          ? "bg-accent-soft text-accent"
           : priority === "recommended"
-            ? "border-edge-strong text-content-soft"
-            : "border-edge text-content-faint",
+            ? "bg-surface-sunken text-content-soft"
+            : "bg-surface text-content-faint",
       )}
     >
       {PRIORITY_LABELS[priority]}

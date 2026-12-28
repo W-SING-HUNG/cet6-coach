@@ -197,9 +197,7 @@ export function resolveLegacyReadingTask(
 
   return {
     kind: "blocked",
-    reason:
-      "这条阅读训练任务引用的是产品自造的练习材料，而面向 CET-6 的阅读训练现在只走真实历年真题。" +
-      projection.reason,
+    reason: "这条旧练习没有对应的真题。" + projection.reason,
   };
 }
 

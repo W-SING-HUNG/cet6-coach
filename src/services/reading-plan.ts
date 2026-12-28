@@ -134,7 +134,7 @@ export function resolveReadingTask(
     return {
       kind: "unavailable",
       reason:
-        "这条阅读任务的引用格式无法解析，因此不能进入训练。返回 Today 让计划重新生成即可。",
+        "无法识别这条阅读任务。请回到「今日」重新生成计划。",
     };
   }
 
@@ -159,8 +159,7 @@ export function resolveReadingTask(
     return {
       kind: "unavailable",
       reason:
-        "这条任务引用的试卷已不在真题库里（内容包可能被移除或索引已重建）。" +
-        "产品不会用自造题目顶替它 —— 请回到 Today 让计划重新生成。",
+        "这份试卷已不在真题库里。请重新导入试卷，或回到「今日」重新生成计划。",
     };
   }
 
@@ -168,8 +167,7 @@ export function resolveReadingTask(
     return {
       kind: "unavailable",
       reason:
-        `这份试卷（${paper.paperTitle}）已被设为「模考保留」，因此不作为日常训练材料。` +
-        "刻意留住没做过的真题，后面才能用真正没见过的卷子做模考。" +
+        `这份试卷（${paper.paperTitle}）已设为「模考保留」。用没做过的新卷模考，能减少记忆对成绩的影响。` +
         "想现在练它，请先到真题库把它移出模考保留。",
     };
   }
@@ -179,14 +177,13 @@ export function resolveReadingTask(
     return {
       kind: "unavailable",
       reason:
-        "这份试卷当前的版本里没有这个阅读大题（内容可能已升版）。" +
-        "产品不会用旧题面凑一个新的 —— 请回到 Today 让计划重新生成。",
+        "这份试卷当前的版本里没有这个阅读大题。请回到「今日」重新生成计划。",
     };
   }
 
   return {
     kind: "unavailable",
-    reason: "这条阅读任务当前不可用。请回到 Today 让计划重新生成。",
+    reason: "这条阅读任务当前不可用。请回到「今日」重新生成计划。",
   };
 }
 
@@ -314,25 +311,20 @@ export function explainNoReadingTarget(
   }
 
   if (all.length === 0) {
-    return (
-      "真题库里还没有可训练的阅读大题。阅读训练只使用真实历年真题，" +
-      "产品不会用自造题目顶替 —— 请先导入真题包（见真题库页面的导入说明），" +
-      "然后回到 Today 让计划重新生成。"
-    );
+    return "在线阅读使用真实历年真题。先在真题库导入试卷，再回到「今日」重新生成计划。纸质卷可以直接练。";
   }
 
   const reserved = all.filter((paper) => isPaperReservedForMock(paper));
   if (reserved.length === all.length) {
     return (
-      `库里的 ${reserved.length} 份试卷当前都被设为「模考保留」，因此不作为日常训练材料。` +
-      "刻意留住没做过的真题，后面才能用真正没见过的卷子做模考 —— " +
-      "想现在练，请到真题库把其中一份移出模考保留，然后回到 Today 让计划重新生成。"
+      `库里的 ${reserved.length} 份试卷都设为了「模考保留」。用没做过的新卷模考，能减少记忆对成绩的影响。` +
+      "想现在练，请到真题库把其中一份移出模考保留，然后回到「今日」重新生成计划。"
     );
   }
 
   return (
-    "库里有试卷，但当前没有解析出可训练的阅读大题（内容包可能缺失或校验失败）。" +
-    "请到真题库确认内容包状态，然后回到 Today 让计划重新生成。"
+    "这批试卷里暂时没有可训练的阅读大题。" +
+    "请到真题库确认内容包状态，然后回到「今日」重新生成计划。"
   );
 }
 

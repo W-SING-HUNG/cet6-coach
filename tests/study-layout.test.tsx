@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { taskLabel } from "@/components/task-label";
+import { WeekPulse } from "@/app/today/week-pulse";
+import { TimeAdjuster } from "@/app/today/time-adjuster";
+import { addDays } from "@/lib/date";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions", () => ({ setTodayMinutesAction: vi.fn(), regeneratePlanAction: vi.fn() }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("今日任务标题", () => {
+  it.each([
+    ["词汇巩固：8 分钟", 8, "词汇巩固"],
+    ["补做：写作训练 25 分钟（第二篇）", 25, "补做：写作训练（第二篇）"],
+    ["翻译训练 6 分钟（第二项）", 6, "翻译训练（第二项）"],
+    ["阅读训练 15 分钟", 12, "阅读训练 15 分钟"],
+    ["词汇训练 10 分钟", null, "词汇训练 10 分钟"],
+    ["阅读训练 20 分钟（续练）", 20, "阅读训练 20 分钟（续练）"],
+    ["讲义第 6 课 10 分钟", 10, "讲义第 6 课 10 分钟"],
+  ] as const)("%s 在当前时长为 %s 时只拆出匹配的系统时长", (title, minutes, expected) => {
+    expect(taskLabel(title, minutes)).toBe(expected);
+  });
+});
+
+const budget = {
+  date: "2027-01-30", availableMinutes: 120, regularMinutes: 120,
+  plannedMinutes: 45, completedMinutes: 0, isShortDay: false,
+};
+
+it("时间预览、可用余量和剩余任务各有含义", async () => {
+  // The slider reads its rendered size with ResizeObserver, which jsdom lacks.
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const user = userEvent.setup();
+  const { rerender } = render(<TimeAdjuster {...budget} />);
+  expect(screen.getByText("可自由安排").nextElementSibling?.textContent).toBe("1 小时 15 分");
+  await user.click(screen.getByRole("button", { name: "调整今日时间" }));
+  const slider = screen.getByRole("slider");
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByText("原计划占用").nextElementSibling?.textContent).toBe("45 分钟");
+  expect(screen.queryByText("可自由安排")).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.getByText("可自由安排")).toBeTruthy();
+  rerender(<TimeAdjuster {...budget} completedMinutes={30} />);
+  expect(screen.getByText("剩余任务预计").nextElementSibling?.textContent).toBe("15 分钟");
+  rerender(<TimeAdjuster {...budget} completedMinutes={55} />);
+  expect(screen.getByText("剩余任务预计").nextElementSibling?.textContent).toBe("0 分钟");
+});
+
+it("七天记录跨月时支持方向键，无记录和有任务但无计时的日期可区分", async () => {
+  const user = userEvent.setup();
+  const activity = Array.from({ length: 7 }, (_, index) => ({
+    date: addDays("2027-01-27", index), minutes: 0, tasksCompleted: 0,
+  }));
+  const { rerender } = render(<WeekPulse activity={activity} />);
+  expect(screen.getByRole("status").textContent).toContain("还没有训练记录");
+  const days = within(screen.getByRole("group")).getAllByRole("button");
+  expect(days.map(day => day.tabIndex)).toEqual([-1, -1, -1, -1, -1, -1, 0]);
+  days[6].focus();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(document.activeElement).toBe(days[4]);
+  expect(screen.getByRole("status").textContent).toContain("1/31");
+  rerender(<WeekPulse activity={activity.map((day, i) => ({ ...day, tasksCompleted: Number(i === 4) }))} />);
+  expect(screen.getByRole("status").textContent).toContain("0 分钟，完成 1 项任务");
+});

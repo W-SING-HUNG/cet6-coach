@@ -472,7 +472,8 @@ describe("需求 4 · 无可用的真实训练材料时给出如实不可用状�
     expect(resolution.kind).toBe("blocked");
     if (resolution.kind === "blocked") {
       expect(resolution.reason).toContain("真实历年真题");
-      expect(resolution.reason).toContain("不会用自造题目顶替");
+      expect(resolution.reason).toContain("在真题库导入试卷");
+      expect(resolution.reason).toContain("重新生成计划");
     }
   });
 
