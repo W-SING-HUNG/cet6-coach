@@ -3,13 +3,13 @@
 import { sessionArgs } from "@/lib/study-session";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Clock3, Coffee, UserRound } from "lucide-react";
+import { ArrowRight, Clock3, UserRound } from "lucide-react";
 import { TargetScoreField } from "@/components/target-score-field";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
 import { submitOnboardingAction } from "@/app/actions";
-import { onboardingSchema, firstIssueMessage, type OnboardingFormValues } from "@/lib/validation";
+import { onboardingSchema, type OnboardingFormValues } from "@/lib/validation";
 import { DEFAULT_ONBOARDING } from "@/services/onboarding";
 import { DEFAULT_WEEKLY_REST_DAY } from "@/domain/study-availability";
 import type { ExamGoal, LearnerProfile } from "@/domain/models";
@@ -52,8 +52,12 @@ export function OnboardingForm({
     existing?.preferences.weekendMinutes ?? DEFAULT_ONBOARDING.weekendMinutes,
   );
 
-  function handleSubmit(event: React.FormEvent) {
+  const [weeklyRestDay, setWeeklyRestDay] = useState(existing?.preferences.weeklyRestDay === undefined
+    ? DEFAULT_WEEKLY_REST_DAY : existing.preferences.weeklyRestDay);
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setServerError(null);
     setFieldErrors({});
 
@@ -66,6 +70,7 @@ export function OnboardingForm({
       targetScore,
       weekdayMinutes: weekday,
       weekendMinutes: weekend,
+      weeklyRestDay,
     };
 
     const parsed = onboardingSchema.safeParse(values);
@@ -76,7 +81,10 @@ export function OnboardingForm({
         if (!errors[key]) errors[key] = issue.message;
       }
       setFieldErrors(errors);
-      setServerError(firstIssueMessage(parsed.error));
+      const first = String(parsed.error.issues[0].path[0]);
+      const target = event.currentTarget.querySelector<HTMLInputElement>("#" + first);
+      if (target) target.focus();
+      else setServerError(parsed.error.issues[0].message);
       return;
     }
 
@@ -133,24 +141,24 @@ export function OnboardingForm({
               className="pl-9"
               id="displayName"
               required
+              maxLength={40}
+              disabled={pending}
+              aria-invalid={!!fieldErrors.displayName}
               value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
+              onChange={(e) => {
+                setDisplayName(e.target.value);
+                if (fieldErrors.displayName) setFieldErrors(prev => ({ ...prev, displayName: "" }));
+              }}
               autoComplete="nickname"
             />
           </div>
         </Field>
-        <TargetScoreField id="targetScore" value={targetScore} compact onChange={setTargetScore} error={fieldErrors.targetScore} />
+        <TargetScoreField disabled={pending} id="targetScore" value={targetScore} compact onChange={setTargetScore} error={fieldErrors.targetScore} />
       </div>
 
-      <div>
-        <StudyTimeFields weekday={weekday} weekend={weekend} disabled={pending}
-          weeklyRestDay={existing?.preferences.weeklyRestDay === undefined
-            ? DEFAULT_WEEKLY_REST_DAY : existing.preferences.weeklyRestDay}
-          onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
-        <p className={styles.hint}><Coffee aria-hidden />
-          {!existing ? "周日默认休息。" : "休息日可在设置里调整。"}点时长数字可直接输入分钟数。
-        </p>
-      </div>
+      <StudyTimeFields weekday={weekday} weekend={weekend} disabled={pending}
+        weeklyRestDay={weeklyRestDay} onWeeklyRestDayChange={setWeeklyRestDay}
+        onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
 
       {serverError && <Notice tone="danger" title="无法保存">{serverError}</Notice>}
       <div className={styles.submit}>

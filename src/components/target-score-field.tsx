@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { mockStandard, SPRINT_TARGET } from "@/domain/full-mock";
 
-export function TargetScoreField({ id, value, onChange, error, compact }: {
+export function TargetScoreField({ id, value, onChange, error, compact, disabled }: {
   id: string;
   value: string;
   onChange: (score: string) => void;
   error?: string;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const score = Number(value);
   const valid = Number.isInteger(score) && score >= 220 && score <= 710;
@@ -21,10 +22,10 @@ export function TargetScoreField({ id, value, onChange, error, compact }: {
   return (
     <Field label="目标分数" htmlFor={id} error={error} className="min-w-0">
       <div className="flex gap-2">
-        <Input id={id} type="number" inputMode="numeric" required min={220} max={710} value={value}
+        <Input id={id} disabled={disabled} type="number" inputMode="numeric" required min={220} max={710} value={value}
           aria-describedby={id + "-hint"} onChange={(event) => onChange(event.target.value)}
           className="tabular min-w-0 scroll-mt-24" />
-        <Button type="button" aria-pressed={sprint} variant={sprint ? "primary" : "secondary"}
+        <Button type="button" disabled={disabled} aria-pressed={sprint} variant={sprint ? "primary" : "secondary"}
           className="shrink-0 gap-1 px-3 text-[13px]" icon={<Zap aria-hidden className="size-4" />} onClick={() => onChange(String(SPRINT_TARGET))}>
           {SPRINT_TARGET}+ 冲刺
         </Button>

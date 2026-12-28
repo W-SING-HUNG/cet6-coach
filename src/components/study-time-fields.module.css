@@ -28,7 +28,7 @@
 .surface {
   background: #f4f8f4;
   border: 1px solid #dae5dc;
-  padding: 10px clamp(12px,3.8vw,22px) 12px;
+  padding: 8px clamp(12px,3.8vw,22px) 4px;
   border-radius: 18px;
   box-shadow: inset 0 1px white, 0 2px 5px #16375d06;
 }
@@ -47,7 +47,7 @@
 .edit svg { color: var(--color-accent); }
 .edit:hover { color: var(--color-accent-hover); }
 .track { position: relative; height: 46px; }
-.row:last-child .track { height: 58px; }
+.row + .row .track { height: 58px; }
 .fields:disabled .row { opacity: .65; }
 .dialog { margin: auto; padding: 22px; border-radius: 16px; width: min(340px,90vw); color: var(--color-content); background: white; }
 .dialog::backdrop { background: #11251d66; }
@@ -59,4 +59,45 @@
   .dialog[open]::backdrop { animation: shade .16s ease-out; }
   @keyframes open { from { transform: translateY(8px) scale(.985); opacity: .4; } }
   @keyframes shade { from { opacity: 0; } }
+}
+.rest, .rest label, .rest > div {
+  display: flex;
+  align-items: center;
+}
+.rest {
+  border-top: 1px solid #d9e6de;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+  padding-top: 3px;
+  font-size: .875rem;
+  font-weight: 540;
+}
+.rest label { gap: 8px; }
+.rest label svg { color: var(--color-content-soft); }
+.rest > div { position: relative; color: var(--color-accent); }
+.rest > div svg { position: absolute; right: 0; pointer-events: none; }
+.rest select {
+  appearance: none;
+  text-align: right;
+  cursor: pointer;
+  font-weight: 600;
+  padding-right: 23px;
+  min-height: 44px;
+  border-radius: 7px;
+  font-size: 1rem;
+  background: transparent;
+  scroll-margin-block: 100px;
+}
+.rest select:hover { color: var(--color-accent-hover); }
+@media (max-width: 380px) {
+  .rest label { gap: 5px; }
+  .rest select { padding-right: 19px; }
+  .track { height: 42px; }
+  .row + .row .track { height: 52px; }
+}
+@media (forced-colors: active) {
+  .rest select { appearance: auto; padding-right: 0; }
+  .rest > div svg { display: none; }
 }

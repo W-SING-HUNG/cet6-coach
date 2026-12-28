@@ -2,13 +2,14 @@
 
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { BriefcaseBusiness, Pencil, Sunrise } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, Coffee, Pencil, Sunrise } from "lucide-react";
 import { minutesLabel } from "@/lib/utils";
 import { StudySlider } from "./ui/study-slider";
 import { Button } from "./ui/button";
 import { Input } from "./ui/field";
 import styles from "./study-time-fields.module.css";
 
+const week = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 const labels = { weekday: "工作日每天", weekend: "周末每天" };
 type Day = keyof typeof labels;
 
@@ -53,11 +54,12 @@ function TimeSlider({ label, value, max, onChange, onEdit, disabled }: {
 }
 
 export function StudyTimeFields({
-  weekday, weekend, weeklyRestDay, onWeekdayChange, onWeekendChange, disabled,
+  weekday, weekend, weeklyRestDay, onWeeklyRestDayChange, onWeekdayChange, onWeekendChange, disabled,
 }: {
   weekday: number;
   weekend: number;
   weeklyRestDay: number | null;
+  onWeeklyRestDayChange: (day: number | null) => void;
   onWeekdayChange: (minutes: number) => void;
   onWeekendChange: (minutes: number) => void;
   disabled: boolean;
@@ -96,13 +98,24 @@ export function StudyTimeFields({
     <fieldset disabled={disabled} className={styles.fields}>
       <legend>
         <span>每天能学多久</span>
-        <span className={styles.total}>每周约 {weekly ? duration(weekly) : "0 分钟"}</span>
+        <span className={styles.total} aria-live="polite" aria-atomic="true">每周约 {weekly ? duration(weekly) : "0 分钟"}</span>
       </legend>
       <div className={styles.surface}>
-      {(["weekday", "weekend"] as const).map(key => (
-        <TimeSlider key={key} disabled={disabled} label={labels[key]} value={values[key]} max={max}
-          onChange={change[key]} onEdit={() => edit(key)} />
-      ))}
+        {(["weekday", "weekend"] as const).map(key => (
+          <TimeSlider key={key} disabled={disabled} label={labels[key]} value={values[key]} max={max}
+            onChange={change[key]} onEdit={() => edit(key)} />
+        ))}
+        <div className={styles.rest}>
+          <label htmlFor="study-weekly-rest"><Coffee aria-hidden size={17} strokeWidth={1.7} />每周固定休息</label>
+          <div>
+            <select id="study-weekly-rest" value={weeklyRestDay ?? ""}
+              onChange={event => onWeeklyRestDayChange(event.target.value === "" ? null : Number(event.target.value))}>
+              {[1, 2, 3, 4, 5, 6, 0].map(day => <option key={day} value={day}>{week[day]}</option>)}
+              <option value="">不设固定日期</option>
+            </select>
+            <ChevronDown aria-hidden size={16} />
+          </div>
+        </div>
       </div>
       {weekly === 0 && <p className="text-sm text-warn" role="status">两项都设为休息，常规计划将不会安排学习任务。</p>}
       <dialog ref={dialog} aria-labelledby={id} className={styles.dialog}>

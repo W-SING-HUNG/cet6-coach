@@ -11,14 +11,13 @@ import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { updateGoalAction, updatePreferencesAction } from "@/app/actions";
-import { settingsGoalSchema, settingsPreferencesSchema } from "@/lib/validation";
+import { firstIssueMessage, settingsGoalSchema, settingsPreferencesSchema } from "@/lib/validation";
 import { StudyTimeFields } from "@/components/study-time-fields";
 import { formatDisplayDate, isISODate } from "@/lib/date";
 import { DEFAULT_WEEKLY_REST_DAY } from "@/domain/study-availability";
 import type { ExamGoal, LearnerProfile } from "@/domain/models";
 
 const selectClassName = "h-10 w-full rounded-sm border border-edge-strong bg-surface-raised px-3 text-sm text-content focus:border-accent";
-const restWeekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
 /**
  * Settings 表单。
@@ -98,7 +97,7 @@ function GoalForm({
       examCountdownPaused,
     });
     if (!parsed.success) {
-      setStatus({ type: "err", message: parsed.error.issues[0]?.message ?? "输入无效" });
+      setStatus({ type: "err", message: firstIssueMessage(parsed.error) });
       return;
     }
     startTransition(async () => {
@@ -204,7 +203,7 @@ function PreferencesForm({ profile, today, onEdit }: {
       restDates: datesToSave,
     });
     if (!parsed.success) {
-      setStatus({ type: "err", message: parsed.error.issues[0]?.message ?? "输入无效" });
+      setStatus({ type: "err", message: firstIssueMessage(parsed.error) });
       return;
     }
     startTransition(async () => {
@@ -230,23 +229,13 @@ function PreferencesForm({ profile, today, onEdit }: {
         <CalendarClock className="size-5 text-accent" aria-hidden /> 常规可投入时间
       </h2>
       <p className="mb-4 text-[13px] leading-relaxed text-content-soft">
-        点时长可输入分钟数。周合计已扣除固定休息日，临时调整和寒假计划另算。
+        每周总时长已扣除固定休息日。寒假计划单独安排，春节初一自动休息。
       </p>
 
-      <fieldset disabled={pending} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <fieldset disabled={pending} className="grid min-w-0 gap-4">
         <StudyTimeFields weekday={weekday} weekend={weekend} disabled={pending}
-          weeklyRestDay={weeklyRestDay} onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
-        <Field label="每周固定休息" htmlFor="study-weekly-rest" hint="春节初一会自动安排休息。">
-          <select
-            id="study-weekly-rest"
-            className={selectClassName}
-            value={weeklyRestDay ?? ""}
-            onChange={(event) => setWeeklyRestDay(event.target.value === "" ? null : Number(event.target.value))}
-          >
-            {restWeekdays.map((label, index) => <option key={label} value={index}>{label}</option>)}
-            <option value="">不设固定日期</option>
-          </select>
-        </Field>
+          weeklyRestDay={weeklyRestDay} onWeeklyRestDayChange={setWeeklyRestDay}
+          onWeekdayChange={setWeekday} onWeekendChange={setWeekend} />
         <Field label="提前安排休息日期" htmlFor="study-rest-date" hint={dateHint}>
           <div className="flex flex-wrap items-center gap-2">
             <Input id="study-rest-date" type="date" min={today} value={newRestDate} className="min-w-40 flex-1" onChange={(event) => setNewRestDate(event.target.value)} />

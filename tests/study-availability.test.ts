@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { openDatabase } from "@/db/client";
+import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
+import { createTestDb, openDatabase } from "@/db/client";
 import { studyAvailability } from "@/domain/study-availability";
-import { settingsPreferencesSchema } from "@/lib/validation";
+import { firstIssueMessage, settingsPreferencesSchema, settingsGoalSchema } from "@/lib/validation";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 
 const standard = { weekdayMinutes: 60, weekendMinutes: 90 };
@@ -85,6 +86,47 @@ describe("学习休息日", () => {
       }
     } finally {
       rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("首次设置与每周时间", () => {
+  it.each([0, 3, 6, null])("初次设置保存 %s，旧版表单再次提交也不抹掉休息日", weeklyRestDay => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    const input = { ...DEFAULT_ONBOARDING, examCountdownPaused: true };
+    const created = completeOnboarding(repos, { ...input, weeklyRestDay });
+    if (!created.ok) throw Error(created.error);
+    const { id, preferences } = created.profile;
+    expect(preferences.weeklyRestDay).toBe(weeklyRestDay);
+    const sunday = studyAvailability("2027-01-03", preferences);
+    const wednesday = studyAvailability("2027-01-06", preferences);
+    expect(sunday.minutes).toBe(weeklyRestDay === 0 ? 0 : 120);
+    expect(wednesday.minutes).toBe(weeklyRestDay === 3 ? 0 : 60);
+    repos.learner.updatePreferences(id, { ...preferences, restDates: ["2027-01-05"] });
+    expect(completeOnboarding(repos, input).ok).toBe(true);
+    expect(repos.learner.getProfile()?.preferences).toMatchObject({ weeklyRestDay, restDates: ["2027-01-05"] });
+    expect(completeOnboarding(repos, { ...input, weeklyRestDay: null }).ok).toBe(true);
+    expect(repos.learner.getProfile()?.preferences).toMatchObject({ weeklyRestDay: null, restDates: ["2027-01-05"] });
+  });
+
+  it("无效星期不会写入学习库", () => {
+    using db = createTestDb();
+    const repos = createSqliteRepositories(db);
+    for (const weeklyRestDay of [-1, 2.5, 7]) {
+      expect(completeOnboarding(repos, { ...DEFAULT_ONBOARDING, weeklyRestDay }).ok).toBe(false);
+    }
+    expect(repos.learner.getProfile()).toBeNull();
+  });
+
+  it("设置异常说明修正方法，不显示字段名或校验库默认消息", () => {
+    for (const [field, value, partial] of [
+      ["targetScore", 900, "220 到 710"], ["examName", "", "考试名称"], ["examDate", "invalid", "考试日期"],
+    ] as const) {
+      const parsed = settingsGoalSchema.safeParse({ ...DEFAULT_ONBOARDING, [field]: value });
+      if (parsed.success) throw Error("应提示输入无效");
+      expect(firstIssueMessage(parsed.error)).toContain(partial);
+      expect(firstIssueMessage(parsed.error)).not.toContain(field);
     }
   });
 });

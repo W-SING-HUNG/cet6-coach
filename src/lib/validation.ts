@@ -12,15 +12,18 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式必须是 YYYY-MM-DD")
   .refine(isISODate, "日期无效");
 
+const weeklyRestDay = z.number().int().min(0).max(6).nullable().optional();
+
 export const onboardingSchema = z.object({
   displayName: z.string().trim().min(1, "请填写称呼").max(40, "称呼过长"),
   examName: z.string().trim().min(1).max(60).default("CET-6 2026-12"),
   examDate: isoDate,
   examCountdownPaused: z.boolean().optional(),
+  weeklyRestDay,
   targetScore: z.coerce
     .number()
     .int("目标分数必须是整数")
-    .min(220, "CET-6 总分低于 220 无意义")
+    .min(220, "目标分数请填写 220 到 710 之间的整数。")
     .max(710, "CET-6 总分上限为 710"),
   weekdayMinutes: z.coerce
     .number()
@@ -81,7 +84,7 @@ export const settingsGoalSchema = z.object({
 export const settingsPreferencesSchema = z.object({
   weekdayMinutes: z.coerce.number().int().min(0).max(600),
   weekendMinutes: z.coerce.number().int().min(0).max(600),
-  weeklyRestDay: z.number().int().min(0).max(6).nullable().optional(),
+  weeklyRestDay,
   restDates: z.array(isoDate).transform((dates) => [...new Set(dates)].sort()).optional(),
 });
 
@@ -91,10 +94,18 @@ export const availableMinutesSchema = z
   .min(0, "不能为负数")
   .max(600, "单日上限 600 分钟");
 
-/** 把 zod 错误压成单条可展示文案。 */
+/** Only display instructions meant for learners, including when the browser sent the wrong type. */
 export function firstIssueMessage(error: z.ZodError): string {
-  const issue = error.issues[0];
-  if (!issue) return "输入无效";
-  const path = issue.path.join(".");
-  return path ? `${path}: ${issue.message}` : issue.message;
+  const first = error.issues[0];
+  switch (first?.path[0]) {
+    case "displayName": return "请填写称呼，最多 40 个字符。";
+    case "examName": return "请填写考试名称，最多 60 个字符。";
+    case "examDate": return "请选择有效的考试日期。";
+    case "targetScore": return "目标分数请填写 220 到 710 之间的整数。";
+    case "weekdayMinutes":
+    case "weekendMinutes": return "学习时间请填写 0 到 600 之间的整数。";
+    case "restDates": return "请选择有效的休息日期。";
+    case "weeklyRestDay": return "请重新选择每周固定休息日。";
+    default: return "请核对输入后再试。";
+  }
 }

@@ -54,6 +54,14 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expect(weekday).toHaveAttribute("aria-valuenow", "60");
     await expect(weekend).toHaveAttribute("aria-valuenow", "120");
     await expect(page.getByText("每周约 7 小时", { exact: true })).toBeVisible();
+    const rest = page.getByRole("combobox", { name: "每周固定休息" });
+    await expect(rest).toHaveValue("0");
+    await rest.selectOption("3");
+    await expect(page.getByText("每周约 8 小时", { exact: true })).toBeVisible();
+    await rest.selectOption("");
+    await expect(page.getByText("每周约 9 小时", { exact: true })).toBeVisible();
+    await rest.selectOption("0");
+    await expect(page.getByText("每周约 7 小时", { exact: true })).toBeVisible();
 
     // 直接拖动滑杆，检查另一项保持不变。默认周日休息，只计一次周末时长。
     const box = await page.locator("[data-study-slider]").filter({ has: weekday }).boundingBox();

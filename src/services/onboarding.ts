@@ -86,6 +86,7 @@ export function completeOnboarding(
       preferences: {
         weekdayMinutes: values.weekdayMinutes,
         weekendMinutes: values.weekendMinutes,
+        weeklyRestDay: values.weeklyRestDay,
         examCountdownPaused: values.examCountdownPaused ?? existing?.preferences.examCountdownPaused,
       },
       examName: values.examName,

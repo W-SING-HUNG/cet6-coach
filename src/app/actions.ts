@@ -53,8 +53,8 @@ export async function submitOnboardingAction(
     if (!result.ok) return { ok: false, error: result.error };
     revalidateAll();
     return { ok: true, data: { profileId: result.profile.id } };
-  } catch (error) {
-    return { ok: false, error: `保存失败：${(error as Error).message}` };
+  } catch {
+    return { ok: false, error: "暂时无法确认学习设置是否已保存，请检查程序后重试。" };
   }
 }
 
@@ -95,8 +95,8 @@ export async function submitDiagnosticAction(input: {
 
     if (result.status === "saved") revalidateAll();
     return { ok: true, data: { sessionId: result.sessionId, conflict: result.status === "conflict" } };
-  } catch (error) {
-    return { ok: false, error: `提交失败：${(error as Error).message}` };
+  } catch {
+    return { ok: false, error: "暂时无法确认交卷结果。请保持本页打开，稍后用原答案重新提交。" };
   }
 }
 
@@ -104,7 +104,7 @@ export async function submitDiagnosticAction(input: {
 export async function regradeDiagnosticAction(sourceSession?: string): Promise<ActionResult<undefined>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   const profile = repos.skillProfile.get(profileId);
   if (!profile?.basedOnDiagnosticId) return { ok: false, error: "还没有可重新计算的诊断结果。" };
   gradeSession(repos, profile.basedOnDiagnosticId);
@@ -119,7 +119,7 @@ export async function setTodayMinutesAction(
 ): Promise<ActionResult<{ plannedMinutes: number }>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   if (!expected) return { ok: false, error: "请刷新今日计划后再调整。" };
   const result = setAvailableMinutes(repos, profileId, minutes, todayISO(), expected);
   if (!result.ok) return { ok: false, error: result.error };
@@ -131,7 +131,7 @@ export async function setTodayMinutesAction(
 export async function regeneratePlanAction(expectedDate: string, sourceSession?: string): Promise<ActionResult<undefined>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   if (expectedDate !== todayISO()) return { ok: false, error: "日期已变化，请刷新后查看今天的计划。" };
   ensurePlan(repos, profileId, expectedDate, { force: true });
   revalidateAll();
@@ -148,15 +148,15 @@ export async function submitTaskAction(input: {
 }, sourceSession?: string): Promise<ActionResult<SubmissionFeedback>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
 
   try {
     const result = await submitTask(repos, profileId, input);
     if (!result.ok) return { ok: false, error: result.error };
     revalidateAll();
     return { ok: true, data: result.feedback };
-  } catch (error) {
-    return { ok: false, error: `提交失败：${(error as Error).message}` };
+  } catch {
+    return { ok: false, error: "暂时无法确认作答是否已保存。请保持本页打开，稍后重试。" };
   }
 }
 
@@ -168,7 +168,7 @@ export async function updateGoalAction(input: {
 }, sourceSession?: string): Promise<ActionResult<undefined>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   const parsed = settingsGoalSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
   const today = todayISO();
@@ -185,15 +185,15 @@ export async function updateGoalAction(input: {
     if (!result.ok) return { ok: false, error: result.error };
     revalidateAll();
     return { ok: true, data: undefined };
-  } catch (error) {
-    return { ok: false, error: `保存失败：${(error as Error).message}` };
+  } catch {
+    return { ok: false, error: "暂时无法确认目标是否已保存，请重新打开设置核对。" };
   }
 }
 
 export async function updatePreferencesAction(input: StudyPreferences, sourceSession?: string): Promise<ActionResult<undefined>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   const parsed = settingsPreferencesSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssueMessage(parsed.error) };
 
@@ -204,8 +204,8 @@ export async function updatePreferencesAction(input: StudyPreferences, sourceSes
     });
     revalidateAll();
     return { ok: true, data: undefined };
-  } catch (error) {
-    return { ok: false, error: `保存失败：${(error as Error).message}` };
+  } catch {
+    return { ok: false, error: "暂时无法确认学习时间是否已保存，请重新打开设置核对。" };
   }
 }
 
@@ -213,7 +213,7 @@ export async function updatePreferencesAction(input: StudyPreferences, sourceSes
 export async function deferRemainingAction(sourceSession?: string): Promise<ActionResult<{ moved: number }>> {
   const repos = await getWriteRepositories(sourceSession);
   const profileId = repos.learner.getProfile()?.id;
-  if (!profileId) return { ok: false, error: "请先完成 onboarding。" };
+  if (!profileId) return { ok: false, error: "请先完成学习设置。" };
   const { deferRemainingTasks } = await import("@/services/plan");
   const result = deferRemainingTasks(repos, profileId, todayISO());
   revalidateAll();
