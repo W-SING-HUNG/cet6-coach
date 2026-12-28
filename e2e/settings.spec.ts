@@ -171,6 +171,30 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     expect(consoleErrors, `浏览器 console error：\n${consoleErrors.join("\n")}`).toHaveLength(0);
   });
 
+  test("设置进入编辑和撤销时，刷新提醒与画面同步切换", async ({ page }) => {
+    await page.goto("/settings");
+    const name = page.getByLabel("考试名称");
+    const original = await name.inputValue();
+    // 在浏览器第一次观察到编辑状态变化时检查，避免等待下一帧掩盖时序问题。
+    const watcher = await page.locator(".preference-grid").evaluateHandle((grid) => {
+      const results: boolean[] = [];
+      const observer = new MutationObserver(() => {
+        results.push(!window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      });
+      observer.observe(grid, { subtree: true, attributeFilter: ["data-dirty"] });
+      return { observer, results };
+    });
+    await name.fill(original === "寒假学习" ? "冬季学习" : "寒假学习");
+    await page.getByRole("button", { name: "撤销修改" }).click();
+    await expect(name).toHaveValue(original);
+    const guarded = await watcher.evaluate(({ observer, results }) => {
+      observer.disconnect();
+      return results;
+    });
+    await watcher.dispose();
+    expect(guarded).toEqual([true, false]);
+  });
+
   test("单日休息可直接保存，离开前提醒一次，取消后保留另一组草稿", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/settings");
@@ -189,6 +213,8 @@ test.describe("学习设置 · 保存 → 刷新 → 仍在", () => {
     const prompts: string[] = [];
     page.on("dialog", async (dialog) => {
       prompts.push(dialog.message());
+      // 意外的刷新提示也要记为失败，同时让导航完成并报告实际提示次数。
+      if (dialog.type() === "beforeunload") return dialog.accept();
       await dialog.dismiss();
     });
     await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "今日" }).click();

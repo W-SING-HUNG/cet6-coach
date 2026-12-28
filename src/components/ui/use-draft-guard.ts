@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 const warning = "尚未提交的作答只在这一页里，离开后可能丢失。确定离开吗？";
 
 /** 仅在有草稿时注册。常规刷新由浏览器提示，站内链接走 Next 路由前单独确认。 */
 export function useDraftGuard(dirty: boolean, message = warning) {
-  useEffect(() => {
+  // 与本次界面更新同步，确保立即跳转或刷新也使用当前的草稿状态。
+  useLayoutEffect(() => {
     if (!dirty) return;
     function beforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();

@@ -1,7 +1,7 @@
 "use client";
 
 import { sessionArgs } from "@/lib/study-session";
-import { useEffect, useState, useTransition } from "react";
+import { useLayoutEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { SavedMark } from "@/components/ui/saved-mark";
@@ -284,7 +284,8 @@ function PreferenceActions({ label, dirty, pending, status, submit, undo, onEdit
   status: { type: "ok" | "err"; message: string } | null;
   undo: () => void;
 }) {
-  useEffect(() => { onEdit(dirty); }, [dirty, onEdit]);
+  // 两组表单共用一次离开提醒。按钮和提醒必须在同一次绘制前更新。
+  useLayoutEffect(() => { onEdit(dirty); }, [dirty, onEdit]);
   return (
     <div className="preference-actions" data-dirty={dirty}>
       <Button onClick={submit} loading={pending} loadingText="保存中…" disabled={!dirty} icon={<Save className="size-4" />}>
