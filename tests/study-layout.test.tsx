@@ -4,6 +4,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskLabel } from "@/components/task-label";
 import { WeekPulse } from "@/app/today/week-pulse";
+import { Outlook } from "@/app/review/outlook";
+import { reviewOutlook } from "@/domain/review-outlook";
 import { TimeAdjuster } from "@/app/today/time-adjuster";
 import { addDays } from "@/lib/date";
 
@@ -72,4 +74,43 @@ it("七天记录跨月时支持方向键，无记录和有任务但无计时的�
   expect(screen.getByRole("status").textContent).toContain("1/31");
   rerender(<WeekPulse activity={activity.map((day, i) => ({ ...day, tasksCompleted: Number(i === 4) }))} />);
   expect(screen.getByRole("status").textContent).toContain("0 分钟，完成 1 项任务");
+});
+
+it("复习日历跨月移动时更新日期，休息日保留到期量并收起练习入口", async () => {
+  const user = userEvent.setup();
+  const schedule = reviewOutlook("2027-01-31", {
+    notes: [],
+    reading: { due: [{ dueOn: "2027-01-30" }], upcoming: [] },
+    lessons: [{ phase: "waiting", state: { dueOn: "2027-02-01" } }],
+    exercises: [],
+  });
+  const { rerender } = render(<Outlook schedule={schedule} mode="available" />);
+  const days = within(screen.getByRole("group", { name: "按日期查看复习量" })).getAllByRole("button");
+  expect(days.filter(button => button.tabIndex === 0)).toEqual([days[0]]);
+  expect(screen.getByRole("link", { name: "阅读错题 1 项" }).getAttribute("href")).toBe("#reading-due-heading");
+  days[0].focus();
+  await user.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(days[1]);
+  expect(days[1].querySelector("time")?.dateTime).toBe("2027-02-01");
+  expect(screen.getByText("短课复练 1 项")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  await user.keyboard("{End}");
+  expect(document.activeElement).toBe(days[6]);
+  expect(screen.getByText("暂无到期项")).toBeTruthy();
+  await user.keyboard("{Home}");
+  rerender(<Outlook schedule={schedule} mode="rest" />);
+  expect(screen.getByText("阅读错题 1 项")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("整周没有到期项时保留七个可选日期，不显示空数量标记", () => {
+  const schedule = reviewOutlook("2027-02-06", {
+    notes: [], reading: { due: [], upcoming: [] }, lessons: [], exercises: [],
+  });
+  render(<Outlook schedule={schedule} mode="locked" />);
+  const week = screen.getByRole("group", { name: "按日期查看复习量" });
+  expect(week.querySelectorAll("time")).toHaveLength(7);
+  expect(week.querySelector("strong")).toBeNull();
+  expect(screen.getByText("初一，安心过年")).toBeTruthy();
+  expect(screen.getByText("暂无到期项")).toBeTruthy();
 });

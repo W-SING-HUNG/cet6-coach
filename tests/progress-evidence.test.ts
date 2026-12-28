@@ -173,3 +173,32 @@ describe("练习记录和能力证据分开处理", () => {
     expect(html).toContain("不含自报整卷");
   });
 });
+
+it("概览、训练记录和诊断仅加载当前栏目需要的明细", async () => {
+  using db = createTestDb();
+  const { repos } = setup(db);
+  vi.spyOn(sqlite, "getRepositories").mockReturnValue(repos);
+  const activity = vi.spyOn(repos.records, "getActivity");
+  const history = vi.spyOn(repos.expert, "listCompletedReadingRuns");
+  const attempts = vi.spyOn(repos.records, "listRecentAttempts");
+  const view = async (tab: string) => renderToStaticMarkup(
+    await ProgressPage({ searchParams: Promise.resolve({ tab }) }),
+  );
+
+  const records = await view("records");
+  expect(records).toContain("还没有训练记录");
+  expect(records).toContain("查看今日计划");
+  expect(history).toHaveBeenCalledOnce();
+  expect(activity).not.toHaveBeenCalled();
+  expect(attempts).not.toHaveBeenCalled();
+
+  await view("analysis");
+  expect(history).toHaveBeenCalledOnce();
+  expect(activity).not.toHaveBeenCalled();
+  expect(attempts).toHaveBeenCalledOnce();
+
+  await view("summary");
+  expect(history).toHaveBeenCalledOnce();
+  expect(activity).toHaveBeenCalledOnce();
+  expect(attempts).toHaveBeenCalledOnce();
+});

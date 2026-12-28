@@ -353,12 +353,76 @@
 .study-clock :focus-visible { outline-color: #ffe0af; }
 .compact-clock { border-radius: 15px; padding: 6px 8px 6px 16px; --color-warn: #ffe0af; }
 .compact-clock > button { padding-inline: 12px; border-radius: 10px; gap: 7px; }
-.progress-stat:first-child { --color-content: white; --color-content-soft: #e0f1eb; --color-accent: #ffcd90; }
-.progress-stat:nth-child(2) { background-color: #e8f3ec; }
-.progress-stat:nth-child(3) { background-color: #f8efdc; }
-.progress-stat:nth-child(4) { background-color: #eef2f7; }
-.progress-stat dd { margin-top: 15px; }
-.progress-stat dd span:first-child { letter-spacing: -.04em; }
+.progress-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  container-type: inline-size;
+}
+.progress-stats {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 18px 0;
+}
+.progress-stat { min-width: 0; }
+.progress-stat:first-child {
+  --color-content: white;
+  --color-content-soft: #e0f1eb;
+  --color-accent: #ffcd90;
+  grid-column: 1 / -1;
+  border-radius: var(--radius-md);
+  padding: 16px 19px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 108px;
+}
+.progress-stat:nth-child(n + 3) { border-left: 1px solid var(--color-edge); padding-left: 12%; }
+.progress-stat dt, .progress-stat dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-content-soft);
+  font-size: 13px;
+}
+.progress-stat dt { font-weight: 500; }
+.progress-stat svg { color: var(--color-accent); }
+.progress-stat dd { align-items: baseline; flex-wrap: wrap; margin-top: 9px; }
+.progress-stat strong { color: var(--color-content); font-size: 26px; font-weight: 650; line-height: 1.1; letter-spacing: -.025em; }
+.progress-stat:first-child strong { font-size: 36px; }
+.progress-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--color-edge);
+  padding-top: 14px;
+  color: var(--color-content-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.progress-next a { flex-shrink: 0; }
+.track-glyph.skill-symbol { width: 32px; height: 32px; border-radius: 10px; }
+.skill-symbol svg { width: 17px; height: 17px; }
+@container (max-width: 360px) {
+  .progress-stat:nth-child(n + 3) { padding-left: 8%; }
+  .progress-stat:not(:first-child) svg { width: 14px; height: 14px; }
+  .progress-next a { padding-inline: 10px; gap: 4px; }
+}
+@container (max-width: 284px) {
+  .progress-stat:not(:first-child) svg { display: none; }
+  .progress-stat:first-child { padding-inline: 13px; }
+  .progress-next { flex-wrap: wrap; }
+}
+@media (max-width: 639px) {
+  .skill-list { gap: 0; border-radius: var(--radius-md); border: 1px solid var(--color-edge); padding-inline: 16px; background: white; }
+  .skill-list li { padding: 14px 0; border: 0; border-radius: 0; }
+  .skill-list li + li { border-top: 1px solid var(--color-edge); }
+  .progress-stat:first-child strong { font-size: 32px; }
+}
 .cycle-overview > dl { background: linear-gradient(115deg, #e4f1e8, #f2f6eb); border: 1px solid #d7e6d9; }
 .cycle-overview h2 { font-size: 1.35rem; letter-spacing: -.02em; }
 .next-review { background: linear-gradient(122deg, #f3fcf5, #fffbef); border-color: #d4e6d7; }
@@ -384,9 +448,9 @@
   grid-template-columns: minmax(250px, 35%) 1fr;
   background: white;
   border: 1px solid var(--color-edge);
-  border-radius: 20px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: 0 5px 18px -14px #183a3021;
+  box-shadow: var(--shadow-panel);
 }
 .outlook-summary {
   background: repeating-radial-gradient(ellipse 130px 96px at 103% -25%,#ffffff10 0 1px,transparent 1.5px 13px),
@@ -415,7 +479,9 @@
   font-variant-numeric: tabular-nums;
 }
 .outlook-days button > :not(.selection-mark) { position: relative; z-index: 1; }
-.outlook-days button strong { font-size: 18px; font-weight: 600; }
+.outlook-days button time { font-weight: 600; font-size: 16px; }
+.outlook-days button strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.outlook-days button[aria-current=date] > span:nth-child(2) { color: var(--color-accent); font-weight: 650; }
 .outlook-days button:not([aria-pressed=true]):hover { background: var(--color-surface-sunken); }
 .outlook-days button[aria-pressed=true] { color: #134d43; }
 .outlook-days .selection-mark { background: #e1efe7; box-shadow: inset 0 0 0 1px #98bcb0; }
@@ -429,12 +495,12 @@
   .outlook-summary h2 { font-size: 22px; }
   .outlook-days { padding: 14px 10px 4px; gap: 3px; }
   .outlook-days > div:first-child { gap: 1px; }
-  .outlook-days button { font-size: 12px; padding-block: 8px; }
-  .outlook-days button > :not(.selection-mark) { position: relative; z-index: 1; }
-.outlook-days button strong { font-size: 16px; }
+  .outlook-days button { font-size: 12px; padding-block: 8px; border-radius: var(--radius-sm); }
+  .outlook-days button time { font-size: 14px; }
+  .outlook-days button strong { font-size: 12px; }
   .outlook-detail { padding-inline: 6px; gap: 0 10px; font-size: 13px; }
 }
 @media (max-width:359px) {
-  .outlook-days button { font-size: 11px; }
+  .outlook-days button time { font-size: 12px; }
   .outlook-days { padding-inline: 5px; }
 }

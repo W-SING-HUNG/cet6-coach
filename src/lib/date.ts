@@ -83,7 +83,7 @@ export function nowISO(): string {
   return new Date().toISOString();
 }
 
-const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+export const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 
 /** 展示用日期。使用 UTC 取件，因此与服务器时区无关。 */
 export function formatDisplayDate(iso: ISODate): string {

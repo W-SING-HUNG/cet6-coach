@@ -4,7 +4,7 @@ import { CoachPick } from "@/components/coach-pick";
 import { coachHome } from "@/services/coach";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, Repeat2, TimerReset } from "lucide-react";
+import { ArrowRight, BookMarked, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, Repeat2, TimerReset } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { listReadingRetests } from "@/services/reading-retest";
@@ -102,7 +102,7 @@ export default async function ReviewPage({
   const hasReading = reading.due.length + reading.upcoming.length + reading.blocked.length + reading.completedCount > 0;
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="复习队列" lead="按到期日查看笔记、短课和错题。实际练习量以「今日」为准。" />
+      <PageHeader title="复习队列" lead="按到期日查看复习内容，从「今日」开始练习。" />
       <div id={notes.length ? undefined : "notes"} className="scroll-mt-24">
         <Outlook key={today} schedule={schedule} mode={mode} />
       </div>
@@ -239,15 +239,18 @@ export default async function ReviewPage({
         </div>
       ) : (
         <Panel className="review-guide">
-          <h2 className="font-semibold">哪些练习会进入复习？</h2>
-          <ul className="mt-4 grid gap-4 sm:grid-cols-3">
+          <div className="-my-2 flex flex-wrap items-center justify-between gap-x-2">
+            <h2 className="font-semibold">哪些练习会进入复习？</h2>
+            <Link href="/today" className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-accent hover:underline">
+              回到今日计划 <ArrowRight aria-hidden size={16} />
+            </Link>
+          </div>
+          <ul className="mt-4 grid gap-x-8 gap-y-4 border-t border-edge pt-4 md:grid-cols-2">
             <ReviewStep icon={CalendarClock} title="重点笔记" note="从强化练习中选入，按时完成时在第 1、3、7 天核对。" />
             <ReviewStep icon={RefreshCw} title="短课复练" note="完成两道例题后，按答题情况安排下一轮。" />
             <ReviewStep icon={CheckCheck} title="阅读错题" note="在线真题答错后次日复做，连续答对两次后移出队列。" />
+            <ReviewStep icon={BookMarked} title="词汇错题" note="答错后次日再练。独立拼对原词，复习间隔逐步延长。" />
           </ul>
-          <Link href="/today" className="mt-5 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-accent">
-            回到今日计划 <ArrowRight aria-hidden size={16} />
-          </Link>
         </Panel>
       )}
     </div>

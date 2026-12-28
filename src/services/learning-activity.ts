@@ -17,7 +17,7 @@ export function learningActivity(repos: Repositories, profileId: string, today: 
   });
 }
 
-function summarize(days: Activity[]) {
+export function summarizeActivity(days: Activity[]) {
   return days.reduce((totals, day) => ({
     minutes: totals.minutes + day.minutes,
     tasks: totals.tasks + day.tasksCompleted,
@@ -31,12 +31,12 @@ export function fourWeeks(days: Activity[], createdAt: string, due: number) {
   const weeks = Array.from({ length: 4 }, (_, i) => {
     const rows = days.slice(i * 7, i * 7 + 7);
     const n = rows.filter(day => day.date >= start).length;
-    return { from: rows[0].date, to: rows[6].date, observed: n, ...summarize(rows) };
+    return { from: rows[0].date, to: rows[6].date, observed: n, ...summarizeActivity(rows) };
   });
   const [previous, current] = weeks.slice(2);
   const diff = previous.observed === 7 && current.observed === 7 && previous.sessions > 0
     ? current.minutes - previous.minutes : null;
-  const summary = summarize(days);
+  const summary = summarizeActivity(days);
   const advice = due > 0
     ? "有 " + due + " 条复习笔记到期。下次学习先遮住解释，试着说出原来的错因，再对照笔记。"
     : !current.sessions ? "近 7 天还没有训练记录。下个学习日从「今日」完成一项练习，做完再记录用时。"
