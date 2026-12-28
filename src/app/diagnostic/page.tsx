@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getRepositories, getViewer } from "@/lib/study-request";
+import { answerDraftIdentity, getRepositories, getViewer } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
 import { getDiagnosticForm } from "@/services/diagnostic";
 import { DiagnosticRunner } from "./diagnostic-runner";
@@ -21,5 +21,7 @@ export default async function DiagnosticPage() {
     redirect("/diagnostic/result");
   }
 
-  return <DiagnosticRunner {...getDiagnosticForm()} member={Boolean(await getViewer())} />;
+  const form = getDiagnosticForm();
+  const draft = await answerDraftIdentity(state.profile.id, "diagnostic", form.items);
+  return <DiagnosticRunner key={draft.slot + draft.revision} {...form} identity={draft} member={Boolean(await getViewer())} />;
 }

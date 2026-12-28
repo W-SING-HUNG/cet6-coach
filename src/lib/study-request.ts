@@ -46,3 +46,14 @@ export async function getWriteRepositories(source: unknown) {
   if (source !== viewer.session) redirect("/");
   return study(viewer.id);
 }
+
+/** Bind drafts to this learner and login, even on a shared computer. Keep the key independent
+ * of changes to exercise wording so the reader can reject an obsolete revision. */
+export async function answerDraftSlot(profileId: string, exercise: string) {
+  const viewer = await getViewer();
+  return digest(JSON.stringify(["answers", viewer?.session, profileId, exercise]));
+}
+
+export async function answerDraftIdentity(profileId: string, exercise: string, questions: unknown) {
+  return { slot: await answerDraftSlot(profileId, exercise), revision: digest(JSON.stringify(questions)) };
+}

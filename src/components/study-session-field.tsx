@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect } from "react";
+import { clearAnswerDrafts } from "@/lib/answer-draft";
 import { studySession } from "@/lib/study-session";
 
 const ActiveSession = createContext<string | undefined>(undefined);
@@ -10,6 +11,7 @@ const channel = "summit-six:identity";
 let replacement: string | null | undefined;
 
 export function notifySessionChanged(session: string | null) {
+  clearAnswerDrafts();
   replacement = session;
   try {
     const signal = new BroadcastChannel(channel);
@@ -30,6 +32,7 @@ export function SessionBoundary({ children, id, enabled }: {
 }) {
   useEffect(() => {
     if (!enabled) return;
+    if (!id) clearAnswerDrafts();
     let active = true;
     let pending = 0;
     const current = () => replacement === undefined ? studySession() ?? null : replacement;
@@ -42,6 +45,7 @@ export function SessionBoundary({ children, id, enabled }: {
         if (!response.ok) return;
         const result = await response.json();
         if (active && call === pending && expected === current() && result.session !== expected) {
+          clearAnswerDrafts();
           active = false;
           document.body.hidden = true;
           window.location.replace("/");

@@ -109,6 +109,11 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await option.check();
     await expect(progress).toHaveAttribute("aria-valuenow", "1");
     await page.getByRole("button", { name: "标记", exact: true }).click();
+    await page.reload();
+    await expect(page.getByRole("button", { name: /已恢复上次作答/ })).toBeVisible();
+    await expect(option).toBeChecked();
+    await expect(page.getByRole("button", { name: "已标记", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(progress).toHaveAttribute("aria-valuenow", "1");
     const material = page.getByRole("region", { name: "阅读材料" });
     const originalTab = page.getByRole("tab", { name: "查看原文" });
     await expect(material).toBeHidden();

@@ -1,5 +1,8 @@
 "use client";
 
+import { DraftIndicator, SubmittedDraft, useAnswerDraft } from "@/components/exercise/answer-draft";
+import type { DraftIdentity } from "@/lib/answer-draft";
+import { decodeTaskDraft, type TaskDraft } from "./task-draft";
 import { ExerciseBar } from "@/components/exercise/workspace";
 import { VocabularyReview } from "./vocabulary-review";
 import { ReviewExercise, type DueItem } from "./review-exercise";
@@ -14,6 +17,7 @@ import { studyMinutes } from "@/domain/study-clock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Clock, Download, ListChecks, RotateCcw } from "lucide-react";
+import { taskLabel } from "@/components/task-label";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { Button } from "@/components/ui/button";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
@@ -59,7 +63,9 @@ export function TaskRunner({
   unavailableReason,
   dueItems,
   recap,
+  identity,
 }: {
+  identity?: DraftIdentity;
   task: TaskProp;
   content: ContentView;
   unavailableReason: string | null;
@@ -71,10 +77,12 @@ export function TaskRunner({
   const [phase, setPhase] = useState<Phase>(recap?.feedback ? "done" : "answering");
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<SubmissionFeedback | null>(recap?.feedback ?? null);
-  const [choices, setChoices] = useState<Record<string, string>>(recap?.choices ?? {});
-  const [text, setText] = useState("");
-  const [reviewed, setReviewed] = useState<Set<string>>(new Set());
-  const [recallDrafts, setRecallDrafts] = useState<Record<string, string>>({});
+  const draft = useAnswerDraft<TaskDraft>(task.status === "completed" || recap?.feedback ? undefined : identity, {
+    choices: recap?.choices ?? {}, text: "", index: 0, flags: {}, reviewed: [], revealed: [], recallDrafts: {},
+  }, raw => decodeTaskDraft(raw, content, dueItems));
+  const { choices, text, flags, index, revealed, recallDrafts } = draft.value;
+  const reviewed = useMemo(() => new Set(draft.value.reviewed), [draft.value.reviewed]);
+  const setText = (text: string) => draft.patch({ text });
 
   const feedbackRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -107,7 +115,7 @@ export function TaskRunner({
   }, [content, dueItems.length]);
 
   const hasDraft = answeredCount > 0 || Object.values(recallDrafts).some(word => word.trim());
-  const canLeave = useDraftGuard(!alreadyDone && phase !== "done" && hasDraft);
+  const canLeave = useDraftGuard(!alreadyDone && phase !== "done" && hasDraft && !draft.saved);
   const canSubmit = !!timer.minutes && !blocked && answeredCount > 0 && phase === "answering";
 
   function handleSubmit() {
@@ -141,6 +149,7 @@ export function TaskRunner({
         setPhase("error");
         return;
       }
+      draft.finish();
       await timer.clear();
       setFeedback(result.data);
       setPhase("done");
@@ -152,6 +161,7 @@ export function TaskRunner({
   if (alreadyDone && phase !== "done") {
     return (
       <div className={width}>
+        {identity && <SubmittedDraft slot={identity.slot} />}
         <TaskHeader task={task} />
         <Notice tone="success" className="mt-5" title="这个任务已经完成了">
           {recap ? <>{recap.summary}<p className="mt-2">这份记录只能核对当时的摘要。</p></> :
@@ -174,6 +184,7 @@ export function TaskRunner({
       content.kind === "translation" ? "翻译自查" : "复习记录";
     return (
       <div className="exercise-view">
+        {identity && <SubmittedDraft slot={identity.slot} />}
         <ExerciseBar title={title} back={{ href: "/today", label: "返回今日计划" }}>
           <span className="inline-flex items-center gap-1.5"><SavedMark className="size-4 text-accent" />{feedback.selfCheck ? "摘要已保存" : "进度已保存"}</span>
         </ExerciseBar>
@@ -214,6 +225,7 @@ export function TaskRunner({
       </Notice>
     </div>
   );
+  const shortTitle = content.kind === "vocabulary" ? "词汇巩固" : taskLabel(task.title, task.estimatedMinutes);
   const why = (
     <details className="text-sm leading-relaxed text-content-soft">
       <summary className="min-h-11 w-fit">为什么安排这项练习</summary>
@@ -223,10 +235,11 @@ export function TaskRunner({
 
   return (
     <div className="exercise-view">
-      <ExerciseBar title={content.kind === "vocabulary" ? "词汇巩固" : task.title}
+      <ExerciseBar title={shortTitle}
         progress={content.kind === "vocabulary" ? { value: answeredCount, total: requiredCount, compact: true } : undefined}
         back={{ href: "/today", label: "返回今日计划", onLeave: () => { void timer.pause(); } }}>
-        <span className="hidden sm:inline">目标 {task.estimatedMinutes} 分钟</span>
+        <DraftIndicator status={draft.status} />
+        <span className="hidden whitespace-nowrap min-[800px]:inline">目标 {task.estimatedMinutes} 分钟</span>
         <TimerControl timer={timer} />
       </ExerciseBar>
       {!timer.minutes && timer.other && <p role="status" className="bg-warn-soft p-3 text-center text-sm text-warn">
@@ -234,17 +247,24 @@ export function TaskRunner({
       </p>}
       {timer.temporary && <p role="status" className="px-3 pt-2 text-center text-sm text-warn">计时只在当前页面有效</p>}
       {content.kind === "vocabulary" ? (
-        <VocabularyExercise content={content} choices={choices}
-          onChoose={(id, value) => setChoices(prev => ({ ...prev, [id]: value }))}
+        <VocabularyExercise content={content} choices={choices} index={index} flags={flags}
+          onMove={index => draft.patch({ index })}
+          onFlag={id => draft.patch({ flags: { ...flags, [id]: !flags[id] } })}
+          onChoose={(id, value) => draft.patch({ choices: { ...choices, [id]: value } })}
           canSubmit={canSubmit} submit={handleSubmit} disabled={phase !== "answering"}
           busy={pending && phase === "submitting"} note={<>
-            <p className="sm:hidden">目标 {task.estimatedMinutes} 分钟</p>{why}
+            <p className="min-[800px]:hidden">目标 {task.estimatedMinutes} 分钟</p>{why}
           </>}>
           {failure}
         </VocabularyExercise>
       ) : (
         <div className={cn(width, "px-4 pt-4 pb-6 sm:px-6 sm:pt-6")}>
-          <div className="mb-3">{why}</div>
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-x-2">
+            {why}
+            <span className="inline-flex min-h-11 items-center text-[13px] text-content-soft min-[800px]:hidden">
+              目标 {task.estimatedMinutes} 分钟
+            </span>
+          </div>
           {content.kind === "translation" ? (
             <TextBody source={content.sourceText} value={text} onChange={setText} disabled={phase !== "answering"} placeholder="写出你的英文译文…" rows={5} />
           ) : null}
@@ -261,14 +281,15 @@ export function TaskRunner({
           ) : null}
           {content.kind === "review" ? (
             <ReviewExercise items={dueItems} reviewed={reviewed} words={recallDrafts}
-              onWord={(id, word) => setRecallDrafts(previous => ({ ...previous, [id]: word }))} onToggle={(id) =>
-              setReviewed((prev) => {
-                const next = new Set(prev);
+              index={index} revealed={revealed} onMove={index => draft.patch({ index })}
+              onReveal={id => draft.patch({ revealed: [...revealed, id] })}
+              onWord={(id, word) => draft.patch({ recallDrafts: { ...recallDrafts, [id]: word } })}
+              onToggle={id => {
+                const next = new Set(reviewed);
                 if (next.has(id)) next.delete(id);
                 else next.add(id);
-                return next;
-              })
-            } disabled={phase !== "answering"} />
+                draft.patch({ reviewed: [...next] });
+              }} disabled={phase !== "answering"} />
           ) : null}
 
           {failure}

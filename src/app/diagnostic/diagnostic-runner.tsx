@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { z } from "zod";
+import { DraftIndicator, useAnswerDraft } from "@/components/exercise/answer-draft";
+import type { DraftIdentity } from "@/lib/answer-draft";
 import { AnswerChoice } from "@/components/exercise/answer-choice";
 import { FlagButton, QuestionMap, QuestionPicker } from "@/components/exercise/question-map";
 import { ExerciseBar, ExerciseLayout, QuestionActions, QuestionHeading, QuestionSheet } from "@/components/exercise/workspace";
@@ -21,24 +24,48 @@ import { DIMENSION_LABELS } from "@/domain/types";
 import { cn } from "@/lib/utils";
 import type { DiagnosticAnswerInput } from "@/types/actions";
 
-type Answer = { choiceId: string | null; text: string; skipped: boolean };
+const diagnosticDraft = z.object({
+  index: z.number().int().nonnegative(),
+  flags: z.record(z.string(), z.boolean()),
+  largePrint: z.boolean(),
+  answers: z.record(z.string(), z.object({
+    choiceId: z.string().nullable(), text: z.string(), skipped: z.boolean(),
+  })),
+});
+type DiagnosticDraft = z.infer<typeof diagnosticDraft>;
+type Answer = DiagnosticDraft["answers"][string];
+
+function decodeDiagnostic(raw: unknown, items: DiagnosticQuestionView[]): DiagnosticDraft | null {
+  const result = diagnosticDraft.safeParse(raw);
+  if (!result.success) return null;
+  const draft = result.data;
+  const byId = new Map(items.map(item => [item.id, item]));
+  if (!items[draft.index] || Object.keys(draft.flags).some(id => !byId.has(id))) return null;
+  for (const [id, answer] of Object.entries(draft.answers)) {
+    const item = byId.get(id);
+    if (!item) return null;
+    if (item.type === "mcq" && answer.text !== "") return null;
+    if (answer.choiceId !== null && !item.choices?.some(choice => choice.id === answer.choiceId)) return null;
+  }
+  return draft;
+}
 
 function itemStatus(answer?: Answer): "已跳过" | "已作答" | "未作答" {
   if (answer?.skipped) return "已跳过";
   return answer?.choiceId || answer?.text.trim() ? "已作答" : "未作答";
 }
 
-export function DiagnosticRunner({ items, minutes, member, includesListening }: {
+export function DiagnosticRunner({ items, minutes, member, includesListening, identity }: {
+  identity?: DraftIdentity;
   items: DiagnosticQuestionView[]; minutes?: number; member?: boolean; includesListening?: boolean;
 }) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
-  const [flags, setFlags] = useState<Record<string, boolean>>({});
-  const [largePrint, setLargePrint] = useState(false);
+  const draft = useAnswerDraft<DiagnosticDraft>(identity,
+    { index: 0, answers: {}, flags: {}, largePrint: false }, raw => decodeDiagnostic(raw, items));
+  const { index, answers, flags, largePrint } = draft.value;
   const [confirming, setConfirming] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -54,19 +81,19 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
   const available = items.length;
   const skipped = statuses.filter((status) => status === "已跳过").length;
   const remaining = available - answered;
-  useDraftGuard(Object.values(answers).some(answer => answer.choiceId || answer.text.trim()));
+  useDraftGuard((!draft.saved || conflict) && Object.values(answers).some(answer => answer.choiceId || answer.text.trim()));
   const locked = busy || conflict;
 
   function update(next: Partial<Answer>) {
     setConfirming(false);
     setError(null);
-    setAnswers((prev) => ({ ...prev, [current.id]: { ...answer, ...next } }));
+    draft.patch({ answers: { ...answers, [current.id]: { ...answer, ...next } } });
   }
 
   function go(to: number) {
     setConfirming(false);
     setError(null);
-    setIndex(to);
+    draft.patch({ index: to });
     // 翻过长阅读后，把读屏焦点和视口一起移回新题的开头。
     requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
@@ -104,6 +131,7 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
           setError(result.error);
           return;
         }
+        draft.finish();
         if (result.data.conflict) {
           setConflict(true);
           return;
@@ -142,7 +170,7 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
       <QuestionHeading meta={
         <>
           <FlagButton marked={!!flags[current.id]} disabled={busy}
-            onClick={() => setFlags(prev => ({ ...prev, [current.id]: !prev[current.id] }))} />
+            onClick={() => draft.patch({ flags: { ...flags, [current.id]: !flags[current.id] } })} />
           <QuestionPicker {...navigation} always={reading} />
         </>
       }>
@@ -206,8 +234,11 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
   return (
     <div className="exercise-view">
       <ExerciseBar title="能力诊断" progress={{ value: answered, total: available, compact: !reading }}>
-        {minutes && <span className="hidden items-center gap-1.5 sm:inline-flex"><Clock3 size={15} aria-hidden />约 {minutes} 分钟</span>}
-        {!isLast && <Button {...submit} variant="ghost" className="min-h-11 px-2 text-[13px]">提前提交诊断</Button>}
+        {!conflict && <DraftIndicator status={draft.status} />}
+        {minutes && <span className="hidden items-center gap-1.5 min-[800px]:inline-flex"><Clock3 size={15} aria-hidden />约 {minutes} 分钟</span>}
+        {!isLast && <Button {...submit} variant="ghost" aria-label={busy ? undefined : "提前提交诊断"} className="min-h-11 px-2 text-[13px] whitespace-nowrap">
+          <span>提前提交<span className="max-[389px]:sr-only">诊断</span></span>
+        </Button>}
         {member && <Link href="/account" title="我的账号" aria-label="我的账号" className="grid size-11 place-items-center">
           <CircleUserRound size={20} aria-hidden />
         </Link>}
@@ -219,7 +250,7 @@ export function DiagnosticRunner({ items, minutes, member, includesListening }: 
             <div className="mb-4 flex items-center justify-between border-b border-edge pb-2 text-sm font-semibold text-accent">
               <h2 className="flex items-center gap-2"><BookOpen size={17} aria-hidden />阅读原文</h2>
               <button type="button" aria-pressed={largePrint} className="inline-flex min-h-11 items-center gap-1.5 px-2 text-content-soft"
-                onClick={() => setLargePrint(!largePrint)}><Type size={16} aria-hidden />{largePrint ? "标准字号" : "大字阅读"}</button>
+                onClick={() => draft.patch({ largePrint: !largePrint })}><Type size={16} aria-hidden />{largePrint ? "标准字号" : "大字阅读"}</button>
             </div>
             <div lang="en" className={cn("prose-reading", largePrint && "text-xl leading-[1.85]")}>
               {current.passage?.split(/\n\n+/).map((paragraph, i) => <p key={i}>{paragraph}</p>)}

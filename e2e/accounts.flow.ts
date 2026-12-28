@@ -469,3 +469,34 @@ test("a partial vocabulary recap keeps the original choices private and never su
   await expect(page).toHaveURL(task);
   await expectRecap();
 });
+
+test("saved answers survive a refresh in one tab and expire with the account session", async ({ page }) => {
+  const member = credentials();
+  await createMember(page, member, "小岚");
+  await page.setViewportSize({ width: 320, height: 640 });
+  const drafts = () => page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("summit-six:answers:")));
+  const option = page.getByRole("radio").first();
+  await option.check();
+  await button(page, "下一题").click();
+  await expect(page.getByRole("button", { name: /草稿已暂存/ })).toBeVisible();
+  expect(await drafts()).toHaveLength(1);
+  await page.reload();
+  const restored = page.getByRole("button", { name: /已恢复上次作答/ });
+  await expect(restored).toBeVisible();
+  await expect(page.getByRole("heading", { name: /第 2 \/ / })).toBeVisible();
+  await expectNoHorizontalOverflow(page, "restored diagnostic");
+  await restored.click();
+  await expect(page.getByRole("dialog", { name: "已恢复上次作答" })).toBeVisible();
+  await button(page, "继续作答").click();
+  await button(page, "上一题").click();
+  await expect(option).toBeChecked();
+  await signOut(page);
+  expect(await drafts()).toHaveLength(0);
+  await createMember(page, credentials(), "阿林");
+  await expect(option).not.toBeChecked();
+  await expect(restored).toHaveCount(0);
+  await signOut(page);
+  await signIn(page, member);
+  await expect(option).not.toBeChecked();
+  expect(await drafts()).toHaveLength(0);
+});

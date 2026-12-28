@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
 import { taskHrefOf } from "@/domain/reading-target";
 import { courseProgress } from "@/domain/course-guide";
 import { todayISO } from "@/lib/date";
-import { getRepositories } from "@/lib/study-request";
+import { answerDraftIdentity, getRepositories } from "@/lib/study-request";
 import { getPaperGuidance } from "@/services/paper-practice";
 import { getResumeOffer } from "@/services/resume-drill";
 import { getOnboardingState } from "@/services/onboarding";
@@ -86,6 +86,7 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
 
   return (
     <TaskRunner key={detail.task.id}
+      identity={await answerDraftIdentity(profileId, taskId, [contentView, dueItems])}
       task={{
         id: detail.task.id,
         title: detail.task.title,

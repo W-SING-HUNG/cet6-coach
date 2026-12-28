@@ -8,9 +8,13 @@ import { ExerciseLayout, QuestionActions, QuestionHeading, QuestionSheet } from 
 import { Button } from "@/components/ui/button";
 import type { ContentView } from "./content-view";
 
-export function VocabularyExercise({ content, choices, onChoose, disabled, submit, canSubmit, busy, note, children }: {
+export function VocabularyExercise({ content, choices, index, flags, onMove, onFlag, onChoose, disabled, submit, canSubmit, busy, note, children }: {
   content: Extract<ContentView, { kind: "vocabulary" }>;
   choices: Record<string, string>;
+  index: number;
+  flags: Record<string, boolean>;
+  onMove: (index: number) => void;
+  onFlag: (id: string) => void;
   onChoose: (questionId: string, choiceId: string) => void;
   disabled: boolean;
   submit: () => void;
@@ -19,9 +23,7 @@ export function VocabularyExercise({ content, choices, onChoose, disabled, submi
   note: ReactNode;
   children?: ReactNode;
 }) {
-  const [index, setIndex] = useState(0);
   const [confirming, setConfirming] = useState(false);
-  const [flags, setFlags] = useState<Record<string, boolean>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const { entries } = content;
   const item = entries[index];
@@ -34,7 +36,7 @@ export function VocabularyExercise({ content, choices, onChoose, disabled, submi
   function go(next: number) {
     if (next < 0 || next >= total || disabled) return;
     setConfirming(false);
-    setIndex(next);
+    onMove(next);
     requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
       if ((heading.current?.getBoundingClientRect().top ?? 0) < 88) heading.current?.scrollIntoView?.({ block: "start" });
@@ -59,7 +61,7 @@ export function VocabularyExercise({ content, choices, onChoose, disabled, submi
     </QuestionMap>}>
       <QuestionSheet>
         <QuestionHeading meta={<>
-          <FlagButton marked={!!flags[item.id]} onClick={() => setFlags(prev => ({ ...prev, [item.id]: !prev[item.id] }))} disabled={disabled} />
+          <FlagButton marked={!!flags[item.id]} onClick={() => onFlag(item.id)} disabled={disabled} />
           <QuestionPicker {...navigation} />
         </>}>
           <h2 tabIndex={-1} ref={heading} aria-live="polite" className="scroll-mt-24 outline-none">第 {index + 1} / {total} 题</h2>

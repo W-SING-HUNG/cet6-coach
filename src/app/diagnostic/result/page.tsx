@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { ArrowRight, CalendarDays, Check, ChevronDown, RotateCcw } from "lucide-react";
 import { StudyTrack } from "@/components/study-track";
 import { ProgressFill } from "@/components/ui/progress-fill";
-import { getRepositories } from "@/lib/study-request";
+import { SubmittedDraft } from "@/components/exercise/answer-draft";
+import { answerDraftSlot, getRepositories } from "@/lib/study-request";
 import { getDiagnosticOutcome, type DiagnosticOutcome } from "@/services/diagnostic";
 import { getOnboardingState } from "@/services/onboarding";
 import { Panel, PageHeader } from "@/components/ui/panel";
@@ -37,6 +38,7 @@ export default async function DiagnosticResultPage() {
 
   return (
     <div>
+      <SubmittedDraft slot={await answerDraftSlot(state.profile.id, "diagnostic")} />
       <PageHeader
         title="你的能力画像"
         lead={weaknesses.length

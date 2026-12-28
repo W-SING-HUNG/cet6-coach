@@ -411,3 +411,21 @@
     outline: 2px solid Highlight;
   }
 }
+
+.draft-indicator {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 44px;
+  font-size: .8125rem;
+  font-weight: 550;
+  white-space: nowrap;
+  border-radius: 10px;
+}
+.draft-indicator:hover { background: var(--color-surface-sunken); }
+@media (max-width: 759px) {
+  .draft-indicator { font-size: .75rem; }
+  .draft-indicator svg { display: none; }
+}

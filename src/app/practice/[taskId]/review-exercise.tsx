@@ -1,7 +1,7 @@
 "use client";
 
 import { CompletedSentence } from "./completed-sentence";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { ChevronRight, Eye } from "lucide-react";
 import { QuestionGrid } from "@/components/exercise/question-map";
 import { QuestionHeading, QuestionSheet } from "@/components/exercise/workspace";
@@ -19,7 +19,11 @@ export interface DueItem {
   check?: { word: string; explanation: string; nextDays: number };
 }
 
-export function ReviewExercise({ items, reviewed, onToggle, words, onWord, disabled }: {
+export function ReviewExercise({ items, index, revealed, onMove, onReveal, reviewed, onToggle, words, onWord, disabled }: {
+  index: number;
+  revealed: string[];
+  onMove: (index: number) => void;
+  onReveal: (id: string) => void;
   items: DueItem[];
   reviewed: Set<string>;
   onToggle: (id: string) => void;
@@ -27,16 +31,13 @@ export function ReviewExercise({ items, reviewed, onToggle, words, onWord, disab
   onWord: (id: string, word: string) => void;
   disabled: boolean;
 }) {
-  const [current, setCurrent] = useState<string>();
-  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
   const checkbox = useRef<HTMLInputElement>(null);
   if (items.length === 0) {
     return <Notice tone="info" title="这项复习暂时没有待处理内容">返回今日计划，继续下一步。</Notice>;
   }
 
-  const index = Math.max(0, items.findIndex(item => item.id === current));
   const item = items[index];
-  const solution = revealed.has(item.id) ? item.check : undefined;
+  const solution = revealed.includes(item.id) ? item.check : undefined;
   const draft = words[item.id] ?? "";
   const gap = solution ? wordRecallGap(draft, solution) : 1;
   const unchecked = items.filter(entry => !reviewed.has(entry.id) && words[entry.id]?.trim());
@@ -46,11 +47,11 @@ export function ReviewExercise({ items, reviewed, onToggle, words, onWord, disab
   });
   function go(i: number) {
     if (disabled || !items[i] || index === i) return;
-    setCurrent(items[i].id);
+    onMove(i);
   }
   function reveal() {
     if (disabled || !item.check || solution) return;
-    setRevealed(previous => new Set(previous).add(item.id));
+    onReveal(item.id);
     requestAnimationFrame(() => checkbox.current?.focus({ preventScroll: true }));
   }
 

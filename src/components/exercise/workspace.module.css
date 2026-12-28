@@ -138,6 +138,11 @@
   .layout { display: block; padding: 1.25rem 0 2rem; }
   .side { display: none; }
 }
+@media (min-width: 640px) and (max-width: 799px) {
+  .barInner, .tools { gap: .75rem; }
+  .barInner .brand { font-size: 0; }
+  .barInner h1 { padding-left: .75rem; }
+}
 @media (max-width: 639px) {
   .barInner { gap: .65rem; width: calc(100% - 2rem); }
   .barInner h1 { font-size: 1rem; padding-left: 0; border: none; }
@@ -161,6 +166,8 @@
   .actions button:last-child { padding-inline: .875rem; }
 }
 @media (max-width: 374px) {
+  .barInner .brand { display: none; }
+  .barInner, .tools { gap: .375rem; }
   .actions button { padding-inline: .45rem; font-size: .8125rem; }
   .actions button:last-child { padding-inline: .625rem; }
   .actions button svg { display: none; }
