@@ -154,13 +154,13 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
   const intensiveEnd = addDays(startOn, 41);
   await expect(currentCycle.locator(`time[datetime="${intensiveEnd}"]`)).toBeVisible();
   const details = page.getByRole("group", { name: "本轮计划详情" });
-  const stages = page.getByRole("region", { name: "阶段目标与进度" });
+  const activeStages = page.getByRole("region", { name: "阶段目标与进度" });
   const mocks = page.getByRole("region", { name: "整卷安排" });
-  await expect(stages).toBeVisible();
+  await expect(activeStages).toBeVisible();
   await expect(mocks).toBeHidden();
   await details.getByRole("button", { name: "整卷安排" }).click();
   await expect(mocks).toBeVisible();
-  await expect(stages).toBeHidden();
+  await expect(activeStages).toBeHidden();
   await details.getByRole("button", { name: "开学后" }).click();
   await expect(mocks).toBeHidden();
   await expect(page.getByRole("region", { name: "开学后怎么练" })).toBeVisible();
@@ -168,6 +168,10 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
   await page.getByRole("link", { name: "登记与核对整卷" }).click();
   await expect(page).toHaveURL(/\/plan\/mocks$/);
   const log = page.locator("#mock-log");
+  const criteria = page.getByRole("region", { name: "整卷验收标准" });
+  await expect(criteria).toContainText("听力至少答对23 / 25");
+  await expect(criteria).toContainText("阅读至少答对27 / 30");
+  await expect(criteria).toContainText("120–130");
   const paper = "寒假自测样卷甲";
   await log.getByRole("button", { name: "登记整卷" }).click();
   await log.getByLabel("试卷名称").fill(paper);

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { ArrowLeft, ArrowUpRight, BookOpen, NotebookPen, Pause, Play, Square, Timer } from "lucide-react";
+import { MockTimeline, mockStage } from "./mock-timeline";
 import { MockForm } from "@/app/plan/mock-log";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -15,7 +16,6 @@ import { PageHeader, Panel } from "@/components/ui/panel";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { Notice } from "@/components/ui/states";
 import type { FullMockResult, StudySession, StudyTask } from "@/domain/models";
-import { WRITTEN_EXAM_DURATION_MINUTES } from "@/domain/paper";
 import { paperCue, paperDetail, paperMethod, type PaperPractice } from "@/domain/paper-practice";
 import type { Skill } from "@/domain/types";
 import type { PaperGuidance } from "@/services/paper-practice";
@@ -62,7 +62,7 @@ const prompts: Record<GuidedDrillKind, [string, string, string]> = {
   ],
   mock: [
     "备好一整套没做过的六级真题、原版音频和答题纸。先收起答案。",
-    "写作 30 分钟 → 听力 30 分钟 → 阅读 40 分钟 → 翻译 30 分钟。全程连续作答，录音只播一遍，用时结束再核对答案。",
+    "按顺序连续作答，录音只播一遍。停笔后再核对答案。",
     "",
   ],
 };
@@ -157,15 +157,6 @@ interface DrillProps {
   reminders: { id: string; title: string; note: string; round: number; overdue: boolean }[];
   guidance?: Pick<PaperGuidance, "title" | "evidence" | "action" | "lessonId">;
   mock?: { today: string; cycleId: string; startOn: string; endOn: string; results: FullMockResult[] };
-}
-
-function mockStage(seconds: number) {
-  const minutes = seconds / 60;
-  if (minutes < 30) return "写作 · 第 30 分钟转听力";
-  if (minutes < 60) return "听力 · 第 60 分钟转阅读";
-  if (minutes < 100) return "阅读 · 第 100 分钟转翻译";
-  if (minutes < WRITTEN_EXAM_DURATION_MINUTES) return "翻译 · 第 130 分钟停笔";
-  return "已到整卷时限，请停笔并记录用时。";
 }
 
 function RecallChoice({ item }: { item: DrillProps["reminders"][number] }) {
@@ -275,17 +266,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
         {timer.other && !blocked && <p className="text-xs text-content-soft">另一项还在计时，切换前会请你确认。</p>}
       </section>}
       {mock && timer.running && <Panel>
-        <h2 className="font-semibold text-content">{timer.seconds < MOCK_LIMIT_SECONDS
-          ? "整卷剩余 " + clockText(MOCK_LIMIT_SECONDS - timer.seconds) : "已到停笔时间"}</h2>
-        <ol className="mt-4 grid grid-cols-4 gap-1.5 text-center text-sm">
-          {["写作", "听力", "阅读", "翻译"].map((label, i) => {
-            const end = [30, 60, 100, WRITTEN_EXAM_DURATION_MINUTES][i];
-            const start = [0, 30, 60, 100][i];
-            return <li key={label} aria-current={timer.seconds >= start * 60 && timer.seconds < end * 60 ? "step" : undefined}
-              className="rounded-lg bg-surface-sunken py-3 text-content-soft aria-[current=step]:bg-accent-soft aria-[current=step]:font-semibold aria-[current=step]:text-accent">
-              {label}<span className="tabular mt-1 block text-xs">{start}–{end} 分</span></li>;
-          })}
-        </ol>
+        <MockTimeline started seconds={timer.seconds} />
         <p className="mt-4 text-sm leading-relaxed text-content-soft">停笔时点「结束计时」。核对答案和登记成绩不计入考试用时。</p>
       </Panel>}
       {mock && <dialog ref={dialog} aria-labelledby="finish-title"
@@ -316,6 +297,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
               </li>
             ))}
           </ol>
+          {mock && !timer.running && !registering && <MockTimeline started={false} seconds={0} />}
           {paperSkill ? (
             <p className="mt-3 text-[13px] text-content-soft">用分项练习卷，完整保留计划里的模考新卷。</p>
           ) : null}

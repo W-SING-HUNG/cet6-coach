@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { taskLabel } from "@/components/task-label";
+import { MockTimeline, mockStage } from "@/app/practice/[taskId]/mock-timeline";
 import { WeekPulse } from "@/app/today/week-pulse";
 import { Outlook } from "@/app/review/outlook";
 import { ActivityHeat } from "@/app/progress/activity-heat";
@@ -136,4 +137,31 @@ it("进度日历只把实际记录显示为训练，跨周方向键保留星期�
   expect(document.activeElement).toBe(dates[27]);
   rerender(<ActivityHeat activity={days.map(day => ({ ...day, minutes: 0, sessions: 0, tasksCompleted: 0 }))} />);
   expect(screen.queryByText("少")).toBeNull();
+});
+
+it("整卷准备、分段计时和停笔提示使用相同的时间边界", () => {
+  const { rerender } = render(<MockTimeline started={false} seconds={0} />);
+  const timeline = within(screen.getByRole("list", { name: "整卷作答顺序" }));
+  expect(timeline.getAllByRole("listitem").map(row => row.textContent)).toEqual([
+    "写作30 分钟", "听力30 分钟", "阅读40 分钟", "翻译30 分钟",
+  ]);
+  expect(timeline.queryByRole("listitem", { current: "step" })).toBeNull();
+
+  for (const [time, segment, remaining] of [
+    [0, "写作", "30:00"], [1799, "写作", "00:01"],
+    [1800, "听力", "30:00"], [3599, "听力", "00:01"],
+    [3600, "阅读", "40:00"], [5999, "阅读", "00:01"],
+    [6000, "翻译", "30:00"], [7799, "翻译", "00:01"],
+  ] as const) {
+    rerender(<MockTimeline started seconds={time} />);
+    expect(timeline.getByRole("listitem", { current: "step" }).textContent).toContain(segment);
+    expect(mockStage(time).startsWith(segment)).toBe(true);
+    expect(screen.getByRole("heading").textContent).toBe(segment + "剩余 " + remaining);
+  }
+  for (const time of [7800, 7801]) {
+    rerender(<MockTimeline started seconds={time} />);
+    expect(screen.getByRole("heading").textContent).toBe("已到停笔时间");
+    expect(timeline.queryByRole("listitem", { current: "step" })).toBeNull();
+    expect(mockStage(time)).toContain("请停笔");
+  }
 });

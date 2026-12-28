@@ -99,7 +99,7 @@ export function MockForm({
         <Link className="ml-2 underline" href={"/practice/" + encodeURIComponent(live.id)}>回到模考</Link>
       </Notice>}
       <p className="leading-relaxed text-content-soft">
-        用自备真题和原版音频做完整卷，再对照答案。只记录答对的题数和实际作答时间，批改时间另算。
+        用配套原版音频做完整卷后再对答案。登记实际作答时间，批改用时另算。
       </p>
       <fieldset key={JSON.stringify(prior)} className="grid min-w-0 gap-4" disabled={pending}>
         <div className="grid gap-3 @md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
@@ -118,8 +118,8 @@ export function MockForm({
             <Input key={date} id={id + "-paper"} name="paper" placeholder="如 2025 年 6 月第一套" required maxLength={80} defaultValue={prior?.paper} readOnly={!!prior} />
           </Field>
         </div>
-        <div key={date} className="grid gap-3 @md:grid-cols-3">
-          <Field label="实际用时（分钟）" htmlFor={id + "-elapsed"} hint={`整卷验收计入 ${MOCK_STANDARD.minMinutes}–${MOCK_STANDARD.maxMinutes} 分钟。`}>
+        <div key={date} className="grid grid-cols-2 gap-3 @md:grid-cols-3">
+          <Field className="col-span-2 @md:col-auto" label="实际用时（分钟）" htmlFor={id + "-elapsed"} hint={`整卷验收计入 ${MOCK_STANDARD.minMinutes}–${MOCK_STANDARD.maxMinutes} 分钟。`}>
             <Input id={id + "-elapsed"} name="elapsedMinutes" type="number" inputMode="numeric" min={1} max={360}
               required value={elapsed} onChange={(event) => setMinutes(event.target.value)} />
           </Field>
@@ -240,9 +240,10 @@ export function MockLog(props: MockProps & {
   const windowStart = props.checkpointStart && props.checkpointStart > from ? props.checkpointStart : from;
   return (
     <Panel id="mock-log" className="min-w-0 scroll-mt-24 space-y-4 sm:p-6" aria-labelledby="mock-title">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="mock-title" className="flex scroll-mt-24 items-center gap-2 text-lg font-semibold text-content">
-          <ClipboardCheck className="size-5 text-accent" aria-hidden /> 整卷验收
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="mock-title" className="flex scroll-mt-24 items-center gap-2 text-base font-semibold text-content sm:text-lg">
+          <ClipboardCheck className="size-5 text-accent" aria-hidden />
+          {editing ? "填写成绩" : "整卷验收标准"}
         </h2>
         {today >= startOn ? (
           <Button variant={editing ? "secondary" : "primary"} aria-expanded={editing !== null} aria-controls="mock-form"
@@ -258,11 +259,22 @@ export function MockLog(props: MockProps & {
       </div>
       <div hidden={!!editing} className="space-y-4">
         {justSaved && <Notice tone="success">整卷记录已保存，验收结果已更新。</Notice>}
-        <p id="mock-comparison" tabIndex={-1} className="scroll-mt-24 text-sm leading-relaxed text-content-soft">
-          {props.checkpointStart ? `验收看 ${formatDisplayDate(windowStart)} 至 ${formatDisplayDate(endOn)} 的最后两次整卷记录，需用不同的新卷，至少相隔 ${MOCK_STANDARD.gapDays} 天。` : null}
-          每份独立完成四部分，总用时 {standard.minMinutes}–{standard.maxMinutes} 分钟，听力至少答对 {standard.listening}/25，阅读至少答对 {standard.reading}/30，写作和翻译都通过复核。
-          按当前目标复核自报成绩，无法换算为正式考试分数。
-        </p>
+        <div id="mock-comparison" tabIndex={-1}
+          className="scroll-mt-24 space-y-3 text-sm leading-relaxed text-content-soft">
+          <dl className="mock-criteria tabular">
+            <div><dt>听力至少答对</dt><dd>{standard.listening}<span> / 25</span></dd></div>
+            <div><dt>阅读至少答对</dt><dd>{standard.reading}<span> / 30</span></dd></div>
+            <div><dt>用时（分钟）</dt><dd>{standard.minMinutes}–{standard.maxMinutes}</dd></div>
+          </dl>
+          <p>
+            {props.checkpointStart && <>取 {formatDisplayDate(windowStart)} 至 {formatDisplayDate(endOn)} 的最后两次记录。</>}
+            两套不同的新卷至少间隔 {MOCK_STANDARD.gapDays} 天，均须独立限时做完四部分，写作和翻译都通过复核。
+          </p>
+          <p className="text-[13px]">
+            {props.targetScore ? <strong className="font-medium text-accent">目标 {props.targetScore} 分 · </strong> : null}
+            由你登记成绩，答对题数不能直接换算为六级分数。
+          </p>
+        </div>
         <Notice tone={ready ? "success" : "info"} title={ready ? "本轮两次整卷验收均达标" : `最近两份中单卷达标 ${qualifying}/2`}>
           {today > endOn && ready ? "寒假验收结果已保留。最新复测和练习量请看开学维持计划。" : message}
         </Notice>
@@ -279,7 +291,6 @@ export function MockLog(props: MockProps & {
                     {item.fresh ? "新卷" : "已接触过"} · {item.strict ? "按考试要求完成" : "未按考试要求完成"} ·
                     作文{item.writingPassed ? "已通过" : "未确认通过"} · 翻译{item.translationPassed ? "已通过" : "未确认通过"}
                     {item.reviewFailed ? " · 已收到未通过的反馈" : null}
-                    {item.reviewFailed ? " · 已确认有未通过项" : null}
                   </p>
                   <RecordCheck date={item.date} assessment={props.assessment} waiting={isAwaitingReview(item, records, props.targetScore)} />
                 </div>
