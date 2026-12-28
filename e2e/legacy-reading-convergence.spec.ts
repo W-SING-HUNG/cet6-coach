@@ -524,8 +524,10 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
   test("从今日计划交卷后，已完成任务数增加一项并保留到重新打开", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${ELIGIBLE}/today`);
-    const before = await page.getByText(/^任务 \d+\/\d+$/).innerText();
-    const completedBefore = Number(before.match(/\d+/)?.[0]);
+    const count = page.getByRole("progressbar", { name: "今日任务完成进度" });
+    await expect(count).toBeVisible();
+    await expect(count).toHaveAttribute("aria-valuenow", /^\d+$/);
+    const completedBefore = Number(await count.getAttribute("aria-valuenow"));
     expect(Number.isInteger(completedBefore)).toBe(true);
 
     const entry = page.getByRole("region", { name: "接下来做什么" }).locator('a[href*="/train/"]');
@@ -546,9 +548,11 @@ test.describe("阅读收敛 · 历史状态（独立实例，无顺序依赖）"
     await expect(page.getByRole("link", { name: "返回今日计划" })).toBeVisible();
 
     await page.getByRole("link", { name: "返回今日计划" }).click();
-    const after = page.getByText(new RegExp(`^任务 ${completedBefore + 1}/\\d+$`));
-    await expect(after).toBeVisible();
+    await expect(count).toBeVisible();
+    await expect(count).toHaveAttribute("aria-valuenow", String(completedBefore + 1));
+    await expect(count).toHaveText(new RegExp(`^已完成 ${completedBefore + 1} / \\d+$`));
     await page.reload();
-    await expect(after).toBeVisible();
+    await expect(count).toBeVisible();
+    await expect(count).toHaveAttribute("aria-valuenow", String(completedBefore + 1));
   });
 });

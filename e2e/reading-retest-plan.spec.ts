@@ -12,8 +12,8 @@ test("今日只安排预算内的阅读错题，逐题反馈后回到下一项�
   await expect(dueReviewLinks).toHaveCount(3);
 
   await page.goto("/today");
-  const completedTasks = page.getByText(/^任务 \d+\/\d+$/);
-  await expect(completedTasks).toHaveText(/^任务 0\/\d+$/);
+  const completedTasks = page.getByRole("progressbar", { name: "今日任务完成进度" });
+  await expect(completedTasks).toHaveText(/^已完成 0 \/ \d+$/);
   const nextAction = page.getByRole("region", { name: "接下来做什么" });
   const plannedReview = nextAction.locator('a[href^="/review?taskId="]');
   await expect(plannedReview).toBeVisible();
@@ -56,19 +56,21 @@ test("今日只安排预算内的阅读错题，逐题反馈后回到下一项�
   await expect(page.getByText("正确答案")).toBeVisible();
   await expect(page.getByText("今日安排的阅读复做已完成。")).toBeVisible();
   await page.getByRole("link", { name: "回到今日计划" }).click();
-  await expect(completedTasks).toHaveText(/^任务 1\/\d+$/);
+  await expect(completedTasks).toHaveText(/^已完成 1 \/ \d+$/);
   await expect(nextAction.locator('a[href*="/train/"]')).toBeVisible();
   await page.reload();
-  await expect(completedTasks).toHaveText(/^任务 1\/\d+$/);
+  await expect(completedTasks).toHaveText(/^已完成 1 \/ \d+$/);
 
   await page.getByRole("button", { name: "今天就到这里" }).click();
   await expect(nextAction.getByRole("heading", { name: "今天休息" })).toBeVisible();
   await page.reload();
   await expect(nextAction.getByRole("heading", { name: "今天休息" })).toBeVisible();
-  await expect(completedTasks).toHaveText("任务 1/1");
+  await expect(completedTasks).toHaveText("已完成 1 / 1");
+  await expect(completedTasks).toHaveAttribute("aria-valuenow", "1");
+  await expect(completedTasks).toHaveAttribute("aria-valuemax", "1");
   await page.getByRole("button", { name: "恢复常规时间" }).click();
   await expect(nextAction.locator('a[href*="/train/"]')).toBeVisible();
-  await expect(completedTasks).toHaveText(/^任务 1\/\d+$/);
+  await expect(completedTasks).toHaveText(/^已完成 1 \/ \d+$/);
 
   await page.goto(planReviewUrl);
   await expect(page.getByText("今日阅读复做已完成")).toBeVisible();

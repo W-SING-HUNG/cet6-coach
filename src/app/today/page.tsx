@@ -181,14 +181,18 @@ function DailyTasks({ view }: { view: TodayView }) {
         </h2>
         <div className="agenda-summary tabular">
           <span>{view.completedMinutes > 0 ? '已用约 ' + minutesLabel(view.completedMinutes) : '预计 ' + minutesLabel(view.plannedMinutes)}</span>
-          <span className="agenda-count">
-            <svg aria-hidden viewBox="0 0 44 44" fill="none" strokeWidth="4">
-              <circle cx="22" cy="22" r="19" className="stroke-edge" />
-              <circle cx="22" cy="22" r="19" pathLength="1" strokeDasharray="1" strokeLinecap="round"
-                strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
-            </svg>
-            已完成 {view.completedCount} / {view.totalCount}
-          </span>
+          {view.totalCount > 0 && (
+            <span className="agenda-count" role="progressbar" aria-label="今日任务完成进度"
+              aria-valuemin={0} aria-valuenow={view.completedCount} aria-valuemax={view.totalCount}
+              aria-valuetext={`已完成 ${view.completedCount} 项，共 ${view.totalCount} 项`}>
+              <svg aria-hidden viewBox="0 0 44 44" fill="none" strokeWidth="4">
+                <circle cx="22" cy="22" r="19" className="stroke-edge" />
+                <circle cx="22" cy="22" r="19" pathLength="1" strokeDasharray="1" strokeLinecap="round"
+                  strokeDashoffset={1 - view.progress} className="stroke-accent transition-[stroke-dashoffset] duration-500" />
+              </svg>
+              已完成 {view.completedCount} / {view.totalCount}
+            </span>
+          )}
         </div>
       </div>
       <TaskList
@@ -343,7 +347,9 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     );
   }
 
-  const title = taskLabel(next.displayTitle, next.displayMinutes);
+  const mock = next.task.kind === "guided_drill" && next.task.contentRef?.contentId === "mock";
+  const title = mock ? next.displayTitle.replace("全套真题限时模考", "整卷模考")
+    : taskLabel(next.displayTitle, next.displayMinutes);
   const isReadingRetest = next.task.contentRef?.contentType === "reading_retest";
   const continuation = next.task.contentRef?.continuation;
   const guidedSkill = next.task.kind === "guided_drill" && drillSkill(next.task.contentRef?.contentId);
@@ -354,7 +360,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
       ? resuming ? "继续真题训练" : "开始真题训练"
       : resuming ? "继续练习" : "开始练习";
   const instructions = next.task.kind === "guided_drill"
-    ? next.task.contentRef?.contentId === "mock"
+    ? mock
       ? "备好整套新卷和配套音频，严格计时。做完再核对答案，记录成绩。"
       : next.task.rationale
     : isReadingRetest
@@ -380,7 +386,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
             <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />约 {minutesLabel(next.displayMinutes)}</span>
           ) : null}
           {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
-          {next.task.kind === "guided_drill" ? (
+          {next.task.kind === "guided_drill" && !mock ? (
             <span className="inline-flex items-center gap-1.5"><NotebookPen className="size-4" aria-hidden />自备材料</span>
           ) : null}
           {next.isRealPaperReading ? (

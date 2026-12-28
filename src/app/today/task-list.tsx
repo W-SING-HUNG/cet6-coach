@@ -42,7 +42,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
         const showReason = task.carryover || task.paused || task.isReadingRetest || task.kind === "review"
           || task.status === "in_progress" || task.canonicalDuplicate || !task.contentReady || skipped;
         const vocabulary = task.drillId === "recall" || task.kind === "vocabulary_recall";
-        const name = taskLabel(task.title, task.estimatedMinutes);
+        const name = complete || skipped ? task.title : taskLabel(task.title, task.estimatedMinutes);
         const subject = task.kind === "guided_drill" ? "自备材料" : vocabulary ? "词汇" : SKILL_LABELS[task.skill];
         const statusIcon = task.paused ? PauseCircle : complete ? CheckCircle2 : !task.contentReady && !skipped ? Lock
           : task.drillId === "correction" ? ClipboardCheck : undefined;
