@@ -69,7 +69,7 @@ export default async function PlanPage() {
           </Link>
         ) : null}
         lead={canceled ? "原计划开始时已到考期，自动排课已暂停。请重新选一个开始日期。" :
-          view ? undefined : "寒假强化覆盖听力、阅读、写作和翻译。选好起止日期，每天从「今日」开始。休息和漏学都不会推迟截止日。"}
+          view ? undefined : "每天从「今日」开始。休息或漏学不延长计划。"}
       />
       {view ? (
         <>

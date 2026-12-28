@@ -27,7 +27,7 @@ export function MockSchedule({ slots, calendar, today, results, targetScore }: {
     done: [], reviews: [], readingTask: null, mock: undefined,
   }) : [];
   return (
-    <Panel aria-label="整卷安排" className="min-w-0 sm:p-6">
+    <Panel aria-label="整卷安排" className="mock-schedule min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-lg font-semibold text-content">
           <ScrollText className="size-5 text-accent" aria-hidden /> 整卷安排
@@ -39,9 +39,9 @@ export function MockSchedule({ slots, calendar, today, results, targetScore }: {
         听力 {standard.listening}/25 · 阅读 {standard.reading}/30
       </p>
       <p className="mt-2 text-[13px] leading-relaxed text-content-soft">两份验收卷均需达到以上题数，作文和翻译分别复核。</p>
-      <ol className="my-3 divide-y divide-edge text-sm">
+      <ol className="mock-dates my-3 text-sm">
         {slots.map((slot) => (
-          <li key={slot.label} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <li key={slot.label} className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 font-medium text-content">
               {slot.awaitingReview ? <Clock className="size-4 text-warn" aria-hidden /> :
                 slot.recorded ? <CircleCheck className="size-4 text-succ" aria-hidden /> :
