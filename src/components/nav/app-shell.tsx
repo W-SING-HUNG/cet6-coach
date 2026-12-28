@@ -99,7 +99,7 @@ export function AppShell({ children, member, lessons }: {
     || pathname.startsWith("/review/reading/") || pathname.startsWith("/practice/coach/");
   const showNav = shell !== "immersive" && !diagnostic && !setup && !training;
   return (
-    <div data-shell={shell} className={cn("flex min-h-dvh flex-col bg-surface", setup && "setup-shell", showNav && "study-space")}>
+    <div data-shell={shell} className={cn("flex min-h-dvh flex-col bg-surface", setup && "setup-shell", diagnosticSummary && "result-shell", showNav && "study-space")}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-sm focus:bg-content focus:px-3 focus:py-2 focus:text-sm focus:text-surface-raised"

@@ -160,9 +160,7 @@ export function hasSufficientEvidence(dimension: DiagnosticDimension, gradedItem
  * 必须解释"缺什么"，而不是让用户以为系统坏了或以为自己很差。
  */
 const UNASSESSED_REASONS: Partial<Record<DiagnosticDimension, string>> = {
-  listening:
-    "CET-6 听力考的是长对话、篇章与讲座的音频理解，需要真实音频刺激才能测量。" +
-    "本次诊断没有提供音频，听力尚未有效评估，不计作漏答。",
+  listening: "初诊没有配套音频，听力不计分，也不算漏答。",
 };
 
 export function scoreDimensions(
@@ -326,7 +324,7 @@ export function deriveUnassessedNotices(results: DimensionResult[]): UnassessedN
       label: `${DIMENSION_LABELS[result.dimension]}尚未有效评估`,
       detail: result.unassessedReason ?? "该维度当前缺少有效测量手段。",
       nextStep: result.dimension === "listening"
-        ? "用自备六级真题听力录音，首遍连续听完再核对答案。完成整卷后，可在「阶段计划」登记听力答对数。"
+        ? "自备六级真题录音，连续听一遍再对答案。做完整卷后，在「阶段计划」登记听力答对数。"
         : CHECK_NEXT[result.dimension],
     }));
 }

@@ -169,8 +169,10 @@ test.describe("关键路径：onboarding → diagnostic → result → Today →
     await expect(page.getByTestId("unassessed-badge").first()).toBeVisible();
 
     // 听力不得出现在薄弱项里
-    const weaknessSection = page.locator("section", { hasText: "识别到的薄弱项" });
-    await expect(weaknessSection).not.toContainText("听力信息抓取");
+    const weaknessSection = page.getByRole("region", { name: "复查建议" });
+    await expect(weaknessSection).toBeVisible();
+    await expect(weaknessSection).not.toContainText("听力");
+    await expect(weaknessSection).toContainText("只看本次初诊");
 
     await expect(page.getByText("待人工复核", { exact: true })).toHaveCount(2);
     await expect(page.getByText("这是一次部分完成的诊断")).toHaveCount(0);

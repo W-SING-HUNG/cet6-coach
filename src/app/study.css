@@ -548,3 +548,13 @@
   .mock-timeline li span:last-child, .mock-criteria dt { font-size: .75rem; }
   .mock-criteria dd { font-size: 1rem; }
 }
+
+[data-shell="focused"].result-shell .app-canvas { max-width: 72rem; padding-bottom: 32px; }
+.result-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--color-accent); font-weight: 500; }
+.result-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.result-row { padding-block: 14px; }
+.result-row:has(details:not([open])) { padding-bottom: 6px; }
+@media (max-width: 1023px) {
+  [data-shell="focused"].result-shell .app-canvas { max-width: 48rem; }
+  .result-link svg { transform: rotate(90deg); }
+}
