@@ -9,7 +9,8 @@ export function accountsEnabled() {
 }
 
 export function accountRoot() {
-  return resolve(process.env.SUMMIT_ACCOUNTS_DIR || join(process.cwd(), "data", "accounts"));
+  // The account store belongs to the running installation and is never a build input.
+  return resolve(/* turbopackIgnore: true */ process.env.SUMMIT_ACCOUNTS_DIR || join(process.cwd(), "data", "accounts"));
 }
 
 const schema = `
