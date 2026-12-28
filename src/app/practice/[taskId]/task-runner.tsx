@@ -246,7 +246,7 @@ export function TaskRunner({
         <div className={cn(width, "px-4 pt-4 pb-6 sm:px-6 sm:pt-6")}>
           <div className="mb-3">{why}</div>
           {content.kind === "translation" ? (
-            <TextBody source={content.sourceText} value={text} onChange={setText} disabled={phase !== "answering"} placeholder="写出你的英文译文…" rows={5} label="中文原文" />
+            <TextBody source={content.sourceText} value={text} onChange={setText} disabled={phase !== "answering"} placeholder="写出你的英文译文…" rows={5} />
           ) : null}
           {content.kind === "writing" ? (
             <TextBody
@@ -256,7 +256,6 @@ export function TaskRunner({
               disabled={phase !== "answering"}
               placeholder="用英文作答"
               rows={10}
-              label={content.minWords < 150 ? "短篇练习 · 考场整篇为 150–200 词" : "题目"}
               wordTarget={{ min: content.minWords, max: content.maxWords }}
             />
           ) : null}
@@ -341,7 +340,6 @@ function TextBody({
   disabled,
   placeholder,
   rows,
-  label,
   wordTarget,
 }: {
   source: string;
@@ -350,14 +348,15 @@ function TextBody({
   disabled: boolean;
   placeholder: string;
   rows: number;
-  label: string;
   wordTarget?: { min: number; max: number };
 }) {
   const words = countEnglishWords(value);
   return (
     <div className={cn(styles.sheet, styles.desk)}>
       <section aria-label="练习材料">
-        <h2 className="text-sm font-semibold text-accent">{label}</h2>
+        <h2 className="text-sm font-semibold text-accent">
+          {wordTarget ? `${wordTarget.min < 150 ? "短篇写作" : "写作"} · 本题 ${wordTarget.min}–${wordTarget.max} 词` : "中文原文"}
+        </h2>
         <p id="text-source" lang={wordTarget ? "en" : "zh-CN"} className="prose-reading mt-4 whitespace-pre-line text-content">{source}</p>
         <p className={styles.promptHint}>
           {wordTarget ? "先明确立场，再用具体例子支持观点。完成后对照要点自查。" : "先理清主干，再补充修饰成分。完成后对照参考译文检查遗漏。"}
@@ -381,7 +380,7 @@ function TextBody({
         />
         {wordTarget ? (
           <div className={cn(styles.track, "mt-3")} aria-hidden>
-            <ProgressFill value={words} total={wordTarget.min} />
+            <ProgressFill value={words} total={wordTarget.min} className={words > wordTarget.max ? "bg-warn" : "bg-accent"} />
           </div>
         ) : null}
         <p id="word-count" className={cn("tabular mt-2 text-[13px]", wordTarget && words > wordTarget.max ? "text-warn" : "text-content-soft")}>

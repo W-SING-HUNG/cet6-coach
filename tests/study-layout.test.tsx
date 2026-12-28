@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { renderToStaticMarkup } from "react-dom/server";
+import { WRITING_PROMPTS } from "@/content/practice-library";
+import { TaskRunner } from "@/app/practice/[taskId]/task-runner";
 import { taskLabel } from "@/components/task-label";
 import { MockTimeline, mockStage } from "@/app/practice/[taskId]/mock-timeline";
 import { WeekPulse } from "@/app/today/week-pulse";
@@ -164,4 +167,17 @@ it("整卷准备、分段计时和停笔提示使用相同的时间边界", () =
     expect(timeline.queryByRole("listitem", { current: "step" })).toBeNull();
     expect(mockStage(time)).toContain("请停笔");
   }
+});
+
+it.each(WRITING_PROMPTS)("写作题 $id 的题头、英文题干和计词提示采用同一范围", (item) => {
+  const { id, title, estimatedMinutes, minWords, maxWords, prompt } = item;
+  const html = renderToStaticMarkup(
+    <TaskRunner task={{ id, title, estimatedMinutes, kind: "writing_drill", skill: "writing",
+      priority: "core", rationale: "", status: "pending" }}
+      content={{ kind: "writing", title, prompt, estimatedMinutes, minWords, maxWords }}
+      unavailableReason={null} dueItems={[]} />,
+  );
+  expect(html).toContain(`本题 ${minWords}–${maxWords} 词`);
+  expect(html).toContain(`${minWords}-${maxWords} words`);
+  expect(html).toContain(`本题要求 ${minWords}–${maxWords} 词`);
 });
