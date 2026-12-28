@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, missingPasswordLength } from "@/lib/password-length";
 import { AccountError } from "@/lib/account-credentials";
 import { guardLocalRequest, trustedLocalOrigin } from "@/lib/loopback-guard";
 import { sessionCookie } from "@/lib/study-request";
@@ -11,8 +12,8 @@ import { cancelCode, grantCodes, overview, redeem, setAccess } from "@/services/
 
 export const dynamic = "force-dynamic";
 const email = z.string().trim().max(254).email().toLowerCase();
-const password = z.string().min(1).max(128);
-const replacement = password.min(12).refine(value => value.trim().length >= 12);
+const password = z.string().min(1).max(MAX_PASSWORD_LENGTH);
+const replacement = password.min(MIN_PASSWORD_LENGTH).refine(value => missingPasswordLength(value) === 0);
 const code = z.string().trim().min(1).max(96);
 const id = z.string().regex(/^[0-9a-f]{32}$/);
 const command = z.discriminatedUnion("action", [
@@ -80,7 +81,7 @@ async function readCommand(request: Request) {
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
     throw new AccountError(field === "email" ? "请填写有效邮箱。" :
-      field === "password" || field === "replacement" ? "新密码需有 12 至 128 个字符，首尾空格不计入最短长度。" : "请核对输入内容。");
+      field === "password" || field === "replacement" ? "新密码需有 " + MIN_PASSWORD_LENGTH + " 至 " + MAX_PASSWORD_LENGTH + " 个字符，首尾空格不计入最短长度。" : "请核对输入内容。");
   }
   return parsed.data;
 }

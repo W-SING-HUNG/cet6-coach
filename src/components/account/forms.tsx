@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, Copy, Eye, EyeOff, KeyRound, LoaderCircle } from "lucide-react";
 import { notifySessionChanged } from "@/components/study-session-field";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, missingPasswordLength } from "@/lib/password-length";
 import { studySession } from "@/lib/study-session";
 
 export type Directory = Pick<ReturnType<typeof import("@/services/membership").overview>, "members" | "current" | "pages" | "search">;
@@ -51,20 +52,40 @@ export function Password({ label, name = "password", fresh = false, aside }: {
 }) {
   const id = useId();
   const [shown, setShown] = useState(false);
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [caps, setCaps] = useState(false);
+  const hint = remaining === null ? "至少 " + MIN_PASSWORD_LENGTH + " 个字符"
+    : remaining ? "还差 " + remaining + " 个字符" : "长度符合要求";
   return (
     <div className="member-input">
       <div className="flex items-center justify-between gap-3">
-        <label htmlFor={id}>{label}</label>{aside}
+        <label htmlFor={id}>{label}</label>
+        {fresh && <span id={id + "-limit"} className={remaining === 0 ? "member-valid" : "member-limit"} aria-live="polite">
+          {remaining === 0 && <Check size={15} aria-hidden />}{hint}
+        </span>}
+        {aside}
       </div>
       <div className="member-password">
         <input id={id} name={name} required type={shown ? "text" : "password"}
-          autoComplete={fresh ? "new-password" : "current-password"} minLength={fresh ? 12 : 1} maxLength={128}
-          placeholder={fresh ? "至少 12 个字符" : "输入密码"} />
+          autoComplete={fresh ? "new-password" : "current-password"} minLength={fresh ? MIN_PASSWORD_LENGTH : 1}
+          spellCheck={false} autoCorrect="off" autoCapitalize="none" maxLength={MAX_PASSWORD_LENGTH}
+          aria-describedby={fresh ? id + "-limit" : undefined}
+          onKeyUp={event => setCaps(event.getModifierState("CapsLock"))}
+          onBlur={() => setCaps(false)}
+          onInput={event => {
+            if (!fresh) return;
+            const field = event.currentTarget;
+            const missing = missingPasswordLength(field.value);
+            setRemaining(field.value.length ? missing : null);
+            field.setCustomValidity(field.value.length && missing ? "密码至少需要 " + MIN_PASSWORD_LENGTH + " 个字符，首尾空格不计入长度。" : "");
+          }}
+          placeholder={fresh ? "设置新密码" : "输入密码"} />
         <button type="button" aria-label={(shown ? "隐藏" : "显示") + label}
           aria-pressed={shown} onClick={() => setShown(!shown)}>
-          {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+          {shown ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
         </button>
       </div>
+      {caps && <span role="status" className="text-[13px] text-warn">大写锁定已开启</span>}
     </div>
   );
 }

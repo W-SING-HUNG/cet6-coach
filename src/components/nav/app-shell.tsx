@@ -131,7 +131,7 @@ export function AppShell({ children, member, lessons }: {
         </header>
       )}
       {showNav && <ActiveClock />}
-      {member && (setup || diagnosticSummary) && <Link className="member-setup-link" href="/account">我的账号</Link>}
+      {member && diagnosticSummary && <Link className="member-setup-link" href="/account">我的账号</Link>}
       {diagnosticSummary && <div className={cn("flex justify-center pt-5 sm:pt-7", member && "member-diagnostic-brand")}><Brand /></div>}
       <main id="main" className={cn("app-canvas flex-1", shell === "immersive" && "min-h-0")}>
         {children}

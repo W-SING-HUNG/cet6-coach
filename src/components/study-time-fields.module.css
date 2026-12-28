@@ -94,10 +94,17 @@
 @media (max-width: 380px) {
   .rest label { gap: 5px; }
   .rest select { padding-right: 19px; }
-  .track { height: 42px; }
+  .track { height: 44px; }
   .row + .row .track { height: 52px; }
 }
 @media (forced-colors: active) {
   .rest select { appearance: auto; padding-right: 0; }
   .rest > div svg { display: none; }
+}
+@media (max-width: 540px) and (max-height: 740px) {
+  .surface { padding-block: 4px 2px; }
+  .fields legend { margin-bottom: 6px; }
+  .track { height: 44px; }
+  .row + .row .track { height: 52px; }
+  .rest { margin-top: 3px; padding-top: 0; }
 }

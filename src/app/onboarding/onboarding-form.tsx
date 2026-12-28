@@ -82,7 +82,7 @@ export function OnboardingForm({
       }
       setFieldErrors(errors);
       const first = String(parsed.error.issues[0].path[0]);
-      const target = event.currentTarget.querySelector<HTMLInputElement>("#" + first);
+      const target = document.getElementById(first);
       if (target) target.focus();
       else setServerError(parsed.error.issues[0].message);
       return;

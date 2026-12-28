@@ -346,6 +346,25 @@ test("owner approval, code issuance, competing redemptions, export access and ac
   await b.close();
 });
 
+test("new passwords show the same minimum as the account form and can be reviewed before submitting", async ({ page }) => {
+  await page.goto(origin + "/register");
+  await page.fill("#email", credentials().email);
+  const password = page.locator("input[name=password]");
+  await password.fill("   12345678   ");
+  await expect(page.getByText("还差 4 个字符")).toBeVisible();
+  expect(await password.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false);
+  await button(page, "免费注册").click();
+  await expect(page).toHaveURL(origin + "/register");
+  await expect(password).toBeFocused();
+  await button(page, "显示密码").click();
+  await expect(password).toHaveAttribute("type", "text");
+  await button(page, "隐藏密码").click();
+  await expect(password).toHaveAttribute("type", "password");
+  await password.fill(credentials().password);
+  await expect(page.getByText("长度符合要求")).toBeVisible();
+  expect(await password.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+});
+
 test("access forms and member pages fit narrow mobile and wide screens", async ({ page }) => {
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 844 });
