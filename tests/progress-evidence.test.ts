@@ -144,7 +144,13 @@ describe("练习记录和能力证据分开处理", () => {
     expect(html).toContain("翻译练习");
     expect(html).toContain("复习记录");
     expect(html).toContain("需另行复核");
-    expect(html).not.toContain(">29<");
+    for (const skill of ["writing", "translation"]) {
+      expect(html).toContain(`data-testid="progress-insufficient_evidence-${skill}"`);
+    }
+    // A day-of-month such as <time>29</time> is unrelated to the legacy score.
+    const report = html.replace(/<time\b[^>]*>[\s\S]*?<\/time>/g, "");
+    expect(report).not.toContain(">29<");
+    expect(report.replace(/<[^>]*>/g, "")).not.toMatch(/参考值\s*29\s*\/\s*100/);
     expect(html).not.toContain("0/0");
   });
 
