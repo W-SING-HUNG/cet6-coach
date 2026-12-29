@@ -8,7 +8,7 @@ import { getResumeOffer, resumeDrill } from "@/services/resume-drill";
 import { drillReminders, submitGuidedDrill } from "@/services/guided-drill";
 import { getReviewLibrary } from "@/services/drill-reminders";
 import { paperSeenInDrills } from "@/services/paper-practice";
-import { drillContext, drillSplit } from "@/domain/drill-work";
+import { drillContext, drillSplit, recordedDrillMinutes } from "@/domain/drill-work";
 import { COURSE_GUIDES, COURSE_TRACKS, courseProgress, videoLink, validBookmark } from "@/domain/course-guide";
 import { intensiveTasks } from "@/domain/intensive-plan";
 import { buildStudyCycleCalendar } from "@/domain/study-cycle";
@@ -56,7 +56,7 @@ describe("分项用时、停点和独立练习", () => {
     expect(active).toMatchObject({ totalCount: today.totalCount, completedCount: 0 });
     expect(active.tasks.some(t => t.waitingToResume)).toBe(false);
     expect(active.nextTask?.task).toMatchObject({
-      id: result.taskId, status: "in_progress", contentRef: { continuation: { ...resume, paper: paperPractice } },
+      id: result.taskId, status: "in_progress", contentRef: { continuation: { ...resume, paper: paperPractice, recordedMinutes: 10 } },
     });
     expect(submitGuidedDrill(repos, id, {
       taskId: result.taskId, elapsedMinutes: 12, reflection: "例证不是观点", nextStep: "先找主题句",
@@ -70,6 +70,29 @@ describe("分项用时、停点和独立练习", () => {
     expect(after.tasks.some(t => t.waitingToResume)).toBe(false);
     expect(getResumeOffer(repos, id, partial.taskId)).toBeNull();
     expect(drillReminders(repos, id, "2027-01-19")).toHaveLength(1);
+  });
+
+  it("多次续练跨天只带上已记的累计用时，不把前一天再算一遍", () => {
+    using db = createTestDb();
+    const { repos, id, partial } = setup(db);
+    expect(submitGuidedDrill(repos, id, { ...partial, elapsedMinutes: 18 }).ok).toBe(true);
+    const result = resumeDrill(repos, id, partial.taskId, getResumeOffer(repos, id, partial.taskId)!);
+    if (!result.ok) throw Error(result.error);
+    expect(submitGuidedDrill(repos, id, { ...partial, taskId: result.taskId, elapsedMinutes: 5 }).ok).toBe(true);
+    expect(getTodayView(repos, id, start).completedMinutes).toBe(23);
+    const date = "2027-01-20";
+    visit(date);
+    expect(setAvailableMinutes(repos, id, 10, date).ok).toBe(true);
+    const next = getTodayView(repos, id, date).nextTask!.task;
+    expect(next.contentRef?.continuation?.recordedMinutes).toBe(23);
+    expect(submitGuidedDrill(repos, id, {
+      taskId: next.id, elapsedMinutes: 4, reflection: "漏看范围", nextStep: "标出范围词",
+    }).ok).toBe(true);
+    const final = getTodayView(repos, id, date);
+    expect(final.completedMinutes).toBe(4);
+    expect(final.completedCount).toBe(1);
+    expect(recordedDrillMinutes(next.contentRef?.continuation, final.completedMinutes)).toBe(27);
+    expect(recordedDrillMinutes(resume, 4)).toBeUndefined();
   });
 
   it("时间已排满时只调整一项未开始的专项，不能改动计时中的任务或复习", () => {
@@ -180,7 +203,7 @@ describe("分项用时、停点和独立练习", () => {
     expect(setAvailableMinutes(reopened, id, 10, after).ok).toBe(true);
     const next = getTodayView(reopened, id, after).nextTask!.task;
     expect(next.estimatedMinutes).toBe(10);
-    expect(next.contentRef?.continuation).toMatchObject({ ...resume, paper: paperPractice });
+    expect(next.contentRef?.continuation).toMatchObject({ ...resume, paper: paperPractice, recordedMinutes: 55 });
     expect(next.title).toContain("接着复盘");
     expect(submitGuidedDrill(reopened, id, {
       taskId: next.id, elapsedMinutes: 9, reflection: "错把例子当论点", nextStep: "标记转折处的主张",
@@ -197,6 +220,7 @@ describe("分项用时、停点和独立练习", () => {
     using db = createTestDb();
     const { repos, id, partial, today } = setup(db);
     for (const change of [
+      { resume: { ...resume, recordedMinutes: 500 } },
       { resume: { ...resume, position: "  " } }, { resume: { ...resume, stage: "wrong" } },
       { bookmark: { ...bookmark, video: COURSE_GUIDES.listening.videos[0].id } },
       { bookmark: { ...bookmark, seconds: first.seconds + 1 } },

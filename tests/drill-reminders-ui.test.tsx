@@ -2,7 +2,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { GuidedDrill } from "@/app/practice/[taskId]/guided-drill";
+import { PAPER_CAUSES } from "@/domain/paper-practice";
+import { GuidedDrill, GuidedRecap } from "@/app/practice/[taskId]/guided-drill";
 import { saveGuidedDrillAction, startDrillClockAction } from "@/app/practice/[taskId]/guided-actions";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -132,3 +133,34 @@ it("直接记录也保留任务，刷新能继续补全纸质错题，保存失�
   }));
   expect(sessionStorage.length).toBe(0);
 }, 20000);
+
+it("回看续练同时列出两段用时，同一条练法只显示一次并保留短课和复习入口", () => {
+  const action = PAPER_CAUSES.scope.action;
+  const finished = "2027-01-18T04:00:00.000Z";
+  const recap = (recordedMinutes: number | undefined, nextStep: string) => (
+    <GuidedRecap slot="reading" schedule="第 1 轮复习 · 明天到期" task={{
+      id: "r1", planId: "today", kind: "guided_drill", skill: "reading", priority: "core",
+      title: "阅读 · 接着复盘", rationale: "核对依据", estimatedMinutes: 12,
+      contentRef: {
+        contentType: "guided_drill", contentId: "reading",
+        continuation: { stage: "review", position: "第 8 页", recordedMinutes },
+        paperPractice: { skill: "reading", paper: "冬季练习", question: "46", result: "wrong", cause: "scope" },
+      }, status: "completed", completedAt: finished, order: 0,
+    }} session={{
+      id: "run", taskId: "r1", kind: "guided_drill", skill: "reading", profileId: "learner",
+      startedAt: finished, finishedAt: finished, durationMinutes: 9, correctCount: 0, totalCount: 0, score: 0,
+      feedbackSummary: "漏看范围\n下次练习 · " + nextStep,
+    }} />
+  );
+  const { rerender } = render(recap(18, action));
+  expect(screen.getByText(/累计 27 分钟/)).toBeTruthy();
+  expect(screen.getByText(/此前 18 分钟，本次新增 9 分钟/)).toBeTruthy();
+  expect(screen.getAllByText(/圈出原句和选项的范围词/)).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "对应短课" }).getAttribute("href")).toContain("reading-scope");
+  expect(screen.getByRole("link", { name: "查看复习笔记" }).getAttribute("href")).toBe("/review?note=r1#notes");
+  rerender(recap(undefined, "标出 some"));
+  expect(screen.queryByText(/累计/)).toBeNull();
+  expect(screen.getByText(/自报 9 分钟/)).toBeTruthy();
+  expect(screen.getByText(/标出 some/)).toBeTruthy();
+  expect(screen.getByText(action)).toBeTruthy();
+});

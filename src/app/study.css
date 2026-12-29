@@ -355,6 +355,11 @@
 .compact-clock > button { padding-inline: 12px; border-radius: 10px; gap: 7px; }
 /* Paper practice shares one clock between the material and the reflection form. */
 .guided-paper { max-width: 44rem; }
+.paper-reflection textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 1.25rem + 2px);
+  max-height: calc(7lh + 1.25rem + 2px);
+}
 .drill-pace { margin-top: .75rem; }
 .drill-pace-label, .drill-pace-parts { display: none; }
 @media (max-width: 767px) {

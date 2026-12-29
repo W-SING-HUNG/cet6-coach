@@ -77,6 +77,13 @@ it("翻页、切换类别和搜索之后，未提交的换题依据仍在原来�
   expect(screen.getAllByDisplayValue("限定的是少数人")).toHaveLength(1);
 });
 
+it("回看未到期笔记，与练习回执使用相同的明日提醒", () => {
+  render(<NoteLibrary notes={entries} today={today} mode="available" initialId={entries[7].id} />);
+  expect(screen.getByText("第 3 轮 · 明天到期")).toBeTruthy();
+  expect(screen.getByText("当前练习")).toBeTruthy();
+  expect(screen.queryByText("这次表现如何？")).toBeNull();
+});
+
 it("从练习记录打开存档，优先定位该条，初一不可加入复习或提交自评", async () => {
   const user = userEvent.setup();
   render(<NoteLibrary notes={entries} today={tomorrow} mode="locked" initialId={entries[6].id} />);

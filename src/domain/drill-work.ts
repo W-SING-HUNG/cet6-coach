@@ -9,8 +9,18 @@ export type ResumePoint = {
   position: string;
   reflection?: string;
   nextStep?: string;
+  /** 截至这个停点的累计用时，仅用于展示，不计入下一段。 */
+  recordedMinutes?: number;
 };
 export type Continuation = ResumePoint & { paper?: PaperPractice };
+
+/** 旧的停点可能没有累计值，缺一段就只报本次用时。 */
+export function recordedDrillMinutes(previous: Continuation | undefined, current: number) {
+  const before = previous ? previous.recordedMinutes : 0;
+  if (before === undefined || !Number.isSafeInteger(before) || before < 0 || (previous && before === 0)) return undefined;
+  const total = before + current;
+  return current > 0 && Number.isSafeInteger(total) ? total : undefined;
+}
 
 export type DrillHistory = {
   contentId: string;
@@ -34,7 +44,7 @@ export function drillSkill(id?: string): Skill | undefined {
 
 /** 同一天与跨天的续练使用同一套规则，复盘不要求再做一整组。 */
 export function continuationTask(skill: Skill, resume: Continuation, minutes: number): PlannedTask {
-  const { stage, position, paper, reflection, nextStep } = resume;
+  const { stage, position, paper, reflection, nextStep, recordedMinutes } = resume;
   const review = stage === "review";
   return {
     kind: "guided_drill", skill, priority: "core",
@@ -44,7 +54,7 @@ export function continuationTask(skill: Skill, resume: Continuation, minutes: nu
       ? "先复述当时的思路，再核对依据并独立改一遍。今天这项只做订正。"
       : "从这里继续，不必重做前面的题。留出最后几分钟核对答案。"),
     contentRef: { contentType: "guided_drill", contentId: skill,
-      continuation: { stage, position, paper, reflection, nextStep } },
+      continuation: { stage, position, paper, reflection, nextStep, recordedMinutes } },
   };
 }
 

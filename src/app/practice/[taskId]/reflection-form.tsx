@@ -99,7 +99,8 @@ export function ReflectionForm({
         <NotebookPen className="size-5 text-accent" aria-hidden />{paperSkill ? "这次练到哪了？" : "练完留两句给自己"}
       </h2>
       <p className="mt-1 text-[13px] leading-relaxed text-content-soft">
-        {initial ? "只填这次新增的用时，之前的记录会保留。" : "记录实际用时和复盘要点，这项练习不计分。"}
+        {initial?.recordedMinutes ? `此前已记 ${initial.recordedMinutes} 分钟，只填这次新增的用时。`
+          : initial ? "只填这次新增的用时，之前的记录会保留。" : "记录实际用时和复盘要点，这项练习不计分。"}
       </p>
       <form className="paper-reflection" id="guided-reflection" onSubmit={submit} onChange={() => setError(null)}>
         <fieldset disabled={pending} className="mt-3 flex min-w-0 flex-col gap-3 sm:mt-4 sm:gap-4">

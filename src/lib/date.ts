@@ -97,6 +97,8 @@ export function relativeDay(iso: ISODate, today: ISODate): string {
   if (delta === 0) return "今天";
   if (delta === 1) return "昨天";
   if (delta === 2) return "前天";
+  if (delta === -1) return "明天";
+  if (delta === -2) return "后天";
   if (delta < 0) return `${-delta} 天后`;
   return `${delta} 天前`;
 }

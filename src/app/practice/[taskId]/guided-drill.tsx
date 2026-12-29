@@ -28,7 +28,7 @@ import { useStudyTimer } from "@/components/study-timer";
 import { clockText, MOCK_LIMIT_SECONDS } from "@/domain/study-clock";
 import { CourseReference } from "./course-reference";
 import { audioLabel, COURSE_GUIDES, COURSE_TRACKS, videoClock, type CourseProgress, type CourseTrack } from "@/domain/course-guide";
-import { drillSplit, splitLabel } from "@/domain/drill-work";
+import { drillSplit, recordedDrillMinutes, splitLabel } from "@/domain/drill-work";
 
 const prompts: Record<GuidedDrillKind, [string, string, string]> = {
   listening: [
@@ -109,6 +109,14 @@ export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: st
   const track = COURSE_TRACKS.find(key => key === task.contentRef?.contentId);
   const video = track && COURSE_GUIDES[track].videos.find(v => v.id === mark?.video);
   const method = paper && paperMethod(paper);
+  const previous = task.contentRef?.continuation;
+  const total = previous && session && recordedDrillMinutes(previous, session.durationMinutes);
+  const lesson = method && (
+    <Link href={`/practice/coach/${method.lessonId}`} className="mt-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-accent hover:underline">
+      对应短课 <ArrowUpRight aria-hidden className="size-4" />
+    </Link>
+  );
+  const included = method && session?.feedbackSummary.includes(method.action);
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
       <SubmittedDraft slot={slot} />
@@ -116,7 +124,12 @@ export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: st
       <PageHeader title={task.title} eyebrow={task.contentRef?.resume ? "进度已保存" : "已完成"} lead={task.rationale} />
       {session ? (
         <Panel>
-          <h2 className="font-medium text-content">我的练习记录 · 自报 {session.durationMinutes} 分钟</h2>
+          <h2 className="font-medium text-content">
+            我的练习记录 · {total ? "累计" : "自报"} {total ?? session.durationMinutes} 分钟
+          </h2>
+          {total && (
+            <p className="mt-1 text-sm text-content-soft">此前 {previous.recordedMinutes} 分钟，本次新增 {session.durationMinutes} 分钟（自报）</p>
+          )}
           {video && mark && <p className="mt-2 text-sm text-content-soft">视频 · {video.topic} · {mark.watched ? "已看完" : videoClock(mark.seconds)}</p>}
           {audio && task.contentRef?.resume?.position !== audioLabel(audio) &&
             <p className="mt-2 text-sm text-content-soft">录音 · {audioLabel(audio)}</p>}
@@ -132,6 +145,7 @@ export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: st
           <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-content-soft [overflow-wrap:anywhere]">
             {session.feedbackSummary}
           </p>
+          {included && lesson}
           {schedule && <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 rounded-md bg-accent-soft px-3 text-sm text-accent">
             <span className="py-2 font-medium">{schedule}</span>
             <Link href={`/review?note=${encodeURIComponent(task.id)}#notes`} className="inline-flex min-h-11 items-center gap-1 hover:underline">查看复习笔记 <ArrowUpRight aria-hidden size={14} /></Link>
@@ -139,13 +153,11 @@ export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: st
           {offer && <ResumeButton taskId={task.id} offer={offer} />}
         </Panel>
       ) : <Notice>本次训练已完成，未留下复盘笔记。</Notice>}
-      {method ? (
+      {method && !included ? (
         <Panel>
           <h2 className="font-medium text-content">下次练习建议</h2>
           <p className="mt-2 text-sm leading-relaxed text-content-soft">{method.action}</p>
-          <Link href={`/practice/coach/${method.lessonId}`} className="mt-3 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-accent hover:underline">
-            对应短课 <ArrowUpRight aria-hidden className="size-4" />
-          </Link>
+          {lesson}
         </Panel>
       ) : null}
       {task.contentRef?.contentId === "mock" ? (
@@ -306,7 +318,10 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
           </h2>
           {continuation && (
             <div className="mt-3 rounded-md bg-accent-soft px-4 py-3 text-sm leading-6 text-content">
-              <p className="font-medium text-accent">{reviewOnly ? "上次待复盘" : "上次停在这里"}</p>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-accent">
+                <p className="font-medium">{reviewOnly ? "上次待复盘" : "上次停在这里"}</p>
+                {continuation.recordedMinutes && <span className="text-[13px]">已记 {continuation.recordedMinutes} 分钟</span>}
+              </div>
               <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{continuation.position}</p>
               {continuation.paper && <p className="text-content-soft [overflow-wrap:anywhere]">{paperCue(continuation.paper)}</p>}
             </div>

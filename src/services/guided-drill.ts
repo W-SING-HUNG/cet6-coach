@@ -3,7 +3,7 @@ import { cleanMockPaper } from "@/domain/full-mock";
 import { PAPER_CAUSES, PAPER_RESULTS, type PaperCause, type PaperPractice } from "@/domain/paper-practice";
 import { SKILLS } from "@/domain/types";
 import { validBookmark } from "@/domain/course-guide";
-import { drillSkill } from "@/domain/drill-work";
+import { drillSkill, recordedDrillMinutes } from "@/domain/drill-work";
 import { studyAvailability } from "@/domain/study-availability";
 import { nowISO, todayISO } from "@/lib/date";
 import type { Repositories } from "@/repositories/ports";
@@ -130,7 +130,9 @@ export function submitGuidedDrill(
         ...(active.task.contentRef?.continuation ? { continuation: active.task.contentRef.continuation } : {}),
         ...(bookmark ? { bookmark } : {}),
         ...(audio ? { audio } : {}),
-        ...(resume ? { resume } : {}),
+        ...(resume ? { resume: {
+          ...resume, recordedMinutes: recordedDrillMinutes(active.task.contentRef?.continuation, elapsedMinutes),
+        } } : {}),
         ...(active.kind === "recall" ? { recalledTaskIds } : {
           ...(paperPractice ? { paperPractice } : {}),
           ...(!data.resume && { notePlan: {
