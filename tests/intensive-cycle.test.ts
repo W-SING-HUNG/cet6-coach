@@ -8,7 +8,7 @@ import { addDays, diffDays } from "@/lib/date";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { saveFullMock } from "@/services/full-mock";
 import { setCycleDay } from "@/services/cycle-day";
-import { submitGuidedDrill } from "@/services/guided-drill";
+import { getActiveGuidedDrill, submitGuidedDrill } from "@/services/guided-drill";
 import { completeOnboarding, DEFAULT_ONBOARDING, updateGoal } from "@/services/onboarding";
 import { ensurePlan, getTodayView, setAvailableMinutes } from "@/services/plan";
 import { getStudyCycleView, startStudyCycle } from "@/services/study-cycle";
@@ -54,6 +54,58 @@ function begin(db: ReturnType<typeof createTestDb>, minutes = 180, finish = endO
 }
 
 describe("寒假强化计划与每日训练", () => {
+  it("计时后改变预算、重排或临时休息，今天已开始的分项都能接上，不预记时长", () => {
+    using db = createTestDb();
+    const { repos, profileId, day } = begin(db, 120);
+    const reading = day(startOn).tasks.find(v => v.task.contentRef?.contentId === "reading")!.task;
+    repos.plan.updateTaskStatus(reading.id, "in_progress", null);
+    const stable = () => {
+      const next = day(startOn);
+      expect(next.nextTask?.task).toMatchObject({ ...reading, status: "in_progress", order: 0 });
+      expect(next.completedMinutes).toBe(0);
+      expect(next.tasks.filter(v => v.task.contentRef?.contentId === "reading")).toHaveLength(1);
+      expect(repos.records.getSessionForTask(profileId, reading.id)).toBeNull();
+      return next;
+    };
+    for (const minutes of [90, 100, 120]) {
+      expect(setAvailableMinutes(repos, profileId, minutes, startOn).ok).toBe(true);
+      expect(stable().plannedMinutes).toBeLessThanOrEqual(minutes);
+      ensurePlan(repos, profileId, startOn, { force: true });
+      stable();
+    }
+    expect(setAvailableMinutes(repos, profileId, 5, startOn).ok).toBe(true);
+    expect(stable().tasks).toHaveLength(1);
+    expect(stable().warnings.join("")).toContain("已保留进行中的练习");
+    expect(setAvailableMinutes(repos, profileId, 0, startOn).ok).toBe(true);
+    expect(day(startOn)).toMatchObject({ tasks: [], plannedMinutes: 0, totalCount: 0, nextTask: null });
+    const revision = repos.plan.getPlan(profileId, startOn)!.revisionCount;
+    expect(day(startOn).restReason).toBe("no-time");
+    expect(repos.plan.getPlan(profileId, startOn)!.revisionCount).toBe(revision);
+    expect(getActiveGuidedDrill(repos, profileId, reading.id, startOn)).toBeNull();
+    expect(setAvailableMinutes(repos, profileId, null, startOn).ok).toBe(true);
+    stable();
+    const report = { taskId: reading.id, elapsedMinutes: 18, resume: { stage: "review", position: "第 46 题" } };
+    expect(submitGuidedDrill(repos, profileId, report).ok).toBe(true);
+    expect(submitGuidedDrill(repos, profileId, report).ok).toBe(false);
+    expect(day(startOn).completedMinutes).toBe(18);
+    expect(day(startOn).completedCount).toBe(0);
+  });
+
+  it("临时加时先扣除已经开始的分项，整卷日和阶段日历使用同一个剩余额度", () => {
+    using db = createTestDb();
+    const { repos, profileId, day, view } = begin(db, 120);
+    const reading = day(startOn).tasks.find(v => v.task.contentRef?.contentId === "reading")!.task;
+    repos.plan.updateTaskStatus(reading.id, "in_progress", null);
+    for (const room of [129, 130, 129]) {
+      const minutes = reading.estimatedMinutes + room;
+      expect(setAvailableMinutes(repos, profileId, minutes, startOn).ok).toBe(true);
+      const daily = day(startOn);
+      expect(daily.tasks.some(v => v.task.contentRef?.contentId === "mock")).toBe(room === 130);
+      expect(view(startOn).intensive?.schedule.some(slot => slot.date === startOn)).toBe(room === 130);
+      expect(daily.plannedMinutes).toBeLessThanOrEqual(minutes);
+    }
+  });
+
   it("切换 600 目标后，旧卷重新判定，日计划补弱和阶段补测同步，切回不丢原始成绩", () => {
     using db = createTestDb();
     const { repos, profileId, cycleId, view, day } = begin(db);

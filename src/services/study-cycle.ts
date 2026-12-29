@@ -16,7 +16,7 @@ import { estimateReadingSectionMinutes } from "@/domain/reading-target";
 import { addDays, diffDays, formatDisplayDate, isISODate } from "@/lib/date";
 import type { Repositories } from "@/repositories/ports";
 import { baselinePracticeFocus, cycleCalendar, cycleContext, cycleReadingSelection } from "./cycle-training";
-import { completedPlanMinutes, ensurePlan } from "./plan";
+import { completedPlanMinutes, ensurePlan, minutesBeforeMock } from "./plan";
 import { listReadingTargetCandidates } from "./reading-plan";
 import type { StudyCycleEvidence } from "./study-cycle-evidence";
 
@@ -228,7 +228,7 @@ function intensiveView(
 ): StudyCycleView {
   const results = repos.studyCycles.listMocks(profileId).filter((item) =>
     item.cycleId === cycleId && item.date >= calendar.startOn && item.date <= calendar.endOn && item.date <= today);
-  const used = completedPlanMinutes(repos, profileId, repos.plan.getPlan(profileId, today));
+  const used = minutesBeforeMock(repos, profileId, repos.plan.getPlan(profileId, today));
   const targetScore = repos.learner.getGoal(profileId)?.targetScore;
   const schedule = mockSchedule(calendar, today, results, used, targetScore);
   const checkpoint = calendar.phases.find((phase) => phase.kind === "checkpoint");

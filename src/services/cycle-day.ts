@@ -4,7 +4,7 @@ import { cycleAvailability } from "@/domain/study-cycle";
 import { isISODate } from "@/lib/date";
 import { availableMinutesSchema } from "@/lib/validation";
 import type { Repositories } from "@/repositories/ports";
-import { completedPlanMinutes, ensurePlan } from "./plan";
+import { ensurePlan, minutesBeforeMock } from "./plan";
 import { cycleCalendar } from "./cycle-training";
 
 const dayChange = z.object({
@@ -51,7 +51,7 @@ export function setCycleDay(
     if (plan?.availableMinutes) {
       const calendar = cycleCalendar(repos, cycle, today, profile.preferences);
       const results = repos.studyCycles.listMocks(profileId).filter((item) => item.cycleId === cycleId);
-      const used = completedPlanMinutes(repos, profileId, plan);
+      const used = minutesBeforeMock(repos, profileId, plan);
       const required = mockSchedule(calendar, today, results, used, repos.learner.getGoal(profileId)?.targetScore)
         .some((slot) => slot.date === today && !slot.recorded);
       const scheduled = plan.tasks.some((task) => task.contentRef?.contentType === "guided_drill" &&

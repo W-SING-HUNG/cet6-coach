@@ -593,13 +593,13 @@ function intensiveOn(repos: Repositories, profileId: string, date: string) {
 
 function intensiveDay(
   repos: Repositories, cycle: StudyCycle, preferences: StudyPreferences, today: string,
-  minutes: number, used: number, done: StudyTask[], reviews: PlannedTask[], targetScore?: number,
+  minutes: number, used: number, done: StudyTask[], started: StudyTask[], reviews: PlannedTask[], targetScore?: number,
 ) {
   const calendar = cycleCalendar(repos, cycle, today, preferences, minutes);
   const results = repos.studyCycles.listMocks(cycle.profileId).filter((mock) =>
     mock.cycleId === cycle.id && mock.date <= today && mock.date <= cycle.endOn);
-  const mock = mockSchedule(calendar, today, results, used, targetScore).find((slot) => slot.date === today && !slot.recorded);
-  const budget = minutes - used;
+  const mock = mockSchedule(calendar, today, results, used + reservedDrillMinutes(started, true), targetScore).find((slot) => slot.date === today && !slot.recorded);
+  const budget = minutes - used - reservedDrillMinutes(started);
   // 导入过的可训练阅读题仍走原有计时、逐题批改和错题队列。所有保留卷继续隔离。
   const candidate = !mock && budget > 0 && !results.some((row) => row.date === today)
     ? listReadingTargetCandidates(repos, cycle.profileId).find((item) =>
@@ -612,7 +612,7 @@ function intensiveDay(
     rationale: "用训练卷独立完成一组题，核对每道错题的原文依据。留作整卷模考的题请勿提前练习。",
   } : null;
   const recallCount = budget >= 5 ? drillReminders(repos, cycle.profileId, today, cycle).length : 0;
-  return intensiveTasks({ calendar, today, results, targetScore, budget, done, mock, reviews, readingTask,
+  return intensiveTasks({ calendar, today, results, targetScore, budget, done: [...done, ...started], mock, reviews, readingTask,
     context: drillContext(repos.records.listGuidedNotes(cycle.profileId, cycle.startOn, today)),
     recallDue: recallCount > 0, recallCount });
 }
@@ -684,6 +684,21 @@ function dailyTraining(
 export function completedPlanMinutes(repos: Repositories, profileId: string, plan: DailyPlan | null) {
   return (plan?.tasks ?? []).reduce((sum, task) =>
     task.status === "completed" ? sum + (effectiveMinutesOf(toTaskView(repos, profileId, task)) ?? 0) : sum, 0);
+}
+
+function startedDrills(plan: DailyPlan | null) {
+  return plan?.tasks.filter(task => task.status === "in_progress" && task.kind === "guided_drill" &&
+    task.contentRef?.contentType === "guided_drill") ?? [];
+}
+
+function reservedDrillMinutes(tasks: StudyTask[], excludeMock = false) {
+  return tasks.reduce((sum, task) =>
+    excludeMock && task.contentRef?.contentId === "mock" ? sum : sum + task.estimatedMinutes, 0);
+}
+
+/** 已开始的分项也占用整卷所需的连续时间。正在计时的整卷本身不重复占位。 */
+export function minutesBeforeMock(repos: Repositories, profileId: string, plan: DailyPlan | null) {
+  return completedPlanMinutes(repos, profileId, plan) + reservedDrillMinutes(startedDrills(plan), true);
 }
 
 /** 超时只压缩原清单，绝不把提前完成、刚做过的题或新的学科再塞进来。 */
@@ -780,10 +795,12 @@ export function ensurePlan(
     : existing?.todayMinutesOverride ?? preset ?? null;
   const availableMinutes = protectedRest ? 0 : override ?? availability.minutes;
   const paused = cyclePauseOn(repos, profileId, date);
+  // 只在同一天、本轮有效期内保留已开始的分项。临时休息时先收起，恢复时间后沿用任务号。
+  const started = intensive && !paused && !protectedRest ? startedDrills(existing) : [];
 
   if (existing && existing.availableMinutes === availableMinutes && !options?.force && options?.availableMinutes === undefined &&
       ((!paused && availableMinutes > 0) || ((paused || existing.availableMinutes === 0) &&
-        existing.tasks.every((task) => task.status === "completed" || task.status === "skipped")))) {
+        existing.tasks.every((task) => task.status === "completed" || task.status === "skipped" || started.includes(task))))) {
     return existing;
   }
 
@@ -792,7 +809,8 @@ export function ensurePlan(
   const examDate = goal && !preferences.examCountdownPaused && goal.examDate >= date ? goal.examDate : null;
   const done = (existing?.tasks ?? []).filter((task) => task.status === "completed");
   const doneMinutes = completedPlanMinutes(repos, profileId, existing);
-  const budgetForNewWork = paused ? 0 : Math.max(0, availableMinutes - doneMinutes);
+  const occupied = doneMinutes + (availableMinutes > 0 ? reservedDrillMinutes(started) : 0);
+  const budgetForNewWork = paused ? 0 : Math.max(0, availableMinutes - occupied);
   const { focus, remaining, catalog, representatives, duplicateAliases } =
     dailyTraining(repos, profileId, date, preferences, intensive ? 0 : budgetForNewWork);
   const canPlan = remaining > 0;
@@ -814,7 +832,7 @@ export function ensurePlan(
   });
 
   const tasks = intensive
-    ? intensiveDay(repos, intensive, preferences, date, availableMinutes, doneMinutes, done,
+    ? intensiveDay(repos, intensive, preferences, date, availableMinutes, doneMinutes, done, started,
       output.tasks.filter((task) => task.kind === "review"), goal?.targetScore)
     : focus ? [focus, ...output.tasks] : output.tasks;
   // 同目标的历史别名只在代表今天被排入时展示。
@@ -831,29 +849,20 @@ export function ensurePlan(
     packedCanonicalKeys.has(alias.canonicalKey),
   );
 
-  const open = (existing?.tasks ?? []).filter((item) => item.status === "pending" || item.status === "in_progress");
+  const kept = [...done, ...started];
+  const open = (existing?.tasks ?? []).filter(item =>
+    item.status === "pending" || (item.status === "in_progress" && !started.includes(item)));
   return repos.plan.savePlan(profileId, {
     date,
     availableMinutes,
     todayMinutesOverride: protectedRest ? null : override,
-    plannedForMinutes: doneMinutes + tasks.reduce((sum, task) => sum + task.estimatedMinutes, 0),
+    plannedForMinutes: occupied + tasks.reduce((sum, task) => sum + task.estimatedMinutes, 0),
     generatedBy: options?.generatedBy ?? (existing ? "deterministic_planner" : profile ? "diagnostic_initial" : "deterministic_planner"),
     notes: output.notes,
     // planner 的提示必须落库：它是用户理解"今天计划为何如此"的唯一来源
     warnings: intensive || paused || (!canPlan && availableMinutes > 0) || focus ? [] : output.warnings,
     tasks: [
-      ...done.map((task) => ({
-        id: task.id,
-        kind: task.kind,
-        skill: task.skill,
-        priority: task.priority,
-        title: task.title,
-        rationale: task.rationale,
-        estimatedMinutes: task.estimatedMinutes,
-        contentRef: task.contentRef,
-        status: task.status,
-        order: task.order,
-      })),
+      ...kept,
       ...tasks.map((task, index) => ({
         id: matchOpenTask(open, task),
         kind: task.kind,
@@ -864,7 +873,7 @@ export function ensurePlan(
         estimatedMinutes: task.estimatedMinutes,
         contentRef: task.contentRef,
         status: "pending" as const,
-        order: done.length + index,
+        order: kept.length + index,
       })),
       /*
        * 同一 canonical 目标的重复别名**仍然留在今天的计划里**（当且仅当该目标
@@ -884,7 +893,7 @@ export function ensurePlan(
         estimatedMinutes: task.estimatedMinutes,
         contentRef: task.contentRef,
         status: "pending" as const,
-        order: done.length + tasks.length + index,
+        order: kept.length + tasks.length + index,
       })),
     ],
   });
@@ -902,10 +911,12 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     task.contentRef?.contentType === "reading_retest" && task.status !== "completed"
   ) ? listReadingRetests(repos, profileId, date).due : [];
   const reviewContext = { date, pendingRetestIds: new Set(retests.map((item) => item.id)) };
-  const built = plan.tasks.map((task) => {
+  // 临时休息时不展示未提交任务，也不把它计作完成或待办。
+  const visible = plan.availableMinutes > 0 ? plan.tasks : plan.tasks.filter(task => task.status !== "in_progress");
+  const built = visible.map((task) => {
     const view = toTaskView(repos, profileId, task, reviewContext);
     if (!task.contentRef?.resume) return view;
-    const latest = plan.tasks.findLast(other => other.kind === "guided_drill" && other.status !== "skipped" &&
+    const latest = visible.findLast(other => other.kind === "guided_drill" && other.status !== "skipped" &&
       other.contentRef?.contentId === task.contentRef?.contentId);
     if (latest?.id === task.id) return { ...view, waitingToResume: true };
     return { ...view, displayTitle: SKILL_LABELS[task.skill] + " · 已接续" };
