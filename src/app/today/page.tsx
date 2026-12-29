@@ -236,6 +236,9 @@ function TodayTime({ view, intensive, embedded }: { view: TodayView; intensive: 
       intensive={intensive}
       availableMinutes={view.availableMinutes}
       regularMinutes={view.regularMinutes}
+      started={view.tasks.flatMap(({ task }) => task.status === "in_progress" && task.kind === "guided_drill"
+        ? [{ id: task.id, title: task.title, minutes: task.estimatedMinutes }]
+        : [])}
       isShortDay={view.isShortDay}
       plannedMinutes={view.plannedMinutes}
       completedMinutes={view.completedMinutes}
@@ -319,6 +322,9 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     return (
       <DayMessage icon={Moon} title="今天休息">
         {view.cyclePause ? "今天没有必做任务，已完成的记录会保留。" : restMessage ?? REST_DETAILS[view.restReason]}
+        {view.parkedCount > 0 && <span className="mt-2 block font-medium text-accent">
+          今天有 {view.parkedCount} 项未提交。今天恢复时间后可以继续，跨天前请保存进度。
+        </span>}
       </DayMessage>
     );
   }

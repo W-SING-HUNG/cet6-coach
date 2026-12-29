@@ -12,13 +12,14 @@ function clockKey() {
   return "summit-six:study-clocks:v1" + (scope ? ":" + scope : "");
 }
 const changed = "summit-six:clock-changed";
-let fallback = "";
+let fallback: { key: string; value: string } | undefined;
 const names = { reading: "在线阅读", mock: "整卷模考", drill: "专项练习", exercise: "练习" };
 
 function snapshot() {
-  if (fallback) return fallback;
-  try { return localStorage.getItem(clockKey()) || "[]"; }
-  catch { return fallback || "[]"; }
+  const key = clockKey();
+  if (fallback?.key === key) return fallback.value;
+  try { return localStorage.getItem(key) || "[]"; }
+  catch { return "[]"; }
 }
 function subscribe(refresh: () => void) {
   window.addEventListener(changed, refresh);
@@ -32,7 +33,9 @@ function subscribe(refresh: () => void) {
 }
 
 async function change(id: string, mode: ClockMode, command: ClockCommand, auto = false, stopAt?: number) {
+  const key = clockKey();
   function write() {
+    if (clockKey() !== key) return false;
     const rows = readClocks(snapshot(), Date.now());
     const other = rows.find(x => x.id !== id && x.since !== null);
     if (auto && (other || rows.some(x => x.id === id))) return false;
@@ -43,13 +46,13 @@ async function change(id: string, mode: ClockMode, command: ClockCommand, auto =
     const updated = updateClocks(rows, id, mode, command, stopAt ?? Date.now(), other?.id);
     if (updated === rows) return false;
     const next = JSON.stringify(updated);
-    try { localStorage.setItem(clockKey(), next); fallback = ""; }
-    catch { fallback = next; }
+    try { localStorage.setItem(key, next); fallback = undefined; }
+    catch { fallback = { key, value: next }; }
     window.dispatchEvent(new Event(changed));
     return true;
   }
   // 多个标签页同时操作时串行读取和写回，避免两个时钟各自认领同一段时间。
-  if (navigator.locks?.request) return navigator.locks.request(clockKey(), write);
+  if (navigator.locks?.request) return navigator.locks.request(key, write);
   return write();
 }
 
@@ -79,7 +82,7 @@ function useClocks() {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [data, running]);
-  return { ready: !!data, rows, now, temporary: !!fallback };
+  return { ready: !!data, rows, now, temporary: !!data && fallback?.key === clockKey() };
 }
 
 export function useStudyTimer(id: string, mode: ClockMode, auto = false) {
@@ -116,6 +119,17 @@ export function TimerControl({ timer }: { timer: StudyTimer }) {
       <span className="hidden lg:inline">{timer.running ? "暂停" : timer.minutes ? "继续" : "开始"}</span>
     </>}
   </button>;
+}
+
+/** A paused drill keeps its elapsed time. A full mock must be ended explicitly. */
+export function activeGuidedClock() {
+  return readClocks(snapshot(), Date.now()).find(row =>
+    (row.mode === "drill" || row.mode === "mock") && row.since !== null);
+}
+
+export async function pauseDrillForRest(ids: readonly string[]) {
+  const clock = activeGuidedClock();
+  if (clock?.mode === "drill" && ids.includes(clock.id)) await change(clock.id, "drill", "pause");
 }
 
 export function useRunningMock() {

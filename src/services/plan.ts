@@ -152,6 +152,7 @@ export interface TodayView {
   plannedMinutes: number;
   completedMinutes: number;
   completedCount: number;
+  parkedCount: number;
   totalCount: number;
   progress: number;
   tasks: TodayTaskView[];
@@ -1035,6 +1036,7 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
     plannedMinutes,
     completedMinutes,
     completedCount: completed.length,
+    parkedCount: plan.tasks.length - visible.length,
     totalCount,
     progress: totalCount === 0 ? 0 : completed.length / totalCount,
     tasks,

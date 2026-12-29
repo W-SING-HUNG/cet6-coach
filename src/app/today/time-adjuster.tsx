@@ -10,6 +10,8 @@ import { Notice } from "@/components/ui/states";
 import { Input } from "@/components/ui/field";
 import { StudySlider } from "@/components/ui/study-slider";
 import { Button } from "@/components/ui/button";
+import { activeGuidedClock, pauseDrillForRest } from "@/components/study-timer";
+import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { useValueMotion } from "@/components/ui/study-motion";
 import { setTodayMinutesAction, regeneratePlanAction } from "@/app/actions";
@@ -27,6 +29,7 @@ export function TimeAdjuster({
   isShortDay,
   plannedMinutes,
   completedMinutes,
+  started = [],
 }: {
   date: string;
   intensive?: boolean;
@@ -36,6 +39,7 @@ export function TimeAdjuster({
   isShortDay: boolean;
   plannedMinutes: number;
   completedMinutes: number;
+  started?: { id: string; title: string; minutes: number }[];
 }) {
   const router = useRouter();
   // The rest-day panel already has its own disclosure.
@@ -44,6 +48,8 @@ export function TimeAdjuster({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [rest, setRest] = useState<{ minutes: number | null; liveMock?: string }>();
+  const reservedMinutes = started.reduce((sum, task) => sum + task.minutes, 0);
   const [shown, setShown] = useOptimistic(availableMinutes);
   const [draft, setDraft] = useState<string | null>(null);
   const [selection, setSelection] = useState<number | null>(null);
@@ -63,6 +69,12 @@ export function TimeAdjuster({
 
   function timeHint() {
     if (preview !== null) {
+      if (started.length) {
+        if (!preview) return "先收起未提交的练习，今天恢复时间后可以继续。";
+        const free = preview - completedMinutes - reservedMinutes;
+        return free > 0 ? `保留已开始的练习，另可安排 ${minutesLabel(free)}。` :
+          "保留已开始的练习，不加新任务。时间不够可以先保存进度。";
+      }
       return preview > completedMinutes
         ? `调整后最多还可安排 ${minutesLabel(preview - completedMinutes)}。`
         : "调整后不再安排新任务，保留已完成记录。";
@@ -81,8 +93,15 @@ export function TimeAdjuster({
   }
 
   // null 恢复常规时间，undefined 只重排，显式 0 表示结束今天。
-  function apply(minutes?: number | null) {
+  function apply(minutes?: number | null, confirmed = false) {
     if (pending) return;
+    const endingDay = minutes !== undefined && (minutes ?? regularMinutes) === 0;
+    if (endingDay && started.length) {
+      const live = activeGuidedClock();
+      const liveMock = live?.mode === "mock" && started.some(task => task.id === live.id) ? live.id : undefined;
+      if (!confirmed || liveMock) return setRest({ minutes, liveMock });
+    }
+    setRest(undefined);
     setSelection(null);
     setError(null);
     setNotice("");
@@ -96,6 +115,7 @@ export function TimeAdjuster({
         if (!result.ok) {
           setError(result.error);
         } else {
+          if (endingDay && started.length) await pauseDrillForRest(started.map(task => task.id));
           setNotice(minutes === undefined ? "已重新安排今天的任务。" : "已更新今天的计划。");
         }
       } catch {
@@ -107,6 +127,28 @@ export function TimeAdjuster({
 
   return (
     <div className={embedded ? "time-control pt-3" : "time-control coach-panel rounded-lg border border-edge bg-surface-raised px-4 py-2 lg:px-5 lg:pt-5 lg:pb-2"}>
+      <StudyDialog open={Boolean(rest)} onOpenChange={open => { if (!open) setRest(undefined); }}>
+        <div className="space-y-4 overflow-y-auto p-5 sm:p-6">
+          <StudyDialogTitle className="text-lg font-semibold text-content">
+            {rest?.liveMock ? "整卷模考还在计时" : "休息前要先保存吗？"}
+          </StudyDialogTitle>
+          <p className="text-sm leading-relaxed text-content-soft">
+            {rest?.liveMock ? "模考需要连续计时。请先回到模考登记用时，或关闭此窗口，选择「放弃计时」。" :
+              "休息会暂停分项计时，未提交的内容不会计入学习记录。今天恢复时间后可以继续。要改天再练，请先回到练习保存进度。"}
+          </p>
+          <div className="divide-y divide-edge rounded-md border border-edge px-3">
+            {started.filter(item => !rest?.liveMock || item.id === rest.liveMock).map(item =>
+              <Link key={item.id} href={`/practice/${encodeURIComponent(item.id)}`} prefetch={false}
+                className="flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-accent hover:underline">
+                <span>{item.title}</span><span className="shrink-0">{rest?.liveMock ? "回到模考" : "去保存"} →</span>
+              </Link>)}
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" data-initial-focus onClick={() => setRest(undefined)}>取消</Button>
+            {rest && !rest.liveMock && <Button onClick={() => apply(rest.minutes, true)}>今天先休息</Button>}
+          </div>
+        </div>
+      </StudyDialog>
       <h2 className="flex items-center gap-2 text-base max-lg:sr-only font-semibold text-content">
         <Clock className="size-5 text-accent" aria-hidden />
         今天有多少时间
