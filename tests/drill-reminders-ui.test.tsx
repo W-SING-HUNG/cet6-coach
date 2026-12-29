@@ -3,14 +3,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GuidedDrill } from "@/app/practice/[taskId]/guided-drill";
-import { saveGuidedDrillAction } from "@/app/practice/[taskId]/guided-actions";
+import { saveGuidedDrillAction, startDrillClockAction } from "@/app/practice/[taskId]/guided-actions";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/app/plan/mock-log", () => ({ MockForm: () => null }));
 vi.mock("@/app/practice/[taskId]/guided-actions", () => ({
   saveGuidedDrillAction: vi.fn().mockResolvedValue({ ok: true }),
+  startDrillClockAction: vi.fn().mockResolvedValue(true),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  sessionStorage.clear();
+  vi.clearAllMocks();
+});
 
 it("展开答案不记进度，保存练习只提交勾选过的笔记", async () => {
   const user = userEvent.setup();
@@ -84,3 +89,46 @@ it("确认交卷时可扣除中断用时，越界分钟禁止提交", async () =
   await user.click(submit);
   expect(confirm).toHaveBeenCalledExactlyOnceWith(35);
 });
+
+it("直接记录也保留任务，刷新能继续补全纸质错题，保存失败后仍可重试", async () => {
+  const user = userEvent.setup();
+  const activity = <GuidedDrill kind="reading" identity={{ slot: "example", revision: "v1" }} reminders={[]}
+    noteLimit={2} task={{
+      id: "task", planId: "day", kind: "guided_drill", skill: "reading", priority: "core",
+      title: "阅读", rationale: "先限时，再核对", estimatedMinutes: 30,
+      contentRef: { contentType: "guided_drill", contentId: "reading" }, status: "pending", completedAt: null, order: 0,
+    }} />;
+  const button = (name: string) => screen.getByRole("button", { name });
+  const { unmount } = render(activity);
+  await user.click(button("直接记录"));
+  await user.type(screen.getByLabelText(/实际用时/), "27");
+  await user.type(screen.getByLabelText(/这次学到了什么/), "漏看范围");
+  await user.selectOptions(screen.getByLabelText("复习安排"), "pin");
+  await user.click(button("记录纸质卷题号和错因"));
+  await user.type(screen.getByLabelText("卷名"), "春季练习");
+  await user.click(button("首答有误"));
+  await user.click(button("忽略限定范围"));
+  expect(startDrillClockAction).toHaveBeenCalledExactlyOnceWith("task");
+  expect(saveGuidedDrillAction).not.toHaveBeenCalled();
+  unmount();
+  render(activity);
+  expect(screen.getByText("已恢复")).toBeDefined();
+  expect(screen.getByText(/待补全/)).toBeDefined();
+  await user.click(button("编辑纸质卷记录"));
+  expect((screen.getByLabelText("卷名") as HTMLInputElement).value).toBe("春季练习");
+  await user.type(screen.getByLabelText("题号"), "46");
+  await user.click(button("填入「下次怎么做」"));
+  await user.click(button("带回复盘"));
+  expect(saveGuidedDrillAction).not.toHaveBeenCalled();
+  vi.mocked(saveGuidedDrillAction).mockResolvedValueOnce({ ok: false, error: "请重试" });
+  await user.click(button("保存练习记录"));
+  expect(screen.getByText("请重试")).toBeDefined();
+  expect(sessionStorage.length).toBe(1);
+  await user.click(button("保存练习记录"));
+  expect(saveGuidedDrillAction).toHaveBeenLastCalledWith(expect.objectContaining({
+    taskId: "task", elapsedMinutes: 27, reviewIntent: "pin", reflection: "漏看范围",
+    nextStep: expect.stringContaining("范围词"),
+    paperPractice: { skill: "reading", paper: "春季练习", question: "46", result: "wrong", cause: "scope" },
+  }));
+  expect(sessionStorage.length).toBe(0);
+}, 20000);

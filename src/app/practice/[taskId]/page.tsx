@@ -4,11 +4,11 @@ import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
 import { taskHrefOf } from "@/domain/reading-target";
 import { courseProgress } from "@/domain/course-guide";
 import { todayISO } from "@/lib/date";
-import { answerDraftIdentity, getRepositories } from "@/lib/study-request";
+import { answerDraftIdentity, answerDraftSlot, getRepositories } from "@/lib/study-request";
 import { getPaperGuidance } from "@/services/paper-practice";
 import { getResumeOffer } from "@/services/resume-drill";
 import { getOnboardingState } from "@/services/onboarding";
-import { newNoteLimit } from "@/services/drill-reminders";
+import { getReviewLibrary, newNoteLimit, noteScheduleLabel } from "@/services/drill-reminders";
 import { drillReminders, getActiveGuidedDrill } from "@/services/guided-drill";
 import { reviewItemView } from "@/services/review-deck";
 import { getVocabularyRecap } from "@/services/vocabulary-recap";
@@ -33,8 +33,12 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
   const profileId = state.profile.id;
   if (detail.task.kind === "guided_drill" || detail.task.contentRef?.contentType === "guided_drill") {
     if (detail.task.status === "completed") {
+      const today = todayISO();
+      const note = detail.task.contentRef?.notePlan && getReviewLibrary(repos, profileId, today).find(n => n.id === taskId);
       return (
         <GuidedRecap
+          slot={await answerDraftSlot(profileId, taskId)}
+          schedule={note && noteScheduleLabel(note, today)}
           task={detail.task}
           offer={detail.task.contentRef?.resume ? getResumeOffer(repos, profileId, taskId) : null}
           session={repos.records.getSessionForTask(profileId, taskId)}
@@ -57,7 +61,10 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
     } : undefined;
     const course = kind === "mock" || kind === "correction" || reminders.length > 0 ? undefined
       : { track: kind, progress: courseProgress(repos.records.listGuidedNotes(profileId, "0001-01-01", today), kind) };
-    return <GuidedDrill key={task.id} course={course}
+    const identity = mock ? undefined : await answerDraftIdentity(profileId, task.id, [
+      today, cycle.id, kind, task.contentRef, course?.track, reminders.map(item => [item.id, item.round]),
+    ]);
+    return <GuidedDrill key={identity?.revision ?? task.id} identity={identity} course={course}
       noteLimit={kind === "mock" || kind === "recall" ? undefined : newNoteLimit(repos, profileId, today)}
       task={task} kind={kind} mock={mock} reminders={reminders} guidance={guidance} />;
   }

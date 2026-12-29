@@ -6,28 +6,29 @@ import styles from "@/app/practice/exercise.module.css";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
-import { ArrowLeft, ArrowUpRight, BookOpen, NotebookPen, Pause, Play, Square, Timer } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { ArrowLeft, ArrowUpRight, BookOpen, Pause, Play, Square, Timer } from "lucide-react";
+import { DrillPace } from "./drill-pace";
 import { MockTimeline, mockStage } from "./mock-timeline";
 import { MockForm } from "@/app/plan/mock-log";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { DraftIndicator, SubmittedDraft, useAnswerDraft } from "@/components/exercise/answer-draft";
+import type { DraftIdentity } from "@/lib/answer-draft";
+import { decodeDrillDraft, initialDrillDraft, type EditDrill } from "./drill-draft";
 import { PageHeader, Panel } from "@/components/ui/panel";
-import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { Notice } from "@/components/ui/states";
 import type { FullMockResult, StudySession, StudyTask } from "@/domain/models";
-import { paperCue, paperDetail, paperMethod, type PaperPractice } from "@/domain/paper-practice";
-import type { Skill } from "@/domain/types";
+import { paperCue, paperDetail, paperMethod } from "@/domain/paper-practice";
 import type { PaperGuidance } from "@/services/paper-practice";
 import type { GuidedDrillKind } from "@/services/guided-drill";
-import { resumeDrillAction, saveGuidedDrillAction, startDrillClockAction } from "./guided-actions";
+import { resumeDrillAction, startDrillClockAction } from "./guided-actions";
 import type { ResumeOffer } from "@/services/resume-drill";
-import { PaperEntry } from "./paper-entry";
-import { useStudyTimer, type StudyTimer } from "@/components/study-timer";
+import { ReflectionForm } from "./reflection-form";
+import { useStudyTimer } from "@/components/study-timer";
 import { clockText, MOCK_LIMIT_SECONDS } from "@/domain/study-clock";
-import { CourseReference, type MarkDraft } from "./course-reference";
+import { CourseReference } from "./course-reference";
 import { audioLabel, COURSE_GUIDES, COURSE_TRACKS, videoClock, type CourseProgress, type CourseTrack } from "@/domain/course-guide";
-import { drillSplit, splitLabel, type Continuation, type ListeningCue, type ResumePoint } from "@/domain/drill-work";
+import { drillSplit, splitLabel } from "@/domain/drill-work";
 
 const prompts: Record<GuidedDrillKind, [string, string, string]> = {
   listening: [
@@ -101,7 +102,7 @@ function ResumeButton({ taskId, offer }: { taskId: string; offer: ResumeOffer })
   </div>;
 }
 
-export function GuidedRecap({ task, session, offer }: { task: StudyTask; session: StudySession | null; offer?: ResumeOffer | null }) {
+export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: string; schedule?: string; task: StudyTask; session: StudySession | null; offer?: ResumeOffer | null }) {
   const paper = task.contentRef?.paperPractice;
   const mark = task.contentRef?.bookmark;
   const audio = task.contentRef?.audio;
@@ -110,6 +111,7 @@ export function GuidedRecap({ task, session, offer }: { task: StudyTask; session
   const method = paper && paperMethod(paper);
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5">
+      <SubmittedDraft slot={slot} />
       <BackToToday />
       <PageHeader title={task.title} eyebrow={task.contentRef?.resume ? "进度已保存" : "已完成"} lead={task.rationale} />
       {session ? (
@@ -130,6 +132,10 @@ export function GuidedRecap({ task, session, offer }: { task: StudyTask; session
           <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-content-soft [overflow-wrap:anywhere]">
             {session.feedbackSummary}
           </p>
+          {schedule && <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 rounded-md bg-accent-soft px-3 text-sm text-accent">
+            <span className="py-2 font-medium">{schedule}</span>
+            <Link href="/review#notes" className="inline-flex min-h-11 items-center gap-1 hover:underline">查看复习笔记 <ArrowUpRight aria-hidden size={14} /></Link>
+          </div>}
           {offer && <ResumeButton taskId={task.id} offer={offer} />}
         </Panel>
       ) : <Notice>本次训练已完成，未留下复盘笔记。</Notice>}
@@ -150,6 +156,7 @@ export function GuidedRecap({ task, session, offer }: { task: StudyTask; session
 }
 
 interface DrillProps {
+  identity?: DraftIdentity;
   course?: { track: CourseTrack; progress: CourseProgress };
   task: StudyTask;
   kind: GuidedDrillKind;
@@ -159,14 +166,16 @@ interface DrillProps {
   mock?: { today: string; cycleId: string; startOn: string; endOn: string; results: FullMockResult[] };
 }
 
-function RecallChoice({ item }: { item: DrillProps["reminders"][number] }) {
-  const [result, choose] = useState<"recalled" | "missed" | null>(null);
+function RecallChoice({ item, result, choose }: {
+  item: DrillProps["reminders"][number];
+  result?: "recalled" | "missed";
+  choose: (value: "recalled" | "missed" | null) => void;
+}) {
   return (
     <div className="mt-1 flex flex-wrap gap-x-4">
       {(["recalled", "missed"] as const).map(value => (
         <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 text-content">
-          <input type="checkbox" form="guided-reflection" value={item.id}
-            name={value === "recalled" ? "recalledTaskIds" : "missedTaskIds"}
+          <input type="checkbox"
             checked={result === value} onChange={event => choose(event.target.checked ? value : null)}
             className="size-4 accent-accent" />
           {value === "recalled" ? "已回忆并核对这条笔记" : "没想起来，明天重练"}
@@ -177,14 +186,39 @@ function RecallChoice({ item }: { item: DrillProps["reminders"][number] }) {
   );
 }
 
-export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, course }: DrillProps) {
+export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, course, identity }: DrillProps) {
   const timer = useStudyTimer(task.id, mock ? "mock" : "drill");
-  const [reviewing, setReviewing] = useState(false);
+  const paperSkill = kind === "recall" || kind === "correction" || kind === "mock" ? undefined : kind;
+  const continuation = task.contentRef?.continuation;
+  const draft = useAnswerDraft(identity, initialDrillDraft(paperSkill, continuation, course?.progress.audio),
+    raw => decodeDrillDraft(raw, paperSkill, course?.track, reminders));
+  const [screen, setScreen] = useState<boolean>();
+  const reviewing = screen ?? draft.value.reviewing;
+  const [clockWarning, setClockWarning] = useState("");
+  const started = useRef(false);
+
+  // Manual recordings need the same protection as timed ones when today's budget changes.
+  function markStarted() {
+    if (task.status !== "pending" || started.current) return;
+    started.current = true;
+    startDrillClockAction(task.id, ...sessionArgs()).then(ok => {
+      if (!ok) void timer.clear();
+      setClockWarning(ok ? "" : "这项安排已变化，请先回到今日确认。");
+    }).catch(() => {
+      started.current = false;
+      setClockWarning("暂时无法同步练习状态，调整今天的时间前请先保存。");
+    });
+  }
+  const edit: EditDrill = patch => {
+    draft.patch({ reviewing, ...patch });
+    if (identity) markStarted();
+  };
   const [stopAt, setStopAt] = useState<{ time: number; seconds: number }>();
   const dialog = useRef<HTMLDialogElement>(null);
   function showReview(review: boolean) {
     document.querySelector("audio")?.pause();
-    setReviewing(review);
+    setScreen(review);
+    if (draft.saved) draft.patch({ reviewing: review });
     if (window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
   }
   async function finish(onTime: boolean) {
@@ -192,9 +226,6 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
     if (!await timer.finish(onTime, stopAt.time)) setClockWarning("计时状态已更改，请检查当前用时。");
     dialog.current?.close();
   }
-  const [mark, setMark] = useState<MarkDraft>({});
-  const [audio, setAudio] = useState<ListeningCue>();
-  const [clockWarning, setClockWarning] = useState("");
   async function toggleClock() {
     if (mock && timer.running) {
       setStopAt({ time: Date.now(), seconds: timer.elapsed() });
@@ -202,20 +233,13 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
       return;
     }
     if (!await timer.toggle()) return;
-    if (timer.running) return;
-    if (task.status !== "pending") return;
-    startDrillClockAction(task.id, ...sessionArgs()).then(ok => {
-      if (!ok) void timer.clear();
-      setClockWarning(ok ? "" : "这项安排已变化，请先回到今日确认。");
-    }).catch(() => setClockWarning("计时仍在本页进行，暂时未同步开始状态。"));
+    if (!timer.running) markStarted();
   }
   const [material, instructions, example] = prompts[kind];
   const method = guidance?.lessonId ?? {
     reading: "reading-logic", listening: "listening-pivot", writing: "writing-argument",
     translation: "translation-verb", recall: "vocab-context", correction: null, mock: null,
   }[kind];
-  const paperSkill = kind === "recall" || kind === "correction" || kind === "mock" ? undefined : kind;
-  const continuation = task.contentRef?.continuation;
   const reviewOnly = continuation?.stage === "review";
   const split = drillSplit(task.estimatedMinutes, reviewOnly);
   const stage = timer.seconds >= task.estimatedMinutes * 60
@@ -230,18 +254,21 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
     : reviewing ? "复盘与记录" : timer.running ? "练习中" : timer.minutes ? "已暂停" : "自备材料";
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
+    <div className={`guided-session mx-auto flex flex-col gap-4 ${paperSkill ? "guided-paper" : "max-w-2xl"}`}>
       <div className="flex items-center justify-between gap-2">
         <BackToToday pause={timer.running && !mock ? timer.pause : undefined} />
-        <span className="text-sm font-medium text-accent">{phase}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <DraftIndicator status={draft.status} drill={paperSkill ? "paper" : "notes"} />
+          <span className={`text-sm font-medium text-accent ${draft.status !== "empty" ? "hidden sm:inline" : ""}`}>{phase}</span>
+        </div>
       </div>
       <h1 className="text-xl font-semibold tracking-tight text-content sm:text-2xl">{task.title}</h1>
-      {!registering && <section aria-label="练习计时" className="study-clock sticky top-0 z-20 rounded-xl border border-edge bg-surface-raised p-3 shadow-sm sm:p-4">
+      {!registering && <section aria-label="练习计时" data-recording={paperSkill && reviewing || undefined} className="study-clock sticky top-0 z-20 rounded-xl border border-edge bg-surface-raised p-3 shadow-sm sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="drill-elapsed flex items-center gap-2">
             <Timer className={timer.running ? styles.player + " size-5 text-accent" : "size-5 text-accent"} aria-hidden />
             <span role="timer" className="tabular text-2xl font-semibold tracking-tight text-content sm:text-3xl">{clockText(timer.seconds)}</span>
-            <span className="text-xs text-content-soft">/ {task.estimatedMinutes} 分</span>
+            <span className="drill-target text-xs text-content-soft">/ {task.estimatedMinutes} 分</span>
           </div>
           {blocked ? <Link href={"/practice/" + encodeURIComponent(blocked.id)} className="min-h-11 py-3 text-sm text-accent">返回模考</Link> :
             <Button disabled={!timer.ready} variant={timer.running ? "secondary" : "primary"} className="min-h-11 px-3" onClick={toggleClock}
@@ -249,16 +276,18 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
               {timer.running ? mock ? "结束计时" : "暂停" : timer.minutes ? "继续计时" : "开始计时"}
             </Button>}
         </div>
-        <div className={styles.track + " mt-3"} aria-hidden>
-          <ProgressFill value={timer.seconds} total={60 * Math.max(1, task.estimatedMinutes)} />
-        </div>
-        <div className="mt-1 flex items-center justify-between gap-2 text-[13px] leading-5 text-content-soft">
+        {paperSkill ? <DrillPace total={task.estimatedMinutes} reviewOnly={reviewOnly}
+          seconds={timer.seconds} running={timer.running} reviewing={reviewing} /> :
+          <div className={styles.track + " mt-3"} aria-hidden>
+            <ProgressFill value={timer.seconds} total={60 * Math.max(1, task.estimatedMinutes)} />
+          </div>}
+        <div className="drill-info mt-1 flex items-center justify-between gap-2 text-[13px] leading-5 text-content-soft">
           <p role="status" className="py-1">{mock ? timer.running ? mockStage(timer.seconds) : "整卷连续计时，中途不暂停。"
             : reviewing ? timer.running ? "正在计入复盘用时" : "可继续计时或填写实际用时"
             : timer.running ? stage : timer.minutes ? "已暂停" : "练习和复盘都计时，离开可暂停。"}</p>
           {(paperSkill || (mock && !timer.running)) &&
             <button type="button" onClick={() => showReview(!reviewing)} className="min-h-11 shrink-0 text-sm font-medium text-accent hover:underline">
-              {reviewing ? "返回材料" : mock ? "直接登记" : timer.minutes ? "复盘或保存进度" : "直接记录"}
+              {reviewing ? "返回材料" : mock ? "直接登记" : draft.saved ? "继续记录" : timer.minutes ? "复盘或保存进度" : "直接记录"}
             </button>}
         </div>
         {clockWarning && <Notice tone="warn">{clockWarning}</Notice>}
@@ -280,12 +309,19 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
           <Button variant={over ? "secondary" : "primary"} onClick={() => void finish(false)}>{over ? "按实际用时登记" : "确认结束"}</Button>
         </div>
       </dialog>}
-      <div hidden={!!(paperSkill && reviewing) || !!(mock && (registering || timer.running))}>
+      <div className="drill-panel min-w-0" hidden={!!(paperSkill && reviewing) || !!(mock && (registering || timer.running))}>
         <Panel>
           <h2 className="flex items-center gap-2 font-semibold text-content">
             <BookOpen aria-hidden className="size-5 text-accent" />
             {paperSkill ? splitLabel(task.estimatedMinutes, reviewOnly) : "先准备材料，再独立练习"}
           </h2>
+          {continuation && (
+            <div className="mt-3 rounded-md bg-accent-soft px-4 py-3 text-sm leading-6 text-content">
+              <p className="font-medium text-accent">{reviewOnly ? "上次待复盘" : "上次停在这里"}</p>
+              <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{continuation.position}</p>
+              {continuation.paper && <p className="text-content-soft [overflow-wrap:anywhere]">{paperCue(continuation.paper)}</p>}
+            </div>
+          )}
           <ol className="mt-3 space-y-3">
             {(reviewOnly ? prompts.correction.slice(0, 2) :
               [continuation ? "找到上次停下的材料，先别看答案。" : material, instructions]).map((step, index) => (
@@ -308,7 +344,8 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
               <p className="text-content">{guidance.action}</p>
             </div>
           ) : null}
-          {course && <CourseReference {...course} onMark={setMark} onAudio={setAudio} minutes={task.estimatedMinutes} />}
+          {course && <CourseReference {...course} video={draft.value.video} onVideo={video => edit({ video })}
+            resumeAudio={draft.value.audio} onAudio={audio => edit({ audio })} minutes={task.estimatedMinutes} />}
           {method && !continuation && !timer.running && !timer.seconds ? (
             <Link prefetch={false} className="mt-3 inline-flex min-h-11 items-center gap-1.5 border-t border-edge pt-2 text-[13px] font-medium text-accent hover:underline"
               href={`/practice/coach/${method}`}>
@@ -322,16 +359,25 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
         <section aria-label="回忆上次练习">
           <h2 className="text-base font-semibold text-content">先说出上次的错因和改法，再展开核对</h2>
           <p className="mt-1 text-sm leading-relaxed text-content-soft">
-            本次列出 {reminders.length} 条，快到时间就先保存。只记录你勾选的笔记，没练完的留到下次。
+            <span role="status" className="font-medium text-accent">已核对 {Object.keys(draft.value.choices).length} / {reminders.length} 条。</span>
+            只记录已勾选的结果，没练完的留到下次。
           </p>
           <div className="mt-2 divide-y divide-edge rounded-md border border-edge bg-surface-raised px-4">
             {reminders.map((item) => (
               <details key={item.id} className="py-1 text-sm">
                 <summary className="cursor-pointer py-3 font-medium text-accent [overflow-wrap:anywhere]">
                   {item.overdue ? "补练 · " : ""}第 {item.round} 次 · {item.title}
+                  {draft.value.choices[item.id] && <span className="ml-2 rounded-sm bg-accent-soft px-2 py-1 text-xs">
+                    {draft.value.choices[item.id] === "missed" ? "明天重练" : "已核对"}
+                  </span>}
                 </summary>
                 <p className="leading-relaxed whitespace-pre-wrap text-content-soft [overflow-wrap:anywhere]">{item.note}</p>
-                <RecallChoice item={item} />
+                <RecallChoice item={item} result={draft.value.choices[item.id]} choose={value => {
+                  const choices = { ...draft.value.choices };
+                  if (value) choices[item.id] = value;
+                  else delete choices[item.id];
+                  edit({ choices });
+                }} />
               </details>
             ))}
           </div>
@@ -342,164 +388,12 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
           <Button variant="ghost" className="mb-3" onClick={() => showReview(false)}>返回考前准备</Button>}
         <MockForm {...mock} taskId={task.id} elapsedMinutes={timer.minutes} onSaved={() => void timer.clear()} />
       </Panel> : (
-        <div hidden={!!paperSkill && !reviewing}>
-          <ReflectionForm initial={continuation} audio={audio} previousAudio={course?.progress.audio} mark={mark} noteLimit={noteLimit} taskId={task.id} timer={timer} example={example} paperSkill={paperSkill}
+        <div className="drill-panel min-w-0" hidden={!!paperSkill && !reviewing}>
+          <ReflectionForm initial={continuation} course={course} noteLimit={noteLimit} taskId={task.id}
+            draft={draft} edit={edit} timer={timer} example={example} paperSkill={paperSkill}
             estimatedMinutes={task.estimatedMinutes} hasReminders={reminders.length > 0} />
         </div>
       )}
     </div>
-  );
-}
-
-function ReflectionForm({ taskId, timer, example, hasReminders, paperSkill, estimatedMinutes, noteLimit, mark, initial, audio, previousAudio }: {
-  audio?: ListeningCue;
-  previousAudio?: ListeningCue;
-  initial?: Continuation;
-  mark: MarkDraft;
-  noteLimit?: number;
-  paperSkill?: Skill;
-  estimatedMinutes: number;
-  taskId: string;
-  timer: StudyTimer;
-  example: string;
-  hasReminders: boolean;
-}) {
-  const router = useRouter();
-  const [mode, setMode] = useState<ResumePoint["stage"] | "done">("done");
-  const autoPosition = previousAudio && initial?.position === audioLabel(previousAudio);
-  const originalPosition = autoPosition ? "" : initial?.position ?? "";
-  const [position, setPosition] = useState(originalPosition);
-  const suggestedPosition = audio ? audioLabel(audio) : autoPosition ? initial.position : "";
-  const paused = mode !== "done";
-  const [reflection, setReflection] = useState(initial?.reflection ?? "");
-  const [entry, setEntry] = useState<PaperPractice | undefined>(initial?.paper ?? (paperSkill
-    ? { skill: paperSkill, paper: "", question: "", result: "pending" } : undefined));
-  const [attached, setAttached] = useState(Boolean(initial?.paper));
-  const paperPractice = attached ? entry : undefined;
-  // null 代表仍在使用系统建议。只要用户编辑过，就保留他的文字。
-  const [nextDraft, setNextDraft] = useState<string | null>(initial?.nextStep ?? "");
-  const nextStep = nextDraft ?? (paperPractice ? paperMethod(paperPractice).action : "");
-  const [minutes, setMinutes] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const elapsed = Number(minutes ?? timer.minutes);
-  useDraftGuard(!pending && !!(reflection !== (initial?.reflection ?? "") || nextStep !== (initial?.nextStep ?? "") ||
-    minutes || (attached && entry !== initial?.paper) || position !== originalPosition || mark.mark || mark.error || audio));
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const data = new FormData(event.currentTarget);
-    if (mark.error) return setError(mark.error);
-    const recalledTaskIds = data.getAll("recalledTaskIds").map(String);
-    const missedTaskIds = data.getAll("missedTaskIds").map(String);
-    if (hasReminders && !recalledTaskIds.length && !missedTaskIds.length) {
-      return setError("请展开上方笔记，勾选至少一条笔记的回忆结果。");
-    }
-    setError(null);
-    startTransition(async () => {
-      try {
-        const result = await saveGuidedDrillAction({
-          taskId,
-          elapsedMinutes: Number(data.get("minutes")),
-          ...(mark.mark ? { bookmark: mark.mark } : {}),
-          ...(audio ? { audio } : {}),
-          ...(paperPractice ? { paperPractice } : {}),
-          ...(mode === "done" ? {
-            recalledTaskIds, missedTaskIds,
-            ...(noteLimit !== undefined ? { reviewIntent: data.get("reviewIntent") as "auto" | "pin" | "journal" } : {}),
-            reflection: String(data.get("reflection")),
-            nextStep: String(data.get("nextStep")),
-          } : { resume: { stage: mode, position: position.trim() || suggestedPosition, reflection, nextStep } }),
-        }, ...sessionArgs());
-        if (!result.ok) return setError(result.error);
-        await timer.clear();
-        router.replace("/today");
-      } catch {
-        setError("暂时无法确认是否已保存，请刷新页面检查这项练习。");
-      }
-    });
-  }
-
-  return (
-    <Panel>
-      <h2 className="flex items-center gap-2 font-semibold text-content">
-        <NotebookPen className="size-5 text-accent" aria-hidden />{paperSkill ? "这次练到哪了？" : "练完留两句给自己"}
-      </h2>
-      <p className="mt-1 text-[13px] leading-relaxed text-content-soft">这里保存自己的笔记和练习用时，系统不会给这项练习打分。</p>
-      <form id="guided-reflection" className="mt-4 flex flex-col gap-4" onSubmit={submit}>
-        {paperSkill && (
-          <div role="group" aria-label="本次进度" className="grid grid-cols-3 gap-1 rounded-xl bg-surface-sunken p-1">
-            {(["done", "practice", "review"] as const).map(value => (
-              <button key={value} type="button" aria-pressed={mode === value}
-                onClick={() => { setMode(value); setError(null); }}
-                className="min-h-11 rounded-lg px-1 text-sm font-medium text-content-soft transition-colors aria-pressed:bg-surface-raised aria-pressed:text-accent aria-pressed:shadow-sm">
-                {{ done: "已复盘", practice: "还没做完", review: "待复盘" }[value]}
-              </button>
-            ))}
-          </div>
-        )}
-        <Field label="实际用时（分钟）" htmlFor="minutes">
-          <Input id="minutes" name="minutes" className="max-w-36" type="number" min={1} max={600} required
-            value={minutes ?? timer.minutes ?? ""} onChange={(event) => setMinutes(event.target.value)} />
-        </Field>
-        {elapsed > estimatedMinutes && elapsed <= 600 && (
-          <p role="status" className="-mt-2 text-sm text-accent">比预计多用 {elapsed - estimatedMinutes} 分钟，保存后会按剩余时间缩减任务。</p>
-        )}
-        {elapsed > 0 && elapsed * 3 < estimatedMinutes && !paused ? (
-          <p className="-mt-2 text-sm leading-relaxed text-content-soft">
-            这次用时比计划短，请确认填的是分钟数。{paperSkill && "只做了一部分可以选「还没做完」。"}
-          </p>
-        ) : null}
-        {paused && (
-          <Field label={mode === "review" ? "下次复盘哪一题？" : "下次从哪里继续？"} htmlFor="resume-at"
-            hint="本轮后续专项日优先接着练。已用时间会保留，这次不生成复习笔记。">
-            <Input id="resume-at" required={!suggestedPosition} maxLength={80} value={position} onChange={e => setPosition(e.target.value)}
-              placeholder={suggestedPosition || "如讲义第 8 页，第 3 题，核对原文依据"} />
-          </Field>
-        )}
-        {audio && <p className="text-sm text-accent">将保存录音位置 · {audioLabel(audio)}</p>}
-        {entry ? (
-          <div className="rounded-md border border-edge px-3 sm:px-4">
-            <label className="flex min-h-12 cursor-pointer items-center gap-2 text-sm font-medium text-content">
-              <input type="checkbox" checked={attached} onChange={event => setAttached(event.target.checked)}
-                className="size-4 accent-accent" />
-              记录纸质卷题号和错因
-              <span className="ml-auto text-[13px] text-content-soft">选填</span>
-            </label>
-            {paperPractice ? (
-              <PaperEntry entry={paperPractice} onChange={setEntry}
-                useSuggestion={!nextStep ? () => setNextDraft(null) : undefined} />
-            ) : null}
-          </div>
-        ) : null}
-        <fieldset hidden={paused} disabled={paused} className="min-w-0 space-y-4">
-          <Field label="这次学到了什么，或哪里做错了？" htmlFor="reflection" suffix={`${reflection.length}/160`}>
-            <Textarea id="reflection" name="reflection" rows={2} required minLength={2} maxLength={160}
-              value={reflection} onChange={(event) => setReflection(event.target.value)}
-              placeholder={`例如，${example}`} />
-          </Field>
-          <Field label="下次怎么做？" htmlFor="nextStep" suffix={`${nextStep.length}/160`}>
-            <Textarea id="nextStep" name="nextStep" rows={2} required minLength={2} maxLength={160}
-              value={nextStep} onChange={(event) => setNextDraft(event.target.value)}
-              placeholder="写一个能执行的动作。" />
-          </Field>
-          {noteLimit !== undefined && (
-            <Field label="这条笔记怎么安排" htmlFor="review-intent"
-              hint={noteLimit === 0 ? "目前到期量较大，自动模式只存档。重要错题仍可手动加入。" :
-                `今天自动选至多 ${noteLimit} 条，优先错题和订正。答对、待核对和未选中的记录可在「复习 · 练习存档」找回。`}>
-              <select name="reviewIntent" id="review-intent" defaultValue="auto"
-                className="h-11 w-full rounded-sm border border-edge-strong bg-surface-raised px-3 text-sm text-content">
-                <option value="auto">自动筛选重点</option>
-                <option value="pin">重要错题，固定加入复习</option>
-                <option value="journal">只存档，不排复习</option>
-              </select>
-            </Field>
-          )}
-        </fieldset>
-        {error ? <Notice tone="danger">{error}</Notice> : null}
-        <Button type="submit" block size="lg" loading={pending} loadingText="正在保存…">{paused ? "保存进度，下次继续" : "保存练习记录"}</Button>
-      </form>
-    </Panel>
   );
 }

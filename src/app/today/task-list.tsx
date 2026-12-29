@@ -23,6 +23,7 @@ interface TaskItem {
   isRealPaperReading: boolean;
   isReadingRetest: boolean;
   paused?: boolean;
+  schedule?: string;
   earlier?: { href: string; minutes: number }[];
   canonicalDuplicate: boolean;
 }
@@ -168,6 +169,7 @@ function PriorityTag({ priority }: { priority: TaskPriority }) {
 }
 
 function doneCopy(task: TaskItem): string {
+  if (task.schedule) return task.schedule;
   if (task.paused) return "有余量时可从停点继续。";
   if (task.isReadingRetest) return "已记录复做结果。";
   const messages: Record<string, string> = {

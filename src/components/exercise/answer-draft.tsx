@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 export function useAnswerDraft<T>(identity: DraftIdentity | undefined, initial: T, decode: (input: unknown) => T | null) {
   const [store] = useState(() => answerDraftStore(identity, initial, decode));
   const { status, value } = useSyncExternalStore(store.subscribe, store.snapshot, store.serverSnapshot);
-  return { value, status, patch: store.patch, finish: store.finish, saved: status === "stored" || status === "restored" };
+  return { value, status, dirty: value !== store.serverSnapshot().value, patch: store.patch, finish: store.finish, saved: status === "stored" || status === "restored" };
 }
 
 /** Clear after a successful write even when the browser missed its reply. */
@@ -25,11 +25,12 @@ const copy = {
   outdated: ["未恢复", "旧草稿无法恢复", "题目有变化或草稿不完整。请按当前题目作答，新输入会替换旧草稿。"],
 } as const;
 
-export function DraftIndicator({ status }: { status: DraftStatus }) {
+export function DraftIndicator({ status, drill }: { status: DraftStatus; drill?: "paper" | "notes" }) {
   const [open, setOpen] = useState(false);
   if (status === "empty") return null;
-  const [label, title, detail] = copy[status];
+  const [label, defaultTitle, detail] = copy[status];
   const warning = status === "temporary" || status === "outdated";
+  const title = !warning && drill && status === "restored" ? "已恢复练习草稿" : defaultTitle;
   const Icon = warning ? FileWarning : status === "restored" ? History : FileCheck2;
   return (
     <StudyDialog open={open} onOpenChange={setOpen} trigger={
@@ -41,8 +42,11 @@ export function DraftIndicator({ status }: { status: DraftStatus }) {
     }>
       <div className="space-y-4 overflow-y-auto p-6">
         <StudyDialogTitle className="text-lg font-semibold">{title}</StudyDialogTitle>
-        <p className="text-sm leading-6 text-content-soft">{detail}</p>
-        {!warning && <p className="text-sm leading-6 text-content-soft">仅限当前标签页。请在关闭标签页或退出账号前提交，换设备不能接续。</p>}
+        <p className="text-sm leading-6 text-content-soft">
+          {!warning && drill ? <>今天在这个标签页里刷新或返回，可以继续填写。点保存后才会记入学习记录。
+            {drill === "paper" && "想改天接着练，请选「还没做完」或「待复盘」并保存进度。"}</> : detail}
+        </p>
+        {!warning && <p className="text-sm leading-6 text-content-soft">仅限当前标签页。请在关闭标签页或退出账号前{drill ? "保存" : "提交"}，换设备不能接续。</p>}
         <Button block onClick={() => setOpen(false)}>继续作答</Button>
       </div>
     </StudyDialog>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FileText, FolderOpen } from "lucide-react";
 import { audioLabel, COURSE_GUIDES, type CourseTrack } from "@/domain/course-guide";
 import type { ListeningCue } from "@/domain/drill-work";
@@ -50,13 +50,17 @@ type AudioProps = { previous?: ListeningCue; onAudio: (value: ListeningCue) => v
 
 function Recording({ file, set, previous, onAudio }: AudioProps & { file: File; set: number }) {
   const player = useRef<HTMLAudioElement>(null);
-  const seekTo = previous?.set === set && !previous.ended ? previous.seconds : 0;
+  // Read the latest saved position once, when the selected file is ready. Playback updates
+  // should never recreate the audio source or seek the player back to an earlier second.
+  const startPosition = useEffectEvent(() => previous?.set === set && !previous.ended ? previous.seconds : 0);
+  const report = useEffectEvent(onAudio);
   useEffect(() => {
     const element = player.current;
     if (!element) return;
     let started = false;
     let last = -1;
     function restore() {
+      const seekTo = startPosition();
       if (element && seekTo > 0 && seekTo < element.duration) element.currentTime = seekTo;
     }
     function record() {
@@ -64,7 +68,7 @@ function Recording({ file, set, previous, onAudio }: AudioProps & { file: File; 
       const seconds = Math.floor(element.currentTime);
       if (seconds > 7200 || (last === seconds && !element.ended)) return;
       last = seconds;
-      onAudio({ set, seconds, ended: element.ended });
+      report({ set, seconds, ended: element.ended });
     }
     function play() {
       started = true;
@@ -85,14 +89,15 @@ function Recording({ file, set, previous, onAudio }: AudioProps & { file: File; 
       element.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-  }, [file, set, seekTo, onAudio]);
+  }, [file, set]);
   return <audio controls preload="metadata" ref={player} className="my-2 h-11 w-full" aria-label="本套听力录音" />;
 }
 
 export function LocalHandouts({ track, previous, onAudio }: AudioProps & { track: CourseTrack }) {
   const guide = COURSE_GUIDES[track];
   const [local, setLocal] = useState(() => selection);
-  const [set, chooseSet] = useState(previous?.set ?? 1);
+  const [choice, chooseSet] = useState<number>();
+  const set = choice ?? previous?.set ?? 1;
   const [audio, key] = listeningPaths(set);
   const recording = local?.get(audio);
   const answers = local?.get(key);

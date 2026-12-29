@@ -2,7 +2,7 @@ import { taskLabel } from "@/components/task-label";
 import { MaintenancePanel } from "@/components/maintenance-panel";
 import { PaperTip, RecallLink } from "@/components/learning-brief";
 import { getMaintenanceView } from "@/services/maintenance";
-import { getRecallSummary } from "@/services/drill-reminders";
+import { getReviewLibrary, noteScheduleLabel, summarizeRecallNotes } from "@/services/drill-reminders";
 import { getPaperGuidance } from "@/services/paper-practice";
 import { CoachPick } from "@/components/coach-pick";
 import { coachHome } from "@/services/coach";
@@ -72,7 +72,10 @@ export default async function TodayPage() {
     : null;
 
   const showBrief = !restDay && !view.cyclePause && view.nextTask?.task.contentRef?.contentId !== "mock";
-  const recall = showBrief ? getRecallSummary(repos, state.profile.id, today) : null;
+  const notes = showBrief || view.tasks.some(item => item.task.contentRef?.notePlan)
+    ? getReviewLibrary(repos, state.profile.id, today) : [];
+  const schedules = new Map(notes.filter(note => note.date === today).map(note => [note.id, noteScheduleLabel(note, today)]));
+  const recall = showBrief ? summarizeRecallNotes(notes, today) : null;
   const showExtra = showBrief && view.availableMinutes - view.completedMinutes >= 3;
   const tip = showExtra && !recall?.due ? getPaperGuidance(repos, state.profile.id, today) : null;
   const allowTimeChange = !lunarNewYear && !view.cyclePause;
@@ -145,7 +148,7 @@ export default async function TodayPage() {
             <Notice key={warning} tone="warn">{warning}</Notice>
           )) : null}
           {recall?.due ? <RecallLink summary={recall} /> : null}
-          {view.tasks.length > 0 ? <DailyTasks view={view} /> : null}
+          {view.tasks.length > 0 ? <DailyTasks view={view} schedules={schedules} /> : null}
           {!cycle && !restDay && <StartPlan />}
           {cycle || restDay ? <StudyCycleSummary cycle={cycle} resting={restDay} /> : null}
           {tip ? <PaperTip tip={tip} /> : showExtra && !recall?.due ? (
@@ -170,7 +173,7 @@ function StartPlan() {
   );
 }
 
-function DailyTasks({ view }: { view: TodayView }) {
+function DailyTasks({ view, schedules }: { view: TodayView; schedules: Map<string, string> }) {
   const earlier = view.tasks.filter(t => t.task.contentRef?.resume && !t.waitingToResume);
   const visible = view.tasks.filter(t => !t.task.contentRef?.resume || t.waitingToResume);
   return (
@@ -200,6 +203,7 @@ function DailyTasks({ view }: { view: TodayView }) {
         tasks={visible.map((item) => ({
           id: item.task.id,
           title: item.displayTitle,
+          schedule: schedules.get(item.task.id),
           rationale: item.task.rationale,
           carryover: item.task.title.startsWith("补做：") || Boolean(item.task.contentRef?.continuation),
           drillId: item.task.kind === "guided_drill" ? item.task.contentRef?.contentId : undefined,

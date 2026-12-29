@@ -353,6 +353,64 @@
 .study-clock :focus-visible { outline-color: #ffe0af; }
 .compact-clock { border-radius: 15px; padding: 6px 8px 6px 16px; --color-warn: #ffe0af; }
 .compact-clock > button { padding-inline: 12px; border-radius: 10px; gap: 7px; }
+/* Paper practice shares one clock between the material and the reflection form. */
+.guided-paper { max-width: 44rem; }
+.drill-pace { margin-top: .75rem; }
+.drill-pace-label, .drill-pace-parts { display: none; }
+@media (max-width: 767px) {
+  .paper-reflection :is(input, textarea, select) { font-size: 1rem; scroll-margin-block: 6rem; }
+  .guided-paper { gap: .75rem; }
+}
+@media (max-width: 959px) {
+  .guided-paper .study-clock[data-recording] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 .75rem;
+    padding: .5rem .75rem;
+  }
+  .study-clock[data-recording] > div:first-child { flex: 1; }
+  .study-clock[data-recording] .drill-info { margin-top: 0; }
+  .study-clock[data-recording] .drill-pace { display: none; }
+  .study-clock[data-recording] .drill-info p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .study-clock[data-recording] [role=timer] { font-size: 1.25rem; }
+  .study-clock[data-recording] .drill-elapsed { gap: .25rem; }
+  .study-clock[data-recording] .drill-target { display: none; }
+}
+@media (max-width: 374px) {
+  .study-clock[data-recording] .drill-elapsed > svg { display: none; }
+}
+@media (min-width: 960px) {
+  .guided-paper {
+    display: grid;
+    grid-template-columns: minmax(19rem, 35%) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.25rem;
+    max-width: 63rem;
+  }
+  .guided-paper > :is(div:first-child, h1) { grid-column: 1 / -1; }
+  .guided-paper h1 { font-size: 1.625rem; line-height: 1.35; }
+  .guided-paper .study-clock { top: 1.5rem; padding: 1.25rem; }
+  .guided-paper .drill-target { display: none; }
+  .guided-paper .drill-pace { margin: 1.5rem 0 1rem; }
+  .drill-pace-label { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .625rem; font-size: .875rem; }
+  .drill-pace-label .tabular { font-size: 1.125rem; color: #ffe1b4; font-weight: 600; }
+  .drill-pace-parts { display: grid; gap: .75rem; margin-top: 1.125rem; }
+  .drill-pace-parts li { display: flex; align-items: center; gap: .5rem; color: #d1e5dd; font-size: .875rem; }
+  .drill-pace-parts li[aria-current] { color: #ffdcab; font-weight: 600; }
+  .drill-pace-parts .tabular { margin-left: auto; }
+  .guided-paper .drill-info { flex-direction: column; align-items: stretch; border-top: 1px solid #ffffff30; padding-top: .7rem; }
+  .guided-paper .drill-info button { background: #ffffff13; border: 1px solid #ffffff38; border-radius: .625rem; color: #fffdf6; }
+  .guided-paper .drill-info button:hover { background: #ffffff20; text-decoration: none; }
+  .guided-paper .drill-panel > section { padding: 1.5rem; }
+}
+
 .progress-overview {
   display: flex;
   flex-direction: column;

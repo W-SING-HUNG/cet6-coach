@@ -206,6 +206,16 @@ export function summarizeRecallNotes(library: RecallNote[], today: string) {
   };
 }
 
+/** Auto-selected notes can change until the end of the day. Always describe the current queue. */
+export function noteScheduleLabel(note: RecallNote, today: string) {
+  if (note.journal) return "已存档 · 未排入复习";
+  if (note.retained) return "已通过间隔复测";
+  if (note.verified) return "已通过换题验证";
+  if (note.complete || !note.dueOn) return "已完成三轮核对";
+  const when = note.dueOn === today ? "今天" : note.dueOn === addDays(today, 1) ? "明天" : formatDisplayDate(note.dueOn);
+  return `第 ${note.round} 轮复习 · ${when}到期`;
+}
+
 /** 整卷成绩与复习进度分开保存，寒假和开学共用减量条件。 */
 export function recallHold(summary: Pick<ReturnType<typeof summarizeRecallNotes>, "overdue" | "retrying" | "due">) {
   if (summary.overdue) return `还有 ${summary.overdue} 条逾期笔记。先分批独立复做并核对，再判断能否减量。`;
