@@ -24,7 +24,9 @@ export function CourseReference({ track, progress, minutes, video, onVideo, onAu
   const offset = mark && !mark.watched ? mark.seconds : previous?.watched ? 0 : previous?.seconds ?? 0;
   const audio = resumeAudio ?? progress.audio;
   return (
-    <details className="group/course mt-4 border-t border-edge pt-1">
+    <details className="group/course mt-4 border-t border-edge pt-1" onToggle={event => {
+      if (!event.currentTarget.open) event.currentTarget.querySelector("audio")?.pause();
+    }}>
       <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 font-medium text-content">
         <LibraryBig aria-hidden className="size-4 shrink-0 text-accent" />
         <span className="text-sm">瑞斯拜 · 讲义与视频</span>
