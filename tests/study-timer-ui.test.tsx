@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useStudyTimer } from "@/components/study-timer";
+import { pausePracticeForRest, useStudyTimer } from "@/components/study-timer";
 
 describe("浏览器计时", () => {
   beforeEach(() => {
@@ -13,6 +13,17 @@ describe("浏览器计时", () => {
     localStorage.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it.each(["exercise", "drill"] as const)("休息时只暂停本次收起的 %s 计时，保留已用的时间", async mode => {
+    const timer = renderHook(() => useStudyTimer("started", mode, true));
+    await act(async () => vi.advanceTimersByTimeAsync(18000));
+    await act(async () => pausePracticeForRest(["different"]));
+    expect(timer.result.current.running).toBe(true);
+    await act(async () => pausePracticeForRest(["started"]));
+    await act(async () => vi.advanceTimersByTimeAsync(20000));
+    expect(timer.result.current.running).toBe(false);
+    expect(timer.result.current.elapsed()).toBe(18);
   });
 
   it("刷新时续接阅读，关掉页面前已暂停的任务刷新后仍暂停", async () => {

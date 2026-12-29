@@ -10,7 +10,7 @@ import { Notice } from "@/components/ui/states";
 import { Input } from "@/components/ui/field";
 import { StudySlider } from "@/components/ui/study-slider";
 import { Button } from "@/components/ui/button";
-import { activeGuidedClock, pauseDrillForRest } from "@/components/study-timer";
+import { activePracticeClock, pausePracticeForRest } from "@/components/study-timer";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { useValueMotion } from "@/components/ui/study-motion";
@@ -39,7 +39,7 @@ export function TimeAdjuster({
   isShortDay: boolean;
   plannedMinutes: number;
   completedMinutes: number;
-  started?: { id: string; title: string; minutes: number }[];
+  started?: { id: string; title: string; minutes: number; canResumeLater?: boolean }[];
 }) {
   const router = useRouter();
   // The rest-day panel already has its own disclosure.
@@ -73,7 +73,7 @@ export function TimeAdjuster({
         if (!preview) return "先收起未提交的练习，今天恢复时间后可以继续。";
         const free = preview - completedMinutes - reservedMinutes;
         return free > 0 ? `保留已开始的练习，另可安排 ${minutesLabel(free)}。` :
-          "保留已开始的练习，不加新任务。时间不够可以先保存进度。";
+          "保留已开始的练习，不加新任务。今天可分次完成。";
       }
       return preview > completedMinutes
         ? `调整后最多还可安排 ${minutesLabel(preview - completedMinutes)}。`
@@ -97,7 +97,7 @@ export function TimeAdjuster({
     if (pending) return;
     const endingDay = minutes !== undefined && (minutes ?? regularMinutes) === 0;
     if (endingDay && started.length) {
-      const live = activeGuidedClock();
+      const live = activePracticeClock();
       const liveMock = live?.mode === "mock" && started.some(task => task.id === live.id) ? live.id : undefined;
       if (!confirmed || liveMock) return setRest({ minutes, liveMock });
     }
@@ -115,7 +115,7 @@ export function TimeAdjuster({
         if (!result.ok) {
           setError(result.error);
         } else {
-          if (endingDay && started.length) await pauseDrillForRest(started.map(task => task.id));
+          if (endingDay && started.length) await pausePracticeForRest(started.map(task => task.id));
           setNotice(minutes === undefined ? "已重新安排今天的任务。" : "已更新今天的计划。");
         }
       } catch {
@@ -134,13 +134,15 @@ export function TimeAdjuster({
           </StudyDialogTitle>
           <p className="text-sm leading-relaxed text-content-soft">
             {rest?.liveMock ? "模考需要连续计时。请先回到模考登记用时，或关闭此窗口，选择「放弃计时」。" :
-              "休息会暂停分项计时，未提交的内容不会计入学习记录。今天恢复时间后可以继续。要改天再练，请先回到练习保存进度。"}
+              <>休息会暂停练习计时，未提交的内容不会计入学习记录。今天恢复时间后，可在这个标签页继续。
+                {started.some(task => task.canResumeLater) && "纸质练习想改天接着做，请先保存进度。"}
+              </>}
           </p>
           <div className="divide-y divide-edge rounded-md border border-edge px-3">
             {started.filter(item => !rest?.liveMock || item.id === rest.liveMock).map(item =>
               <Link key={item.id} href={`/practice/${encodeURIComponent(item.id)}`} prefetch={false}
                 className="flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-accent hover:underline">
-                <span>{item.title}</span><span className="shrink-0">{rest?.liveMock ? "回到模考" : "去保存"} →</span>
+                <span>{item.title}</span><span className="shrink-0">{rest?.liveMock ? "回到模考" : item.canResumeLater ? "去保存" : "继续练习"} →</span>
               </Link>)}
           </div>
           <div className="flex flex-wrap justify-end gap-2">

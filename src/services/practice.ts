@@ -213,8 +213,12 @@ export async function submitTask(
   const input = parsed.data;
 
   const task = repos.plan.getTask(input.taskId);
-  if (!task || repos.plan.getPlanById(task.planId)?.profileId !== profileId) {
-    return { ok: false, error: "任务不存在。请返回 Today 重新进入。" };
+  const plan = task && repos.plan.getPlanById(task.planId);
+  if (!task || !plan || plan.profileId !== profileId) {
+    return { ok: false, error: "任务不存在。请返回今日计划重新进入。" };
+  }
+  if (task.status === "in_progress" && !plan.availableMinutes) {
+    return { ok: false, error: "这项练习已暂停，请先回到今日计划恢复学习时间。" };
   }
   if (task.status === "completed") {
     return { ok: false, error: "这个任务已经完成了。" };

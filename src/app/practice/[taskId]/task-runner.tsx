@@ -1,6 +1,6 @@
 "use client";
 
-import { DraftIndicator, SubmittedDraft, useAnswerDraft } from "@/components/exercise/answer-draft";
+import { DraftIndicator, SubmittedDraft, useAnswerDraft, useTaskStart } from "@/components/exercise/answer-draft";
 import type { DraftIdentity } from "@/lib/answer-draft";
 import { decodeTaskDraft, type TaskDraft } from "./task-draft";
 import { ExerciseBar } from "@/components/exercise/workspace";
@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { useDraftGuard } from "@/components/ui/use-draft-guard";
 import { Textarea } from "@/components/ui/field";
 import { Notice, PendingState } from "@/components/ui/states";
-import { submitTaskAction } from "@/app/actions";
+import { startExerciseAction, submitTaskAction } from "@/app/actions";
 import { SKILL_LABELS, type Skill, type TaskPriority } from "@/domain/types";
 import { countEnglishWords, describeWordCount, type TextSelfCheck } from "@/domain/text-self-check";
 import type { VocabularyRecap } from "@/services/vocabulary-recap";
@@ -82,7 +82,6 @@ export function TaskRunner({
   }, raw => decodeTaskDraft(raw, content, dueItems));
   const { choices, text, flags, index, revealed, recallDrafts } = draft.value;
   const reviewed = useMemo(() => new Set(draft.value.reviewed), [draft.value.reviewed]);
-  const setText = (text: string) => draft.patch({ text });
 
   const feedbackRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -99,6 +98,14 @@ export function TaskRunner({
   const blocked = unavailableReason !== null || content.kind === "listening_pending" || content.kind === "unsupported";
   const width = alreadyDone || phase === "done" || blocked ? "mx-auto max-w-3xl" : widthClassFor(task.kind);
   const timer = useStudyTimer(task.id, "exercise", !blocked && !alreadyDone && phase !== "done");
+
+  const { markStarted, warning } = useTaskStart(!!identity && !blocked && task.status === "pending",
+    () => startExerciseAction(task.id, ...sessionArgs()), () => void timer.clear());
+  function edit(patch: Partial<TaskDraft>) {
+    draft.patch(patch);
+    markStarted();
+  }
+  const setText = (text: string) => edit({ text });
 
   const answeredCount = useMemo(() => {
     if (content.kind === "vocabulary") {
@@ -245,12 +252,13 @@ export function TaskRunner({
       {!timer.minutes && timer.other && <p role="status" className="bg-warn-soft p-3 text-center text-sm text-warn">
         {timer.other.mode === "mock" ? "请先结束模考，再开始本项。" : "另一项还在计时，请先切换到本项计时。"}
       </p>}
+      {warning}
       {timer.temporary && <p role="status" className="px-3 pt-2 text-center text-sm text-warn">计时只在当前页面有效</p>}
       {content.kind === "vocabulary" ? (
         <VocabularyExercise content={content} choices={choices} index={index} flags={flags}
           onMove={index => draft.patch({ index })}
-          onFlag={id => draft.patch({ flags: { ...flags, [id]: !flags[id] } })}
-          onChoose={(id, value) => draft.patch({ choices: { ...choices, [id]: value } })}
+          onFlag={id => edit({ flags: { ...flags, [id]: !flags[id] } })}
+          onChoose={(id, value) => edit({ choices: { ...choices, [id]: value } })}
           canSubmit={canSubmit} submit={handleSubmit} disabled={phase !== "answering"}
           busy={pending && phase === "submitting"} note={<>
             <p className="min-[800px]:hidden">目标 {task.estimatedMinutes} 分钟</p>{why}
@@ -282,13 +290,13 @@ export function TaskRunner({
           {content.kind === "review" ? (
             <ReviewExercise items={dueItems} reviewed={reviewed} words={recallDrafts}
               index={index} revealed={revealed} onMove={index => draft.patch({ index })}
-              onReveal={id => draft.patch({ revealed: [...revealed, id] })}
-              onWord={(id, word) => draft.patch({ recallDrafts: { ...recallDrafts, [id]: word } })}
+              onReveal={id => edit({ revealed: [...revealed, id] })}
+              onWord={(id, word) => edit({ recallDrafts: { ...recallDrafts, [id]: word } })}
               onToggle={id => {
                 const next = new Set(reviewed);
                 if (next.has(id)) next.delete(id);
                 else next.add(id);
-                draft.patch({ reviewed: [...next] });
+                edit({ reviewed: [...next] });
               }} disabled={phase !== "answering"} />
           ) : null}
 

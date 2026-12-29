@@ -228,6 +228,9 @@ test("寒假强化预约、改考期、四周阅读休息和整卷登记均能�
     await page.getByRole("button", { name: "暂停" }).click();
     await page.getByLabel("实际用时（分钟）").fill("20");
     await page.getByLabel("这次学到了什么，或哪里做错了？").fill("转折词出现后漏掉了结论");
+    await page.reload();
+    await expect(page.getByLabel("实际用时（分钟）")).toHaveValue("20");
+    await expect(page.getByLabel("这次学到了什么，或哪里做错了？")).toHaveValue("转折词出现后漏掉了结论");
     await page.getByLabel("下次怎么做？").fill("复听时专门记录转折后的第一句话");
     await page.getByRole("button", { name: "保存练习记录" }).click();
     await expect(page).toHaveURL(/\/today$/);

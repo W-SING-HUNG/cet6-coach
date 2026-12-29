@@ -28,7 +28,9 @@ export default async function PracticeTaskPage({ params }: { params: Promise<{ t
   if (!state.onboarded || !state.profile) redirect("/onboarding");
 
   const detail = getTaskDetail(repos, taskId);
-  if (!detail || repos.plan.getPlanById(detail.task.planId)?.profileId !== state.profile.id) notFound();
+  const plan = detail && repos.plan.getPlanById(detail.task.planId);
+  if (!detail || !plan || plan.profileId !== state.profile.id) notFound();
+  if (detail.task.status === "in_progress" && !plan.availableMinutes) redirect("/today");
 
   const profileId = state.profile.id;
   if (detail.task.kind === "guided_drill" || detail.task.contentRef?.contentType === "guided_drill") {

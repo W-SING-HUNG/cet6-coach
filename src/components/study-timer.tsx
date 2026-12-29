@@ -52,7 +52,11 @@ async function change(id: string, mode: ClockMode, command: ClockCommand, auto =
     return true;
   }
   // 多个标签页同时操作时串行读取和写回，避免两个时钟各自认领同一段时间。
-  if (navigator.locks?.request) return navigator.locks.request(key, write);
+  try {
+    if (navigator.locks?.request) return await navigator.locks.request(key, write);
+  } catch {
+    // Web Locks may be disabled in a storage-restricted browser.
+  }
   return write();
 }
 
@@ -122,14 +126,14 @@ export function TimerControl({ timer }: { timer: StudyTimer }) {
 }
 
 /** A paused drill keeps its elapsed time. A full mock must be ended explicitly. */
-export function activeGuidedClock() {
+export function activePracticeClock() {
   return readClocks(snapshot(), Date.now()).find(row =>
-    (row.mode === "drill" || row.mode === "mock") && row.since !== null);
+    (row.mode === "drill" || row.mode === "exercise" || row.mode === "mock") && row.since !== null);
 }
 
-export async function pauseDrillForRest(ids: readonly string[]) {
-  const clock = activeGuidedClock();
-  if (clock?.mode === "drill" && ids.includes(clock.id)) await change(clock.id, "drill", "pause");
+export async function pausePracticeForRest(ids: readonly string[]) {
+  const clock = activePracticeClock();
+  if (clock && clock.mode !== "mock" && ids.includes(clock.id)) await change(clock.id, clock.mode, "pause");
 }
 
 export function useRunningMock() {

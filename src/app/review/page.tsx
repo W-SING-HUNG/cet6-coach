@@ -157,7 +157,7 @@ export default async function ReviewPage({
                 ? `今天已排 ${assigned.size} / ${dueCount} 项 · 本组预计 ${deck.estimatedMinutes} 分钟`
                 : dueCount ? "到期题目留在队列，按每天可用的时间分组安排。" : "今天没有到期的专项练习。"}
               action={deck && assigned.size ? (
-                <StartLink href={`/practice/${encodeURIComponent(deck.id)}`} text={`开始本组复习 · ${assigned.size} 项`} />
+                <StartLink href={`/practice/${encodeURIComponent(deck.id)}`} text={`${deck.status === "in_progress" ? "继续" : "开始"}本组复习 · ${assigned.size} 项`} />
               ) : mode === "available" && dueCount ?
                 <Link href="/today" className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">查看今日计划</Link> : null} />
             {scheduled.length > 0 && <ReviewList label="专项复习清单" rows={scheduled} />}

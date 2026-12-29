@@ -12,7 +12,7 @@ import { DrillPace } from "./drill-pace";
 import { MockTimeline, mockStage } from "./mock-timeline";
 import { MockForm } from "@/app/plan/mock-log";
 import { Button } from "@/components/ui/button";
-import { DraftIndicator, SubmittedDraft, useAnswerDraft } from "@/components/exercise/answer-draft";
+import { DraftIndicator, SubmittedDraft, useAnswerDraft, useTaskStart } from "@/components/exercise/answer-draft";
 import type { DraftIdentity } from "@/lib/answer-draft";
 import { decodeDrillDraft, initialDrillDraft, type EditDrill } from "./drill-draft";
 import { PageHeader, Panel } from "@/components/ui/panel";
@@ -195,20 +195,8 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
   const [screen, setScreen] = useState<boolean>();
   const reviewing = screen ?? draft.value.reviewing;
   const [clockWarning, setClockWarning] = useState("");
-  const started = useRef(false);
-
-  // Manual recordings need the same protection as timed ones when today's budget changes.
-  function markStarted() {
-    if (task.status !== "pending" || started.current) return;
-    started.current = true;
-    startDrillClockAction(task.id, ...sessionArgs()).then(ok => {
-      if (!ok) void timer.clear();
-      setClockWarning(ok ? "" : "这项安排已变化，请先回到今日确认。");
-    }).catch(() => {
-      started.current = false;
-      setClockWarning("暂时无法同步练习状态，调整今天的时间前请先保存。");
-    });
-  }
+  const { markStarted, warning } = useTaskStart(task.status === "pending",
+    () => startDrillClockAction(task.id, ...sessionArgs()), () => void timer.clear());
   const edit: EditDrill = patch => {
     draft.patch({ reviewing, ...patch });
     if (identity) markStarted();
@@ -290,6 +278,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
               {reviewing ? "返回材料" : mock ? "直接登记" : draft.saved ? "继续记录" : timer.minutes ? "复盘或保存进度" : "直接记录"}
             </button>}
         </div>
+        {warning}
         {clockWarning && <Notice tone="warn">{clockWarning}</Notice>}
         {timer.temporary && <Notice tone="warn">浏览器未能保存计时，刷新前请记下用时。</Notice>}
         {timer.other && !blocked && <p className="text-xs text-content-soft">另一项还在计时，切换前会请你确认。</p>}

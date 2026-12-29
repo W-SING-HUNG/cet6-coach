@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FileCheck2, FileWarning, History } from "lucide-react";
 import { answerDraftStore, forgetAnswerDraft, type DraftIdentity, type DraftStatus } from "@/lib/answer-draft";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
@@ -10,6 +10,38 @@ export function useAnswerDraft<T>(identity: DraftIdentity | undefined, initial: 
   const [store] = useState(() => answerDraftStore(identity, initial, decode));
   const { status, value } = useSyncExternalStore(store.subscribe, store.snapshot, store.serverSnapshot);
   return { value, status, dirty: value !== store.serverSnapshot().value, patch: store.patch, finish: store.finish, saved: status === "stored" || status === "restored" };
+}
+
+/** A first edit reserves the assignment, never the answer. Typing and audio updates
+ * must not send another request while a save is pending or the connection is down. */
+export function useTaskStart(pending: boolean, reserve: () => Promise<boolean>, onUnavailable: () => void) {
+  const requested = useRef(false);
+  const [state, setState] = useState<"ready" | "failed" | "unavailable">("ready");
+
+  function markStarted() {
+    if (!pending || requested.current) return;
+    requested.current = true;
+    setState("ready");
+    reserve().then(ok => {
+      if (!ok) {
+        setState("unavailable");
+        onUnavailable();
+      }
+    }).catch(() => setState("failed"));
+  }
+
+  const warning = pending && state !== "ready" ? (
+    <p role="alert" className="flex flex-wrap items-center justify-center gap-x-3 rounded-sm bg-warn-soft px-3 py-2 text-sm leading-relaxed text-warn">
+      {state === "unavailable" ? "这项安排已变化，请先回到今日确认。" : <>
+        暂时无法同步练习状态，调整时间前请重试。
+        <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
+          requested.current = false;
+          markStarted();
+        }}>重新同步</button>
+      </>}
+    </p>
+  ) : null;
+  return { markStarted, warning };
 }
 
 /** Clear after a successful write even when the browser missed its reply. */

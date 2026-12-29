@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { VOCABULARY_SETS } from "@/content/practice-library";
 import { createTestDb } from "@/db/client";
 import type { TaskContentRef } from "@/domain/models";
@@ -6,6 +6,7 @@ import { nextWordInterval, scheduledReviewDeckRef, wordRecallGap } from "@/domai
 import { addDays, todayISO } from "@/lib/date";
 import { createSqliteRepositories } from "@/repositories/sqlite";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
+import { ensurePlan, getTodayView, setAvailableMinutes, startExercise } from "@/services/plan";
 import { getTaskReviewItems, submitTask } from "@/services/practice";
 
 function setupDeck(ref: (ids: string[]) => TaskContentRef, previousInterval?: number) {
@@ -147,4 +148,39 @@ describe("计划中的旧复习清单", () => {
     const corrupt = { ...task, contentRef: { contentType: "review_deck", contentId: "items:broken" } as const };
     expect(getTaskReviewItems(repos, profileId, corrupt, date)).toEqual([]);
   });
+});
+
+it("填写中的词汇复习在缩短、休息、恢复和加时后仍是同一组，其他到期项不会重复插入", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-18T09:30:00"));
+  try {
+    const { repos, profileId, date, items, task } = setupDeck(ids => scheduledReviewDeckRef(ids.slice(0, 2)), 1);
+    expect(startExercise(repos, "other", task.id)).toBe(false);
+    expect(startExercise(repos, profileId, "missing")).toBe(false);
+    expect(startExercise(repos, profileId, task.id)).toBe(true);
+    expect(startExercise(repos, profileId, task.id)).toBe(true);
+    for (const minutes of [5, 0, 90, 180]) {
+      expect(setAvailableMinutes(repos, profileId, minutes, date).ok).toBe(true);
+      const plan = ensurePlan(repos, profileId, date, { force: true });
+      const view = getTodayView(repos, profileId, date);
+      const reviews = plan.tasks.filter(row => row.kind === "review");
+      expect(reviews).toEqual([expect.objectContaining({ id: task.id, status: "in_progress", estimatedMinutes: 6 })]);
+      expect(getTaskReviewItems(repos, profileId, reviews[0], date)).toEqual(items.slice(0, 2));
+      expect(view.completedMinutes).toBe(0);
+      if (minutes) {
+        expect(view.nextTask?.task.id).toBe(task.id);
+        expect(view.plannedMinutes).toBeLessThanOrEqual(Math.max(6, minutes));
+      } else {
+        expect(view.nextTask).toBeNull();
+        expect(view.parkedCount).toBe(1);
+        expect(startExercise(repos, profileId, task.id)).toBe(false);
+        expect((await submitTask(repos, profileId, { taskId: task.id, reviewedItemIds: [items[0].id] })).ok).toBe(false);
+      }
+    }
+    expect((await submitTask(repos, profileId, { taskId: task.id, reviewedItemIds: [items[0].id] })).ok).toBe(true);
+    expect(startExercise(repos, profileId, task.id)).toBe(false);
+    expect(repos.review.getDueItems(profileId, date).map(item => item.id)).toEqual(items.slice(1).map(item => item.id));
+  } finally {
+    vi.useRealTimers();
+  }
 });

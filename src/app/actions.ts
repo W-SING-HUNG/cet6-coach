@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getWriteRepositories } from "@/lib/study-request";
 import { completeOnboarding, updateDisplayName, updateGoal, updatePreferences } from "@/services/onboarding";
 import { gradeSession, submitInitialDiagnostic } from "@/services/diagnostic";
-import { ensurePlan, setAvailableMinutes } from "@/services/plan";
+import { ensurePlan, setAvailableMinutes, startExercise } from "@/services/plan";
 import { submitTask, type SubmissionFeedback } from "@/services/practice";
 import {
   diagnosticSubmissionSchema,
@@ -136,6 +136,15 @@ export async function regeneratePlanAction(expectedDate: string, sourceSession?:
   ensurePlan(repos, profileId, expectedDate, { force: true });
   revalidateAll();
   return { ok: true, data: undefined };
+}
+
+export async function startExerciseAction(taskId: string, sourceSession?: string) {
+  const repos = await getWriteRepositories(sourceSession);
+  const profile = repos.learner.getProfile();
+  if (!profile || typeof taskId !== "string") return false;
+  const started = startExercise(repos, profile.id, taskId);
+  if (started) revalidatePath("/today");
+  return started;
 }
 
 export async function submitTaskAction(input: {

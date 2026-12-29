@@ -1,3 +1,4 @@
+import { isReviewDeckTask, REVIEW_MINUTES_PER_ITEM } from "@/domain/review-deck";
 import { taskLabel } from "@/components/task-label";
 import { MaintenancePanel } from "@/components/maintenance-panel";
 import { PaperTip, RecallLink } from "@/components/learning-brief";
@@ -236,8 +237,10 @@ function TodayTime({ view, intensive, embedded }: { view: TodayView; intensive: 
       intensive={intensive}
       availableMinutes={view.availableMinutes}
       regularMinutes={view.regularMinutes}
-      started={view.tasks.flatMap(({ task }) => task.status === "in_progress" && task.kind === "guided_drill"
-        ? [{ id: task.id, title: task.title, minutes: task.estimatedMinutes }]
+      started={view.tasks.flatMap(({ task }) => task.status === "in_progress"
+        ? [{ id: task.id, title: task.title, minutes: task.estimatedMinutes,
+            canResumeLater: task.kind === "guided_drill" && ["listening", "reading", "writing", "translation"].includes(task.contentRef?.contentId ?? ""),
+          }]
         : [])}
       isShortDay={view.isShortDay}
       plannedMinutes={view.plannedMinutes}
@@ -323,7 +326,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
       <DayMessage icon={Moon} title="今天休息">
         {view.cyclePause ? "今天没有必做任务，已完成的记录会保留。" : restMessage ?? REST_DETAILS[view.restReason]}
         {view.parkedCount > 0 && <span className="mt-2 block font-medium text-accent">
-          今天有 {view.parkedCount} 项未提交。今天恢复时间后可以继续，跨天前请保存进度。
+          有 {view.parkedCount} 项未提交。今天在这个标签页恢复时间后可以继续。
         </span>}
       </DayMessage>
     );
@@ -369,7 +372,18 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     : next.isRealPaperReading
       ? resuming ? "继续真题训练" : "开始真题训练"
       : resuming ? "继续练习" : "开始练习";
-  const instructions = next.task.kind === "guided_drill"
+  const remaining = Math.max(0, view.availableMinutes - view.completedMinutes);
+  const tight = next.task.status === "in_progress" && next.displayMinutes !== null && next.displayMinutes > remaining;
+  const batch = Math.floor(remaining / REVIEW_MINUTES_PER_ITEM);
+  const instructions = isReviewDeckTask(next.task)
+    ? tight
+      ? (batch ? `今天还剩 ${remaining} 分钟，先核对 ${batch} 项即可。` : "今天可以先保存已核对的项目。") + "其余留在复习队列。"
+      : "先回忆，再核对。只勾选已完成的项目，其余会留在复习队列。"
+    : tight && guidedSkill
+      ? remaining ? `今天还剩 ${remaining} 分钟，选一小段接着练。结束前保存停点。` : "今天的时间已经用完，可以先保存停点。"
+    : tight && !mock
+      ? "保留了这项练习。今天可以分次做，在这个标签页继续。"
+    : next.task.kind === "guided_drill"
     ? mock
       ? "备好整套新卷和配套音频，严格计时。做完再核对答案，记录成绩。"
       : next.task.rationale
@@ -393,7 +407,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
             <Play className="size-3 fill-current" aria-hidden />下一步
           </p>
           {next.displayMinutes !== null && !title.includes(minutesLabel(next.displayMinutes)) ? (
-            <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />约 {minutesLabel(next.displayMinutes)}</span>
+            <span className="inline-flex items-center gap-1.5"><Clock className="size-4" aria-hidden />{tight ? "原计划 " : "约 "}{minutesLabel(next.displayMinutes)}</span>
           ) : null}
           {next.candidate ? <span>{next.candidate.questionCount} 题</span> : null}
           {next.task.kind === "guided_drill" && !mock ? (
@@ -409,11 +423,11 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
           {title}
         </h2>
       </div>
-      {guidedSkill && <p className="mt-2 text-sm font-medium text-accent">
+      {guidedSkill && !tight && <p className="mt-2 text-sm font-medium text-accent">
         {splitLabel(next.task.estimatedMinutes, continuation?.stage === "review")}
       </p>}
       <p className="mt-2 max-w-xl text-sm leading-relaxed text-content-soft [overflow-wrap:anywhere]">{instructions}</p>
-      {guidedSkill && <p className="mt-2 text-[13px] leading-relaxed text-content-soft">准备纸质卷或瑞斯拜讲义。中途可保存停点。</p>}
+      {guidedSkill && !tight && <p className="mt-2 text-[13px] leading-relaxed text-content-soft">准备纸质卷或瑞斯拜讲义。中途可保存停点。</p>}
       <Link
         href={plannedTaskHref(next)}
         className="group coach-button mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-sm bg-accent px-6 text-[15px] font-medium text-surface-raised transition-colors hover:bg-accent-hover sm:w-auto sm:min-w-36"

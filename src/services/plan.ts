@@ -599,8 +599,8 @@ function intensiveDay(
   const calendar = cycleCalendar(repos, cycle, today, preferences, minutes);
   const results = repos.studyCycles.listMocks(cycle.profileId).filter((mock) =>
     mock.cycleId === cycle.id && mock.date <= today && mock.date <= cycle.endOn);
-  const mock = mockSchedule(calendar, today, results, used + reservedDrillMinutes(started, true), targetScore).find((slot) => slot.date === today && !slot.recorded);
-  const budget = minutes - used - reservedDrillMinutes(started);
+  const mock = mockSchedule(calendar, today, results, used + reservedMinutes(started, true), targetScore).find((slot) => slot.date === today && !slot.recorded);
+  const budget = minutes - used - reservedMinutes(started);
   // 导入过的可训练阅读题仍走原有计时、逐题批改和错题队列。所有保留卷继续隔离。
   const candidate = !mock && budget > 0 && !results.some((row) => row.date === today)
     ? listReadingTargetCandidates(repos, cycle.profileId).find((item) =>
@@ -629,6 +629,7 @@ function cyclePauseOn(repos: Repositories, profileId: string, date: string): Tod
 /** 阶段检查先占一个完整大题的预算，其他任务仍使用日计划的时间分配规则。 */
 function dailyTraining(
   repos: Repositories, profileId: string, date: string, preferences: StudyPreferences, budget: number,
+  started: StudyTask[],
 ) {
   const cycle = repos.studyCycles.getLatest(profileId);
   const candidates = budget > 0 ? listReadingTargetCandidates(repos, profileId) : [];
@@ -668,9 +669,18 @@ function dailyTraining(
     }
   }
   const remaining = budget - (focus?.estimatedMinutes ?? 0);
-  const catalog = remaining > 0 ? getContentCatalog(repos, profileId, reading) : {};
+  const catalog: ContentCatalog = remaining > 0 ? getContentCatalog(repos, profileId, reading) : {};
+  // Both the catalog and unfinished work can contain the same prompt as an active draft.
+  const reserved = new Set(started.flatMap(task => task.contentRef && !isReviewDeckTask(task) && task.kind !== "guided_drill"
+    ? [task.contentRef.contentId] : []));
+  if (reserved.size) {
+    for (const skill of Object.keys(catalog) as Skill[]) {
+      catalog[skill] = catalog[skill]?.filter(option => !reserved.has(option.id));
+    }
+  }
   const outstanding = remaining > 0
-    ? repos.plan.getOutstandingCoreTasks(profileId, date, since).filter((task) => task.kind !== "review")
+    ? repos.plan.getOutstandingCoreTasks(profileId, date, since).filter(task =>
+        task.kind !== "review" && (!task.contentRef || !reserved.has(task.contentRef.contentId)))
     : [];
   // 本阶段留给后续检查的题，也不能通过旧计划的补做路径被提前占用。
   const eligible = new Set(reading.map((item) => item.refId));
@@ -687,19 +697,39 @@ export function completedPlanMinutes(repos: Repositories, profileId: string, pla
     task.status === "completed" ? sum + (effectiveMinutesOf(toTaskView(repos, profileId, task)) ?? 0) : sum, 0);
 }
 
-function startedDrills(plan: DailyPlan | null) {
-  return plan?.tasks.filter(task => task.status === "in_progress" && task.kind === "guided_drill" &&
-    task.contentRef?.contentType === "guided_drill") ?? [];
+function hasDraftContent(task: StudyTask) {
+  const type = task.contentRef?.contentType;
+  return isReviewDeckTask(task) || type === "vocabulary_set" || type === "translation_prompt" || type === "writing_prompt";
 }
 
-function reservedDrillMinutes(tasks: StudyTask[], excludeMock = false) {
+/** Reserve the existing assignment. The answer itself stays in the learner's tab. */
+export function startExercise(repos: Repositories, profileId: string, taskId: string) {
+  return repos.transaction(() => {
+    const date = todayISO();
+    const plan = repos.plan.getPlan(profileId, date);
+    if (!plan?.availableMinutes || cyclePauseOn(repos, profileId, date)) return false;
+    const task = plan.tasks.find(item => item.id === taskId);
+    if (!task || !hasDraftContent(task) || (task.status !== "pending" && task.status !== "in_progress")) return false;
+    if (isReviewDeckTask(task) ? !getTaskReviewItems(repos, profileId, task, date).length : !resolveContent(task.contentRef)) {
+      return false;
+    }
+    return task.status === "in_progress" || repos.plan.updateTaskStatus(taskId, "in_progress", null)?.status === "in_progress";
+  });
+}
+
+function startedAssignments(plan: DailyPlan | null, includeGuided = true) {
+  return plan?.tasks.filter(task => task.status === "in_progress" && (hasDraftContent(task) ||
+    (includeGuided && task.kind === "guided_drill" && task.contentRef?.contentType === "guided_drill"))) ?? [];
+}
+
+function reservedMinutes(tasks: StudyTask[], excludeMock = false) {
   return tasks.reduce((sum, task) =>
     excludeMock && task.contentRef?.contentId === "mock" ? sum : sum + task.estimatedMinutes, 0);
 }
 
 /** 已开始的分项也占用整卷所需的连续时间。正在计时的整卷本身不重复占位。 */
 export function minutesBeforeMock(repos: Repositories, profileId: string, plan: DailyPlan | null) {
-  return completedPlanMinutes(repos, profileId, plan) + reservedDrillMinutes(startedDrills(plan), true);
+  return completedPlanMinutes(repos, profileId, plan) + reservedMinutes(startedAssignments(plan), true);
 }
 
 /** 超时只压缩原清单，绝不把提前完成、刚做过的题或新的学科再塞进来。 */
@@ -796,8 +826,8 @@ export function ensurePlan(
     : existing?.todayMinutesOverride ?? preset ?? null;
   const availableMinutes = protectedRest ? 0 : override ?? availability.minutes;
   const paused = cyclePauseOn(repos, profileId, date);
-  // 只在同一天、本轮有效期内保留已开始的分项。临时休息时先收起，恢复时间后沿用任务号。
-  const started = intensive && !paused && !protectedRest ? startedDrills(existing) : [];
+  // 同一天保留答过的题组，强化练习还需处于有效阶段。临时休息时收起，恢复后沿用任务号。
+  const started = !paused && !protectedRest ? startedAssignments(existing, !!intensive) : [];
 
   if (existing && existing.availableMinutes === availableMinutes && !options?.force && options?.availableMinutes === undefined &&
       ((!paused && availableMinutes > 0) || ((paused || existing.availableMinutes === 0) &&
@@ -810,10 +840,10 @@ export function ensurePlan(
   const examDate = goal && !preferences.examCountdownPaused && goal.examDate >= date ? goal.examDate : null;
   const done = (existing?.tasks ?? []).filter((task) => task.status === "completed");
   const doneMinutes = completedPlanMinutes(repos, profileId, existing);
-  const occupied = doneMinutes + (availableMinutes > 0 ? reservedDrillMinutes(started) : 0);
+  const occupied = doneMinutes + (availableMinutes > 0 ? reservedMinutes(started) : 0);
   const budgetForNewWork = paused ? 0 : Math.max(0, availableMinutes - occupied);
   const { focus, remaining, catalog, representatives, duplicateAliases } =
-    dailyTraining(repos, profileId, date, preferences, intensive ? 0 : budgetForNewWork);
+    dailyTraining(repos, profileId, date, preferences, intensive ? 0 : budgetForNewWork, started);
   const canPlan = remaining > 0;
   const output = planDay({
     today: date,
@@ -821,10 +851,10 @@ export function ensurePlan(
     targetScore: goal?.targetScore ?? 550,
     availableMinutes: intensive ? budgetForNewWork : remaining,
     totalDailyMinutes: availableMinutes,
-    completedReviewMinutes: done.reduce((total, task) =>
+    completedReviewMinutes: [...done, ...started].reduce((total, task) =>
       total + (task.kind === "review" ? task.estimatedMinutes : 0), 0),
     profile,
-    dueReviewItems: budgetForNewWork ? repos.review.getDueItems(profileId, date) : [],
+    dueReviewItems: budgetForNewWork && !started.some(isReviewDeckTask) ? repos.review.getDueItems(profileId, date) : [],
     readingRetestIds: budgetForNewWork ? listReadingRetests(repos, profileId, date).due.map((item) => item.id) : [],
     outstandingTasks: representatives,
     recentCompletedSkills: canPlan ? repos.records.getRecentlyPractisedSkills(profileId, addDays(date, -6)) : [],
@@ -1019,7 +1049,7 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
 
   const remainingMinutes = plan.availableMinutes - completedMinutes;
   if (plan.availableMinutes > 0 && plannedMinutes > plan.availableMinutes && activeTasks.some(v => v.task.status === "in_progress")) {
-    warnings.push("已保留进行中的练习。今天时间不够，可以先保存进度，之后再继续。");
+    warnings.push("已保留进行中的练习，今天不加新任务。可以按实际时间分次完成。");
   } else if (plan.availableMinutes > 0 && remainingMinutes < 5 && activeTasks.length > 0) {
     warnings.push("今天的计划时间已经用满，剩余任务可以顺延到明天。");
   }

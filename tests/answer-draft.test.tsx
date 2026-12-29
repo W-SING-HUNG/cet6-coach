@@ -3,14 +3,14 @@ import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { submitDiagnosticAction } from "@/app/actions";
+import { startExerciseAction, submitDiagnosticAction } from "@/app/actions";
 import { DiagnosticRunner } from "@/app/diagnostic/diagnostic-runner";
 import { TaskRunner } from "@/app/practice/[taskId]/task-runner";
 import { decodeTaskDraft } from "@/app/practice/[taskId]/task-draft";
 import { answerDraftStore, clearAnswerDrafts } from "@/lib/answer-draft";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-vi.mock("@/app/actions", () => ({ submitTaskAction: vi.fn(), submitDiagnosticAction: vi.fn() }));
+vi.mock("@/app/actions", () => ({ startExerciseAction: vi.fn().mockResolvedValue(true), submitTaskAction: vi.fn(), submitDiagnosticAction: vi.fn() }));
 
 afterEach(() => {
   cleanup();
@@ -130,11 +130,13 @@ it("复习刷新后保留已揭晓状态和原词，不缓存参考答案", asyn
   const show = () => render(<TaskRunner task={task} content={review} dueItems={items} unavailableReason={null} identity={identity} />);
   const page = show();
   await user.click(button("下一项"));
+  expect(startExerciseAction).not.toHaveBeenCalled();
   fireEvent.change(field(), { target: { value: "open" } });
   await user.click(button("核对答案"));
   await user.click(screen.getByRole("checkbox"));
   const key = sessionStorage.key(0)!;
   const raw = sessionStorage.getItem(key)!;
+  expect(startExerciseAction).toHaveBeenCalledExactlyOnceWith(task.id);
   expect(raw).not.toMatch(/Please|close|把门关上/);
   page.unmount();
   show();
@@ -148,4 +150,17 @@ it("复习刷新后保留已揭晓状态和原词，不缓存参考答案", asyn
   expect(decodeTaskDraft({ ...value, reviewed: ["term1", "term1"] }, review, items)).toBeNull();
   expect(decodeTaskDraft({ ...value, choices: { unexpected: "x" } }, review, items)).toBeNull();
   expect(decodeTaskDraft({ ...value, recallDrafts: { term1: "x".repeat(81) } }, review, items)).toBeNull();
+});
+
+it("失去连接时修改原词不重复请求，主动重试只同步任务号", async () => {
+  const user = userEvent.setup();
+  vi.mocked(startExerciseAction).mockRejectedValueOnce(new Error("offline"));
+  render(<TaskRunner task={task} content={review} dueItems={items} unavailableReason={null} identity={identity} />);
+  await user.type(field(), "close");
+  expect(startExerciseAction).toHaveBeenCalledExactlyOnceWith(task.id);
+  expect(screen.getByRole("alert").textContent).toContain("暂时无法同步");
+  await user.click(button("重新同步"));
+  expect(startExerciseAction).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(field().value).toBe("close");
 });
