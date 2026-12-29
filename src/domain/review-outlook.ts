@@ -4,7 +4,7 @@ import type { CoachPhase } from "./coach";
 type Dated = { dueOn: string };
 type Source = "notes" | "reading" | "lessons" | "exercises";
 type Schedule = {
-  notes: readonly { dueOn: string | null; journal?: boolean; complete: boolean }[];
+  notes: readonly { dueOn: string | null; journal?: boolean; restGrace?: boolean; complete: boolean }[];
   reading: { due: readonly Dated[]; upcoming: readonly Dated[] };
   lessons: readonly { phase: CoachPhase; state?: { dueOn: string | null } }[];
   exercises: readonly Dated[];
@@ -17,9 +17,9 @@ export function reviewOutlook(today: string, schedule: Schedule) {
   }));
   const byDate = new Map(days.map(day => [day.date, day]));
   const summary: { overdue: number; nextDate: string | null } = { overdue: 0, nextDate: null };
-  function mark(source: Source, date?: string | null) {
+  function mark(source: Source, date?: string | null, deferred = false) {
     if (!date) return;
-    if (date < today) summary.overdue++;
+    if (date < today && !deferred) summary.overdue++;
     if (date > today && (!summary.nextDate || date < summary.nextDate)) summary.nextDate = date;
     const day = date <= today ? days[0] : byDate.get(date);
     if (day) {
@@ -27,7 +27,7 @@ export function reviewOutlook(today: string, schedule: Schedule) {
       day.total++;
     }
   }
-  for (const item of schedule.notes) if (!item.journal && !item.complete) mark("notes", item.dueOn);
+  for (const item of schedule.notes) if (!item.journal && !item.complete) mark("notes", item.dueOn, item.restGrace);
   for (const item of schedule.reading.due) mark("reading", item.dueOn);
   for (const item of schedule.reading.upcoming) mark("reading", item.dueOn);
   for (const item of schedule.lessons) {

@@ -8,6 +8,7 @@ import { createSqliteRepositories } from "@/repositories/sqlite";
 import { drillReminders, submitGuidedDrill } from "@/services/guided-drill";
 import { completeOnboarding, DEFAULT_ONBOARDING } from "@/services/onboarding";
 import { ensurePlan, setAvailableMinutes } from "@/services/plan";
+import { getReviewQueue } from "@/services/review-queue";
 import { submitTask } from "@/services/practice";
 
 const startOn = "2027-01-18";
@@ -73,6 +74,12 @@ describe("寒假闭卷回忆按实际核对进度补排", () => {
     using db = createTestDb();
     const { repos, profileId, write, day, notes, save } = setup(db);
     const [first, second] = write("2027-02-04", 2);
+    const { previews } = getReviewQueue(repos, profileId, "2027-02-04");
+    expect(previews["2027-02-05"].mode).toBe("rest");
+    expect(previews["2027-02-06"].mode).toBe("locked");
+    expect(previews["2027-02-07"].mode).toBe("rest");
+    expect(previews["2027-02-08"].mode).toBe("available");
+    expect(repos.plan.getPlan(profileId, "2027-02-06")).toBeNull();
     for (const date of ["2027-02-05", "2027-02-06", "2027-02-07"]) {
       visit(date);
       expect(ensurePlan(repos, profileId, date).tasks).toEqual([]);
@@ -85,10 +92,22 @@ describe("寒假闭卷回忆按实际核对进度补排", () => {
     const tasks = day(date);
     const review = tasks.find((task) => task.kind === "review")!;
     const recall = tasks.find((task) => task.contentRef?.contentId === "recall")!;
+    const queue = getReviewQueue(repos, profileId, date);
+    expect(queue.schedule.days[0]).toMatchObject({ notes: 2, exercises: 1, total: 3 });
+    expect(queue.schedule.overdue).toBe(0);
+    expect(queue.recall?.id).toBe(recall.id);
+    expect(queue.reminders.map(note => note.id)).toEqual([first, second]);
+    expect(queue.deck?.id).toBe(review.id);
+    expect([...queue.assigned]).toEqual([item.id]);
     expect(tasks.reduce((sum, task) => sum + task.estimatedMinutes, 0)).toBeLessThanOrEqual(60);
     expect((await submitTask(repos, profileId, { taskId: review.id, reviewedItemIds: [item.id] })).ok).toBe(true);
     expect(notes(date)).toMatchObject([{ id: first, round: 1, overdue: false }, { id: second, round: 1, overdue: false }]);
     expect(save(recall.id, [first])).toEqual({ ok: true });
+    const after = getReviewQueue(repos, profileId, date);
+    expect(after.schedule.days[0]).toMatchObject({ notes: 1, exercises: 0, total: 1 });
+    expect(after.recall).toBeUndefined();
+    expect(after.deck).toBeUndefined();
+    expect(after.assigned.size).toBe(0);
     expect(day(date, 90).filter((task) => task.contentRef?.contentId === "recall")).toMatchObject([
       { status: "completed", contentRef: { recalledTaskIds: [first] } },
     ]);

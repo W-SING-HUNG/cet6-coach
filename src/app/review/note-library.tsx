@@ -1,10 +1,12 @@
 "use client";
 
 import { sessionArgs } from "@/lib/study-session";
-import { useState, useTransition } from "react";
-import { ChevronDown, NotebookPen } from "lucide-react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
+import { ChevronDown, NotebookPen, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea, ToggleChip } from "@/components/ui/field";
+import { QueuePager } from "./review-list";
+import { useValueMotion } from "@/components/ui/study-motion";
 import { Panel } from "@/components/ui/panel";
 import { formatDisplayDate, relativeDay } from "@/lib/date";
 import type { RecallNote } from "@/services/drill-reminders";
@@ -13,30 +15,51 @@ import { addToReviewAction, saveNoteCheckAction } from "./note-actions";
 
 type Entry = Omit<RecallNote, "paperPractice"> & { checkOn: string | null };
 type Mode = "available" | "rest" | "locked";
-const filters = { due: "待复习", upcoming: "未到期", complete: "已核对", transfer: "换题验证", journal: "练习存档" };
+const filters = { due: "待复习", upcoming: "未到期", complete: "已核对", transfer: "换题验证", journal: "练习存档", all: "全部笔记" };
 const outcomes = { checked: "课内核对", missed: "没想起来", recalled: "独立复现", transfer: "新题做对" };
-const batch = 6;
+const batch = 4;
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+type CheckDraft = { paper?: string; question?: string; evidence?: string; outcome?: CheckInput["outcome"] };
+type Filter = keyof typeof filters;
 
 function canVerify(item: Entry, today: string) {
   return item.complete ? !!item.checkOn && item.checkOn <= today :
     item.round === 3 && !!item.dueOn && item.dueOn <= today;
 }
 
-export function NoteLibrary({ notes, today, mode }: { notes: Entry[]; today: string; mode: Mode }) {
+export function NoteLibrary({ notes, today, mode, initialId, action }: {
+  notes: Entry[]; today: string; mode: Mode; initialId?: string; action?: ReactNode;
+}) {
   const groups = {
+    all: notes,
     journal: notes.filter(note => note.journal),
     due: notes.filter(note => note.dueOn && note.dueOn <= today),
     upcoming: notes.filter(note => note.dueOn && note.dueOn > today),
     complete: notes.filter(note => note.complete),
     transfer: notes.filter(note => canVerify(note, today)),
   };
-  const [filter, setFilter] = useState<keyof typeof filters>(
-    groups.due.length ? "due" : groups.transfer.length ? "transfer" : groups.upcoming.length ? "upcoming" : groups.complete.length ? "complete" : groups.journal.length ? "journal" : "due",
-  );
+  const preferred: Filter[] = ["due", "transfer", "upcoming", "complete", "journal"];
+  const [filter, setFilter] = useState<Filter>(() =>
+    preferred.find(key => groups[key].some(item => item.id === initialId)) ??
+    preferred.find(key => groups[key].length) ?? "due");
   const [query, setQuery] = useState("");
-  const [limit, setLimit] = useState(batch);
+  const [requested, setPage] = useState(0);
   const [message, setMessage] = useState("");
-  const shown = groups[filter].filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const [drafts, setDrafts] = useState<Record<string, CheckDraft>>({});
+  const needle = normalize(query);
+  const matches = (item: Entry) => !needle || normalize(item.title).includes(needle);
+  const shown = groups[filter].filter(matches);
+  const selected = shown.findIndex(item => item.id === initialId);
+  if (selected > 0) shown.unshift(...shown.splice(selected, 1));
+  const totalMatches = needle && filter !== "all" ? notes.filter(matches).length : 0;
+  const page = Math.min(requested, Math.max(0, Math.ceil(shown.length / batch) - 1));
+  const region = useRef<HTMLDivElement>(null);
+  const list = useValueMotion<HTMLUListElement>(`${filter}-${page}`);
+  function choose(key: Filter) {
+    setFilter(key);
+    setPage(0);
+    setMessage("");
+  }
   const verified = notes.filter(item => item.verified).length;
   const retained = notes.filter(item => item.retained).length;
 
@@ -46,11 +69,7 @@ export function NoteLibrary({ notes, today, mode }: { notes: Entry[]; today: str
         <h2 id="note-heading" className="flex items-center gap-2 text-lg font-semibold">
           <NotebookPen aria-hidden className="size-5 text-accent" />复习笔记
         </h2>
-        {notes.length > 0 && (
-          <p className="tabular text-[13px] text-content-soft">
-            复习 {notes.length - groups.journal.length} 条 · 新题自测通过 {verified} · 其中间隔复测通过 {retained}
-          </p>
-        )}
+        {action}
       </div>
       {notes.length === 0 ? (
         <p className="mt-2 text-sm text-content-soft">完成强化训练后，笔记会留在这里。第二天就能开始第一轮回忆。</p>
@@ -61,19 +80,29 @@ export function NoteLibrary({ notes, today, mode }: { notes: Entry[]; today: str
               mode === "rest" ? "今天休息，不用补课。想主动加练时，可以展开笔记核对。" :
                 "先遮住答案，复述错因和下次做法，再展开核对。和「今日」里的回忆练习共享进度。"}
           </p>
-          <div className="my-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-label="筛选复习笔记">
-            {(Object.keys(filters) as (keyof typeof filters)[]).map(key => (
-              <ToggleChip key={key} active={key === filter} className={key === "journal" ? "col-span-2 min-h-11" : "min-h-11"} onClick={() => {
-                setFilter(key); setLimit(batch); setQuery(""); setMessage("");
-              }}>
-                {filters[key]} <span className="ml-1 tabular">{groups[key].length}</span>
-              </ToggleChip>
-            ))}
+          <div className="my-3 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2 sm:flex sm:max-w-xl">
+            <label className="relative">
+              <span className="sr-only">筛选复习笔记</span>
+              <select className="coach-field h-11 w-full appearance-none rounded-sm border border-edge-strong bg-surface-raised pr-8 pl-2 text-sm text-content sm:pl-3"
+                value={filter} onChange={event => choose(event.target.value as Filter)}>
+                {(Object.keys(filters) as Filter[]).map(key => (
+                  <option key={key} value={key}>{filters[key]} {groups[key].length}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-3.5 right-2 text-content-soft" size={16} aria-hidden />
+            </label>
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">搜索当前笔记</span>
+              <Search className="pointer-events-none absolute top-3.5 left-3 text-content-soft" size={16} aria-hidden />
+              <Input type="search" className="pl-9" value={query}
+                onChange={event => { setQuery(event.target.value); setPage(0); setMessage(""); }}
+                placeholder="搜笔记" />
+            </label>
           </div>
-          {(query || groups[filter].length > batch) && (
-            <Input type="search" aria-label="搜索当前笔记" className="mb-3 max-w-md" value={query}
-              onChange={event => { setQuery(event.target.value); setLimit(batch); }}
-              placeholder="搜索卷名、题号或训练名称" />
+          {totalMatches > shown.length && (
+            <Button className="mb-2" variant="ghost" onClick={() => choose("all")}>
+              查看全部匹配 · {totalMatches} 条
+            </Button>
           )}
           {filter === "journal" && (
             <p className="mb-3 text-sm leading-relaxed text-content-soft">
@@ -89,21 +118,30 @@ export function NoteLibrary({ notes, today, mode }: { notes: Entry[]; today: str
           <div role="status" className="text-sm font-medium text-accent">
             {message && <p className="mb-3 rounded-sm bg-accent-soft px-3 py-2">{message}</p>}
           </div>
-          <ul className="divide-y divide-edge border-y border-edge">
-            {shown.slice(0, limit).map(item => (
-              <NoteItem key={[item.id, item.history.length, filter].join("-")}
-                item={item} today={today} mode={mode} onSaved={setMessage} />
-            ))}
-          </ul>
+          <div ref={region} className="scroll-mt-20">
+            <ul ref={list} className="divide-y divide-edge border-y border-edge">
+              {shown.slice(page * batch, (page + 1) * batch).map(item => {
+                const id = [item.id, item.history.length, item.dueOn].join(":");
+                return <NoteItem key={id} item={item} today={today} mode={mode} selected={initialId === item.id}
+                  draft={drafts[id] ?? {}} onEdit={patch => setDrafts(old => ({
+                    ...old, [id]: { ...old[id], ...patch },
+                  }))} onSaved={setMessage} />;
+              })}
+            </ul>
+            <QueuePager total={shown.length} size={batch} page={page} onPage={value => {
+              setPage(value);
+              region.current?.scrollIntoView?.({ block: "nearest" });
+            }} />
+          </div>
           {!shown.length && (
             <p className="py-3 text-sm text-content-soft">
               {query ? "没有找到匹配的笔记。" : filter === "due" ? "今天的笔记已核对完。" :
                 filter === "journal" ? "目前没有单独存档的练习。" : filter === "transfer" ? "暂时没有可换题验证的笔记。" : filter === "upcoming" ? "没有未到期的笔记。" : "完成三轮核对后，笔记会保留在这里。"}
             </p>
           )}
-          {shown.length > limit && (
-            <Button variant="ghost" block onClick={() => setLimit(limit + batch)}>查看更多 · 还剩 {shown.length - limit} 条</Button>
-          )}
+          <p className="mt-3 tabular text-[13px] leading-relaxed text-content-soft">
+            已选入复习 {notes.length - groups.journal.length} 条 · 新题自测通过 {verified} · 其中间隔复测通过 {retained}
+          </p>
           <details className="mt-3 text-[13px] leading-relaxed text-content-soft">
             <summary className="w-fit cursor-pointer py-2 font-medium">怎么安排下次复习？</summary>
             练习后隔 1 天、2 天、4 天各核对一次。错过后从实际核对日算起，没想起来就次日重练。
@@ -115,10 +153,11 @@ export function NoteLibrary({ notes, today, mode }: { notes: Entry[]; today: str
   );
 }
 
-function NoteItem({ item, today, mode, onSaved }: {
+function NoteItem({ item, today, mode, onSaved, selected, draft, onEdit }: {
   item: Entry; today: string; mode: Mode; onSaved: (message: string) => void;
+  selected: boolean; draft: CheckDraft; onEdit: (patch: CheckDraft) => void;
 }) {
-  const [outcome, setOutcome] = useState<CheckInput["outcome"] | null>(null);
+  const { outcome } = draft;
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const canSubmit = !item.journal && mode !== "locked" && item.history.at(-1)?.date !== today && (!item.dueOn || item.dueOn <= today);
@@ -153,6 +192,7 @@ function NoteItem({ item, today, mode, onSaved }: {
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-3 text-sm hover:text-accent">
           <span className="min-w-0">
+            {selected && <span className="mb-1 block text-xs font-medium text-accent">当前练习</span>}
             <span className="block [overflow-wrap:anywhere] font-medium">{item.title}</span>
             <span className="mt-1 block text-[13px] text-content-soft">
               {status}{item.checkOn && !verify && " · " + formatDisplayDate(item.checkOn) + " 起可换题"}
@@ -200,7 +240,7 @@ function NoteItem({ item, today, mode, onSaved }: {
                   {(["missed", "recalled", "transfer"] as const).map(choice =>
                     (choice === "recalled" && item.complete) || (choice === "transfer" && !verify) ? null : (
                       <ToggleChip key={choice} active={outcome === choice} className="min-h-11" onClick={() => {
-                        setOutcome(choice); setError("");
+                        onEdit({ outcome: choice }); setError("");
                       }}>{outcomes[choice]}</ToggleChip>
                     ))}
                 </div>
@@ -208,11 +248,11 @@ function NoteItem({ item, today, mode, onSaved }: {
                 {outcome === "transfer" && (
                   <>
                     <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-                      <label>新题卷名<Input name="paper" required maxLength={80} placeholder="与练习记录的卷名保持一致" /></label>
-                      <label>题号或题目<Input name="question" required maxLength={30} placeholder="如第 23 题" /></label>
+                      <label>新题卷名<Input name="paper" value={draft.paper ?? ""} onChange={event => onEdit({ paper: event.target.value })} required maxLength={80} placeholder="与练习记录的卷名保持一致" /></label>
+                      <label>题号或题目<Input name="question" value={draft.question ?? ""} onChange={event => onEdit({ question: event.target.value })} required maxLength={30} placeholder="如第 23 题" /></label>
                     </div>
                     <label className="block">判断依据
-                      <Textarea name="evidence" required minLength={4} maxLength={150} rows={2} placeholder="核对答案后，写下支持你判断的关键词或原句" />
+                      <Textarea name="evidence" value={draft.evidence ?? ""} onChange={event => onEdit({ evidence: event.target.value })} required minLength={4} maxLength={150} rows={2} placeholder="核对答案后，写下支持你判断的关键词或原句" />
                     </label>
                     <p className="text-[13px] text-content-soft">只填独立完成并核对过的新题。该卷将不再作为陌生整卷。三项合计最多 158 字。</p>
                   </>

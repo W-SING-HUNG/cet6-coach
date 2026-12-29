@@ -134,7 +134,7 @@ export function GuidedRecap({ task, session, offer, slot, schedule }: { slot: st
           </p>
           {schedule && <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 rounded-md bg-accent-soft px-3 text-sm text-accent">
             <span className="py-2 font-medium">{schedule}</span>
-            <Link href="/review#notes" className="inline-flex min-h-11 items-center gap-1 hover:underline">查看复习笔记 <ArrowUpRight aria-hidden size={14} /></Link>
+            <Link href={`/review?note=${encodeURIComponent(task.id)}#notes`} className="inline-flex min-h-11 items-center gap-1 hover:underline">查看复习笔记 <ArrowUpRight aria-hidden size={14} /></Link>
           </div>}
           {offer && <ResumeButton taskId={task.id} offer={offer} />}
         </Panel>

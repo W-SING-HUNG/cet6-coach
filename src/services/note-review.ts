@@ -18,22 +18,35 @@ const check = z.object({
 
 export type CheckInput = z.input<typeof check>;
 
-export function noteRestStatus(repos: Repositories, profileId: string, today: string) {
+export type NoteRestMode = "available" | "rest" | "locked";
+
+/** Resolve one calendar against the same preferences, cycle and exceptions. Never create future plans. */
+export function noteRestCalendar(repos: Repositories, profileId: string, dates: string[]): NoteRestMode[] {
   const profile = repos.learner.getProfile();
-  if (!profile || profile.id !== profileId) return "locked";
+  if (!profile || profile.id !== profileId) return dates.map(() => "locked");
   const cycle = repos.studyCycles.getLatest(profileId);
-  const intensive = cycle && today >= cycle.startOn && today <= cycle.endOn ? cycle : null;
-  const availability = cycleAvailability(today, profile.preferences, intensive?.intensiveMinutes);
-  if (availability.restReason === "lunar-new-year") return "locked";
-  if (cycle?.intensiveMinutes && today > cycle.endOn &&
-      (repos.studyCycles.getMaintenance(profileId, cycle.id)?.paused ||
-        repos.studyCycles.listMaintenanceLogs(profileId, cycle.id).some(log => log.date === today && log.kind === "rest"))) {
-    return "rest";
-  }
-  const budget = repos.plan.getPlan(profileId, today)?.availableMinutes;
-  const override = intensive?.intensiveMinutes && budget === undefined ?
-    repos.studyCycles.listDayOverrides(profileId, intensive.id).find(day => day.date === today) : null;
-  return (budget ?? override?.minutes ?? availability.minutes) > 0 ? "available" : "rest";
+  const maintenance = cycle?.intensiveMinutes && dates.some(date => date > cycle.endOn);
+  const paused = maintenance && repos.studyCycles.getMaintenance(profileId, cycle.id)?.paused;
+  const daysOff = new Set(maintenance && !paused ? repos.studyCycles.listMaintenanceLogs(profileId, cycle.id)
+    .filter(log => log.kind === "rest").map(log => log.date) : []);
+  let overrides: Map<string, number> | undefined;
+  return dates.map(date => {
+    const intensive = cycle && date >= cycle.startOn && date <= cycle.endOn ? cycle : null;
+    const availability = cycleAvailability(date, profile.preferences, intensive?.intensiveMinutes);
+    if (availability.restReason === "lunar-new-year") return "locked";
+    if (maintenance && date > cycle.endOn && (paused || daysOff.has(date))) return "rest";
+    let budget = repos.plan.getPlan(profileId, date)?.availableMinutes;
+    if (intensive?.intensiveMinutes && budget === undefined) {
+      overrides ??= new Map(repos.studyCycles.listDayOverrides(profileId, intensive.id)
+        .map(day => [day.date, day.minutes]));
+      budget = overrides.get(date);
+    }
+    return (budget ?? availability.minutes) > 0 ? "available" : "rest";
+  });
+}
+
+export function noteRestStatus(repos: Repositories, profileId: string, today: string) {
+  return noteRestCalendar(repos, profileId, [today])[0];
 }
 
 export function nextVerificationDate(note: RecallNote) {

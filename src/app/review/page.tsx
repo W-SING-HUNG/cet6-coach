@@ -1,20 +1,16 @@
-import { reviewOutlook } from "@/domain/review-outlook";
+import { getReviewQueue } from "@/services/review-queue";
 import { Outlook } from "./outlook";
-import { CoachPick } from "@/components/coach-pick";
-import { coachHome } from "@/services/coach";
+import { TRACK_LABELS } from "@/domain/coach";
+import { ReviewList } from "./review-list";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, BookMarked, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, Repeat2, TimerReset } from "lucide-react";
+import { ArrowRight, BookMarked, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, TimerReset } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";
 import { getOnboardingState } from "@/services/onboarding";
-import { listReadingRetests } from "@/services/reading-retest";
 import { formatDisplayDate, relativeDay, todayISO } from "@/lib/date";
 import { PageHeader, Panel } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/states";
-import { SKILL_LABELS } from "@/domain/types";
 import { getPlannedReadingReview } from "@/services/plan";
-import { getReviewLibrary } from "@/services/drill-reminders";
-import { nextVerificationDate, noteRestStatus } from "@/services/note-review";
 import { NoteLibrary } from "./note-library";
 
 export const metadata = { title: "复习" };
@@ -25,7 +21,7 @@ const primaryLink = "group inline-flex min-h-11 w-fit items-center gap-2 rounded
 export default async function ReviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ taskId?: string | string[] }>;
+  searchParams: Promise<{ taskId?: string | string[]; note?: string | string[] }>;
 }) {
   const repos = await getRepositories();
   const state = getOnboardingState(repos);
@@ -33,7 +29,7 @@ export default async function ReviewPage({
 
   const profileId = state.profile.id;
   const today = todayISO();
-  const { taskId } = await searchParams;
+  const { taskId, note: selectedNote } = await searchParams;
   if (taskId !== undefined) {
     const review = typeof taskId === "string" ? getPlannedReadingReview(repos, profileId, taskId, today) : null;
     const nextItem = review?.pending[0];
@@ -77,166 +73,123 @@ export default async function ReviewPage({
     );
   }
 
-  const reading = listReadingRetests(repos, profileId, today);
-  const notes = getReviewLibrary(repos, profileId, today).map(note => ({
-    ...note, paperPractice: undefined, checkOn: nextVerificationDate(note),
-  }));
-  const exercises = repos.review.listAll(profileId);
-  const mode = noteRestStatus(repos, profileId, today);
-  const home = coachHome(repos, profileId, today, state.skillProfile);
-  const schedule = reviewOutlook(today, { notes, reading, lessons: home.items, exercises });
-  function exerciseList(items: typeof exercises) {
-    return (
-      <ul className={items.length > 1 ? "grid gap-2.5 lg:grid-cols-2" : undefined}>
-        {items.map(item => (
-          <li key={item.id} className="rounded-md border border-edge bg-surface-raised px-4 py-3">
-            <p className="break-words text-sm leading-relaxed text-content">{item.prompt}</p>
-            <p className="mt-1 text-[13px] text-content-soft">
-              {item.contentRef?.contentType === "vocabulary_set" ? "词汇" : SKILL_LABELS[item.skill]} · {relativeDay(item.dueOn, today)}到期 · 已复习 {item.reps} 次
-            </p>
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  const {
+    mode, notes, reading, exercises, lessons, schedule, deck, assigned, planned,
+    recall, reminders, readyLessons, others, previews,
+  } = getReviewQueue(repos, profileId, today);
   const hasReading = reading.due.length + reading.upcoming.length + reading.blocked.length + reading.completedCount > 0;
+  const hasHistory = hasReading || notes.length + exercises.length + lessons.length > 0;
+  const noteId = notes.find(item => item.id === selectedNote)?.id;
+  const dueCount = schedule.days[0].exercises;
+  const exerciseRows = exercises.map(item => ({
+    id: item.id, label: item.prompt,
+    detail: [item.category, relativeDay(item.dueOn, today) + "到期",
+      `已复习 ${item.reps} 次`, assigned.has(item.id) && "今日计划"].filter(Boolean).join(" · "),
+  }));
+  const scheduled = exerciseRows.slice(0, dueCount);
+  const upcoming = exerciseRows.slice(dueCount);
+  const guide = (
+    <ul className="mt-3 grid gap-x-8 gap-y-4 border-t border-edge pt-4 md:grid-cols-2">
+      <ReviewStep icon={CalendarClock} title="重点笔记" note="强化练习中选入的笔记，按时完成时在第 1、3、7 天核对。" />
+      <ReviewStep icon={RefreshCw} title="短课复练" note="两道例题都做完后，按作答情况安排下一轮。" />
+      <ReviewStep icon={CheckCheck} title="阅读错题" note="在线真题答错后次日复做，连续答对两次后移出队列。" />
+      <ReviewStep icon={BookMarked} title="词汇错题" note="答错后次日再练。独立拼对原词，复习间隔逐步延长。" />
+    </ul>
+  );
+
   return (
-    <div className="flex flex-col gap-5">
-      <PageHeader title="复习队列" lead="按到期日查看复习内容，从「今日」开始练习。" />
-      <div id={notes.length ? undefined : "notes"} className="scroll-mt-24">
-        <Outlook key={today} schedule={schedule} mode={mode} />
-      </div>
-      {mode === "available" && <CoachPick home={home} source="review" />}
-      {notes.length > 0 && <NoteLibrary notes={notes} today={today} mode={mode} />}
-      {exercises.length > 0 ? (
-        <section aria-labelledby="other-review-heading">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="other-review-heading" className="scroll-mt-24 text-base font-semibold text-content">专项复习</h2>
-            {schedule.days[0].exercises > 0 && mode === "available" ? (
-              <Link href="/today" className="text-sm font-medium text-accent hover:underline">
-                从今日计划开始
-              </Link>
-            ) : null}
-          </div>
-          {exerciseList(exercises.slice(0, 4))}
-          {exercises.length > 4 && (
-            <details>
-              <summary className="cursor-pointer py-3 text-sm font-medium text-accent">
-                其余 {exercises.length - 4} 项
-              </summary>
-              {exerciseList(exercises.slice(4))}
+    <div className="flex flex-col gap-4 sm:gap-5">
+      <PageHeader title="复习队列" lead={hasHistory ? "切换类别查看今天的内容，点日期预览接下来的一周。" : "练习后，在这里查看接下来一周的复习安排。"} />
+      <Outlook key={today} schedule={schedule} mode={mode} previews={previews} panels={{
+        notes: notes.length ? (
+          <NoteLibrary key={noteId} notes={notes} today={today} mode={mode} initialId={noteId}
+            action={recall && reminders.length ? (
+              <StartLink href={`/practice/${encodeURIComponent(recall.id)}`} text={`今日回忆 · ${reminders.length} 条`} />
+            ) : null} />
+        ) : null,
+        reading: hasReading ? (
+          <Panel aria-labelledby="reading-due-heading">
+            <QueueHeader id="reading-due-heading" icon={TimerReset} title="到期的阅读错题"
+              hint={reading.completedCount ? `已完成 ${reading.completedCount} 道错题的复做。` : "先独立作答，再回原文找依据。"}
+              action={planned?.pending.length ? (
+                <StartLink href={`/review?taskId=${encodeURIComponent(planned.task.id)}`}
+                  text={`${planned.answered ? "继续" : "开始"}今日复做 · ${planned.pending.length} 题`} />
+              ) : null} />
+            {reading.due.length ? <ReviewList label="到期阅读题" rows={reading.due.map(item => ({
+              id: item.id,
+              label: item.label,
+              detail: [relativeDay(item.dueOn, today) + "到期", item.reps > 0 && `已连续答对 ${item.reps} 次`,
+                planned?.pending.some(row => row.id === item.id) && "今日计划"].filter(Boolean).join(" · "),
+              action: mode === "locked" ? undefined : {
+                href: `/review/reading/${encodeURIComponent(item.id)}`,
+                name: `复做 ${item.label}`, text: mode === "rest" ? "自愿复做" : "复做",
+              },
+            }))} /> : <p className="text-sm text-content-soft">今天没有到期的阅读错题。</p>}
+            {reading.upcoming.length > 0 && (
+              <details className="mt-2">
+                <summary className={summary}>即将到期 · {reading.upcoming.length} 题</summary>
+                <ReviewList label="未到期阅读题" rows={reading.upcoming.map(item => ({
+                  id: item.id, label: item.label, detail: formatDisplayDate(item.dueOn) + " 到期",
+                }))} />
+              </details>
+            )}
+            {reading.blocked.length > 0 && (
+              <details className="mt-2">
+                <summary className={summary}>暂时无法复做 · {reading.blocked.length} 题</summary>
+                <ReviewList label="暂时无法复做" rows={reading.blocked.map(item => ({
+                  id: item.id, label: item.label, detail: item.message,
+                }))} />
+                <Link href="/practice/papers" className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">检查试卷 <ArrowRight aria-hidden className="size-4" /></Link>
+              </details>
+            )}
+            <details className="mt-2">
+              <summary className={summary}>阅读错题怎么复习？</summary>
+              <p className="pb-2 text-sm leading-relaxed text-content-soft">
+                答错后次日再做。答对后隔 3 天复做，连续答对两次就移出队列。中途答错，从次日重新开始。
+              </p>
             </details>
-          )}
-        </section>
-      ) : null}
-      {hasReading ? (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-6">
-            <section aria-labelledby="reading-due-heading">
-              <h2 id="reading-due-heading" className="scroll-mt-24 mb-3 flex items-center gap-2 text-lg font-semibold text-content">
-                <TimerReset aria-hidden className="size-5 text-accent" />到期的阅读错题
-              </h2>
-              {reading.completedCount > 0 && <p className="mb-3 text-sm text-content-soft">已完成 {reading.completedCount} 道阅读错题的复做。</p>}
-              {reading.due.length > 0 ? (
-                <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
-                  {reading.due.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 transition-colors hover:bg-surface">
-                      <div className="min-w-0">
-                        <p className="break-words text-sm font-medium text-content">{item.label}</p>
-                        <p className="mt-1 text-[13px] text-content-soft">
-                          {relativeDay(item.dueOn, today)}到期
-                          {item.reps > 0 ? ` · 已连续答对 ${item.reps} 次` : ""}
-                        </p>
-                      </div>
-                      <Link
-                        href={`/review/reading/${encodeURIComponent(item.id)}`}
-                        prefetch={false}
-                        aria-label={`复做 ${item.label}`}
-                        className={primaryLink}
-                      >
-                        开始复做 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyState
-                  className="border-solid border-edge py-10"
-                  icon={
-                    <span aria-hidden className="relative grid size-16 place-items-center rounded-full bg-accent-soft text-accent">
-                      <BookOpenCheck className="size-8" strokeWidth={1.7} />
-                      <span className="absolute -top-1 right-0 size-3 rounded-full bg-amber-300" />
-                    </span>
-                  }
-                  title="今天没有到期的阅读错题"
-                  description={
-                    reading.upcoming.length > 0
-                      ? `下一题将在 ${formatDisplayDate(reading.upcoming[0].dueOn)} 到期。`
-                      : reading.blocked.length ? "有部分题目暂停复做，详情见下方提示。"
-                        : "在软件里做真题阅读时，答错的题目会在次日进入复做。"
-                  }
-                  action={
-                    <Link
-                      href="/today"
-                      className={primaryLink}
-                    >
-                      回到今日计划 <ArrowRight aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
-                    </Link>
-                  }
-                />
-              )}
-            </section>
-
-            {reading.upcoming.length > 0 ? (
-              <section aria-labelledby="reading-upcoming-heading">
-                <h2 id="reading-upcoming-heading" className="mb-3 text-base font-semibold text-content">
-                  即将到期的阅读错题 <span className="text-[13px] font-normal text-content-soft">{reading.upcoming.length} 题</span>
-                </h2>
-                <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
-                  {reading.upcoming.slice(0, 12).map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-                      <span className="min-w-0 break-words text-content">{item.label}</span>
-                      <span className="text-[13px] text-content-soft">{formatDisplayDate(item.dueOn)}</span>
-                    </li>
-                  ))}
-                  {reading.upcoming.length > 12 ? (
-                    <li className="px-4 py-2.5 text-[13px] text-content-soft">还有 {reading.upcoming.length - 12} 题将在到期时显示。</li>
-                  ) : null}
-                </ul>
-              </section>
-            ) : null}
-
-            {reading.blocked.length > 0 ? (
-              <section aria-labelledby="blocked-reading-heading">
-                <h2 id="blocked-reading-heading" className="mb-3 text-base font-semibold text-content">
-                  暂时无法复做
-                </h2>
-                <ul className="divide-y divide-edge rounded-lg border border-edge bg-surface-raised">
-                  {reading.blocked.map((item) => (
-                    <li key={item.id} className="px-4 py-3">
-                      <p className="break-words text-sm font-medium text-content">{item.label}</p>
-                      <p className="mt-1 text-[13px] text-content-soft">{item.message}</p>
-                    </li>
-                  ))}
-                </ul>
-                <Link href="/practice/papers" className="mt-2 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-accent hover:underline">检查试卷 <ArrowRight aria-hidden className="size-4" /></Link>
-              </section>
-            ) : null}
-          </div>
-          <Panel as="article">
-            <h2 className="flex items-center gap-2 font-semibold text-content">
-              <Repeat2 aria-hidden className="size-5 text-accent" />阅读错题怎么复习？
-            </h2>
-            <ol className="mt-4 space-y-4">
-              <ReviewStep icon={CalendarClock} title="次日再做一遍" note="先独立作答，提交后再对照原文找依据。" />
-              <ReviewStep icon={RefreshCw} title="答对后隔 3 天再做" note="如果答错，连续答对次数归零，次日再练。" />
-              <ReviewStep icon={CheckCheck} title="连续答对两次" note="这道题移出到期队列。换一篇新真题验证同样的方法。" />
-            </ol>
-            <Link href="/practice" className="group mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-sm bg-accent-soft text-sm font-medium text-accent transition-colors hover:bg-accent/15">
-              去练习 <ArrowRight aria-hidden className="size-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
-            </Link>
           </Panel>
-        </div>
+        ) : null,
+        exercises: exercises.length ? (
+          <Panel aria-labelledby="other-review-heading">
+            <QueueHeader id="other-review-heading" icon={BookMarked} title="专项复习"
+              hint={mode !== "available" ? "今天休息，复习项会保留。" : deck && assigned.size
+                ? `今天已排 ${assigned.size} / ${dueCount} 项 · 本组预计 ${deck.estimatedMinutes} 分钟`
+                : dueCount ? "到期题目留在队列，按每天可用的时间分组安排。" : "今天没有到期的专项练习。"}
+              action={deck && assigned.size ? (
+                <StartLink href={`/practice/${encodeURIComponent(deck.id)}`} text={`开始本组复习 · ${assigned.size} 项`} />
+              ) : mode === "available" && dueCount ?
+                <Link href="/today" className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">查看今日计划</Link> : null} />
+            {scheduled.length > 0 && <ReviewList label="专项复习清单" rows={scheduled} />}
+            {upcoming.length > 0 && (
+              <details className="mt-2" key={dueCount ? "due" : "upcoming"} open={!dueCount}>
+                <summary className={summary}>即将到期 · {upcoming.length} 项</summary>
+                <ReviewList label="未到期专项" rows={upcoming} />
+              </details>
+            )}
+          </Panel>
+        ) : null,
+        lessons: lessons.length ? (
+          <Panel aria-labelledby="lessons">
+            <QueueHeader id="lessons" icon={BookOpenCheck} title="短课复练"
+              hint={readyLessons.length ? "先独立回答，再用第二题验证方法。" : "暂无到期短课，未答完的练习会保留。"} />
+            <ReviewList label="短课清单" rows={[...readyLessons, ...others].map(item => ({
+              id: item.id, label: item.title,
+              detail: TRACK_LABELS[item.track] + " · " + (item.phase === "open" ? "第一题已答 · 未计入到期数"
+                : relativeDay(item.state!.dueOn!, today) + "到期"),
+              action: mode !== "available" || item.phase === "waiting" ? undefined : {
+                href: `/practice/coach/${encodeURIComponent(item.id)}`,
+                name: (item.phase === "open" ? "继续 " : "复练 ") + item.title, text: item.phase === "open" ? "继续" : "复练",
+              },
+            }))} />
+          </Panel>
+        ) : null,
+      }} />
+      {hasHistory ? (
+        <details>
+          <summary className={summary}>哪些练习会进入复习？</summary>
+          {guide}
+        </details>
       ) : (
         <Panel className="review-guide">
           <div className="-my-2 flex flex-wrap items-center justify-between gap-x-2">
@@ -245,14 +198,31 @@ export default async function ReviewPage({
               回到今日计划 <ArrowRight aria-hidden size={16} />
             </Link>
           </div>
-          <ul className="mt-4 grid gap-x-8 gap-y-4 border-t border-edge pt-4 md:grid-cols-2">
-            <ReviewStep icon={CalendarClock} title="重点笔记" note="从强化练习中选入，按时完成时在第 1、3、7 天核对。" />
-            <ReviewStep icon={RefreshCw} title="短课复练" note="完成两道例题后，按答题情况安排下一轮。" />
-            <ReviewStep icon={CheckCheck} title="阅读错题" note="在线真题答错后次日复做，连续答对两次后移出队列。" />
-            <ReviewStep icon={BookMarked} title="词汇错题" note="答错后次日再练。独立拼对原词，复习间隔逐步延长。" />
-          </ul>
+          {guide}
         </Panel>
       )}
+    </div>
+  );
+}
+
+const summary = "w-fit cursor-pointer py-3 text-sm font-medium text-accent hover:underline";
+
+function StartLink({ href, text }: { href: string; text: string }) {
+  return <Link className={primaryLink} prefetch={false} href={href}>{text}<ArrowRight aria-hidden size={16} /></Link>;
+}
+
+function QueueHeader({ id, icon: Icon, title, hint, action }: {
+  id: string; icon: LucideIcon; title: string; hint: string; action?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 id={id} className="flex scroll-mt-24 items-center gap-2 text-lg font-semibold text-content">
+          <Icon aria-hidden className="size-5 text-accent" />{title}
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-content-soft">{hint}</p>
+      </div>
+      {action}
     </div>
   );
 }
