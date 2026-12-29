@@ -1049,7 +1049,7 @@ export function getTodayView(repos: Repositories, profileId: string, date: strin
 
   const remainingMinutes = plan.availableMinutes - completedMinutes;
   if (plan.availableMinutes > 0 && plannedMinutes > plan.availableMinutes && activeTasks.some(v => v.task.status === "in_progress")) {
-    warnings.push("已保留进行中的练习，今天不加新任务。可以按实际时间分次完成。");
+    warnings.push("已保留进行中的练习，今天不加新任务。");
   } else if (plan.availableMinutes > 0 && remainingMinutes < 5 && activeTasks.length > 0) {
     warnings.push("今天的计划时间已经用满，剩余任务可以顺延到明天。");
   }

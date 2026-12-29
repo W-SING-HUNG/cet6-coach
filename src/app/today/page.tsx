@@ -25,6 +25,7 @@ import { Panel } from "@/components/ui/panel";
 import { Notice } from "@/components/ui/states";
 import { TaskList } from "./task-list";
 import { TimeAdjuster } from "./time-adjuster";
+import { timeBudget } from "./time-budget";
 import { WeekPulse } from "./week-pulse";
 import { cn, minutesLabel } from "@/lib/utils";
 import { drillSkill, splitLabel } from "@/domain/drill-work";
@@ -175,6 +176,9 @@ function StartPlan() {
 }
 
 function DailyTasks({ view, schedules }: { view: TodayView; schedules: Map<string, string> }) {
+  const budget = timeBudget(view);
+  const minutes = budget.limited ? `还可用 ${minutesLabel(budget.left)}`
+    : view.completedMinutes > 0 ? `已用约 ${minutesLabel(view.completedMinutes)}` : `预计 ${minutesLabel(view.plannedMinutes)}`;
   const earlier = view.tasks.filter(t => t.task.contentRef?.resume && !t.waitingToResume);
   const visible = view.tasks.filter(t => !t.task.contentRef?.resume || t.waitingToResume);
   return (
@@ -184,7 +188,7 @@ function DailyTasks({ view, schedules }: { view: TodayView; schedules: Map<strin
           <ListChecks aria-hidden className="size-5 text-accent" />今天的任务
         </h2>
         <div className="agenda-summary tabular">
-          <span>{view.completedMinutes > 0 ? '已用约 ' + minutesLabel(view.completedMinutes) : '预计 ' + minutesLabel(view.plannedMinutes)}</span>
+          <span>{minutes}</span>
           {view.totalCount > 0 && (
             <span className="agenda-count" role="progressbar" aria-label="今日任务完成进度"
               aria-valuemin={0} aria-valuenow={view.completedCount} aria-valuemax={view.totalCount}
@@ -200,6 +204,7 @@ function DailyTasks({ view, schedules }: { view: TodayView; schedules: Map<strin
         </div>
       </div>
       <TaskList
+        limited={budget.limited}
         nextTaskId={view.nextTask?.task.id ?? null}
         tasks={visible.map((item) => ({
           id: item.task.id,
@@ -372,7 +377,7 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
     : next.isRealPaperReading
       ? resuming ? "继续真题训练" : "开始真题训练"
       : resuming ? "继续练习" : "开始练习";
-  const remaining = Math.max(0, view.availableMinutes - view.completedMinutes);
+  const { left: remaining } = timeBudget(view);
   const tight = next.task.status === "in_progress" && next.displayMinutes !== null && next.displayMinutes > remaining;
   const batch = Math.floor(remaining / REVIEW_MINUTES_PER_ITEM);
   const instructions = isReviewDeckTask(next.task)
@@ -381,8 +386,12 @@ function PrimaryAction({ view, restMessage }: { view: TodayView; restMessage?: s
       : "先回忆，再核对。只勾选已完成的项目，其余会留在复习队列。"
     : tight && guidedSkill
       ? remaining ? `今天还剩 ${remaining} 分钟，选一小段接着练。结束前保存停点。` : "今天的时间已经用完，可以先保存停点。"
+    : tight && (next.task.kind === "writing_drill" || next.task.kind === "translation_drill")
+      ? remaining ? `今天还可用 ${minutesLabel(remaining)}，先写完一句。离开前下载原稿。`
+        : "今天的时间已用完。离开前下载原稿，提交后才计入学习记录。"
     : tight && !mock
-      ? "保留了这项练习。今天可以分次做，在这个标签页继续。"
+      ? remaining ? `今天还可用 ${minutesLabel(remaining)}，先做一小段。稍后回到这个标签页继续。`
+        : "今天的时间已用完。离开前请核对并提交已完成的内容。"
     : next.task.kind === "guided_drill"
     ? mock
       ? "备好整套新卷和配套音频，严格计时。做完再核对答案，记录成绩。"

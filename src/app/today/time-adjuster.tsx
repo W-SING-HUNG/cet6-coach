@@ -16,6 +16,7 @@ import { SavedMark } from "@/components/ui/saved-mark";
 import { useValueMotion } from "@/components/ui/study-motion";
 import { setTodayMinutesAction, regeneratePlanAction } from "@/app/actions";
 import { cn, minutesLabel } from "@/lib/utils";
+import { timeBudget } from "./time-budget";
 
 const PRESETS = [30, 60, 90] as const;
 const INTENSIVE_PRESETS = [60, 90, 180] as const;
@@ -57,23 +58,29 @@ export function TimeAdjuster({
   const rangeMax = Math.max(intensive ? 240 : 180, Math.ceil(shown / 60) * 60);
   const editButton = useRef<HTMLButtonElement>(null);
   const amount = useValueMotion<HTMLSpanElement>(availableMinutes);
-  const remaining = Math.max(0, plannedMinutes - completedMinutes);
-  const unallocated = Math.max(0, availableMinutes - plannedMinutes);
+  const budget = timeBudget({ availableMinutes, plannedMinutes, completedMinutes });
   const valid = draft !== "" && Number.isInteger(Number(draft)) && Number(draft) >= 0 && Number(draft) <= 600;
 
   const preview = draft !== null && valid && Number(draft) !== availableMinutes ? Number(draft) : selection;
   const previousPlan = preview !== null || pending;
 
   const showFreeTime = !previousPlan && completedMinutes === 0;
+  const [planLabel, planValue, timeLabel, timeValue] = !previousPlan && budget.limited
+    ? ["按原计划还需", budget.estimate, "今天还可用", budget.left] as const
+    : [previousPlan ? "原计划占用" : "计划占用", plannedMinutes,
+      previousPlan ? "原计划剩余" : showFreeTime ? "可自由安排" : "剩余任务预计",
+      showFreeTime ? budget.unallocated : budget.estimate] as const;
   const simpleHint = !embedded && !previousPlan && !notice && draft === null && shown === regularMinutes && !isShortDay && completedMinutes === 0;
 
   function timeHint() {
     if (preview !== null) {
       if (started.length) {
         if (!preview) return "先收起未提交的练习，今天恢复时间后可以继续。";
-        const free = preview - completedMinutes - reservedMinutes;
+        const left = Math.max(0, preview - completedMinutes);
+        if (!left) return "已记录的用时达到今天的预算，保留已开始的练习。";
+        const free = left - reservedMinutes;
         return free > 0 ? `保留已开始的练习，另可安排 ${minutesLabel(free)}。` :
-          "保留已开始的练习，不加新任务。今天可分次完成。";
+          `调整后还可用 ${minutesLabel(left)}，保留已开始的练习，不加新任务。`;
       }
       return preview > completedMinutes
         ? `调整后最多还可安排 ${minutesLabel(preview - completedMinutes)}。`
@@ -309,12 +316,12 @@ export function TimeAdjuster({
 
       {(!embedded || completedMinutes > 0) && <dl className={cn("budget-values mt-3 grid grid-cols-2 gap-2 border-t border-edge pt-3 text-[13px]", !expanded && "max-lg:hidden")}>
         <div>
-          <dt className="text-content-faint">{previousPlan ? "原计划占用" : "计划占用"}</dt>
-          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(plannedMinutes)}</dd>
+          <dt className="text-content-faint">{planLabel}</dt>
+          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(planValue)}</dd>
         </div>
         <div className="border-l border-edge pl-3">
-          <dt className="text-content-faint">{previousPlan ? "原计划剩余" : showFreeTime ? "可自由安排" : "剩余任务预计"}</dt>
-          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(showFreeTime ? unallocated : remaining)}</dd>
+          <dt className="text-content-faint">{timeLabel}</dt>
+          <dd className="tabular mt-1 font-medium text-content">{minutesLabel(timeValue)}</dd>
         </div>
         {availableMinutes > 0 && <div className="budget-track" aria-hidden>
           <ProgressFill value={plannedMinutes} total={availableMinutes} className="bg-[#488875]" />

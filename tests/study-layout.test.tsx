@@ -40,13 +40,17 @@ const budget = {
   plannedMinutes: 45, completedMinutes: 0, isShortDay: false,
 };
 
-it("时间预览、可用余量和剩余任务各有含义", async () => {
-  // The slider reads its rendered size with ResizeObserver, which jsdom lacks.
+// The slider reads its rendered size with ResizeObserver, which jsdom lacks.
+function mockSliderSize() {
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
     disconnect() {}
   });
+}
+
+it("时间预览、可用余量和剩余任务各有含义", async () => {
+  mockSliderSize();
   const user = userEvent.setup();
   const { rerender } = render(<TimeAdjuster {...budget} />);
   expect(screen.getByText("可自由安排").nextElementSibling?.textContent).toBe("1 小时 15 分");
@@ -62,6 +66,24 @@ it("时间预览、可用余量和剩余任务各有含义", async () => {
   expect(screen.getByText("剩余任务预计").nextElementSibling?.textContent).toBe("15 分钟");
   rerender(<TimeAdjuster {...budget} completedMinutes={55} />);
   expect(screen.getByText("剩余任务预计").nextElementSibling?.textContent).toBe("0 分钟");
+});
+
+it("改短今天的学习时间，原练习的预计用时和今天还可用的时间分开显示", () => {
+  mockSliderSize();
+  const started = [{ id: "a", title: "翻译", minutes: 6 }, { id: "b", title: "写作", minutes: 25 }];
+  const short = { ...budget, availableMinutes: 5, plannedMinutes: 31, started };
+  const { rerender } = render(<TimeAdjuster {...short} />);
+  const amount = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+  expect(amount("按原计划还需")).toBe("31 分钟");
+  expect(amount("今天还可用")).toBe("5 分钟");
+  expect(screen.queryByText("计划占用")).toBeNull();
+  expect(screen.queryByText("可自由安排")).toBeNull();
+  rerender(<TimeAdjuster {...short} completedMinutes={8} plannedMinutes={39} />);
+  expect(amount("今天还可用")).toBe("0 分钟");
+  expect(amount("按原计划还需")).toBe("31 分钟");
+  rerender(<TimeAdjuster {...short} availableMinutes={35} />);
+  expect(amount("可自由安排")).toBe("4 分钟");
+  expect(screen.queryByText("按原计划还需")).toBeNull();
 });
 
 it("七天记录跨月时支持方向键，无记录和有任务但无计时的日期可区分", async () => {

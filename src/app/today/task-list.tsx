@@ -30,7 +30,7 @@ interface TaskItem {
 
 const STATUS_ORDER = { in_progress: 0, pending: 1, completed: 2, skipped: 3 } as const;
 
-export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId: string | null }) {
+export function TaskList({ tasks, nextTaskId, limited }: { tasks: TaskItem[]; nextTaskId: string | null; limited: boolean }) {
   const order = (task: TaskItem) => task.id === nextTaskId ? -1 : STATUS_ORDER[task.status];
   const ordered = [...tasks].sort((a, b) => order(a) - order(b));
 
@@ -79,7 +79,7 @@ export function TaskList({ tasks, nextTaskId }: { tasks: TaskItem[]; nextTaskId:
                 {task.estimatedMinutes !== null && !name.includes(minutesLabel(task.estimatedMinutes)) && (
                   <span className="whitespace-nowrap">
                     <Clock className="mr-1 inline size-3 align-[-1px]" aria-hidden />
-                    {!!task.earlier?.length && (complete ? "本段 " : "接下来 ")}
+                    {limited && !complete && !skipped ? "原计划 " : !!task.earlier?.length && (complete ? "本段 " : "接下来 ")}
                     {minutesLabel(task.estimatedMinutes)}
                   </span>
                 )}
