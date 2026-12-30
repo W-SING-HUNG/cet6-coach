@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pause, Play, Timer } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { clockSeconds, clockText, readClocks, studyMinutes, updateClocks, type ClockCommand, type ClockMode } from "@/domain/study-clock";
 
 import { storageScope } from "@/lib/study-session";

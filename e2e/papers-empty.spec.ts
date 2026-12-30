@@ -130,7 +130,12 @@ test.describe("空私有内容库：诚实的空状态", () => {
 
   test("空库时直接访问不存在的试卷返回 404，而不是空壳页面", async ({ page }) => {
     const response = await page.goto(`${EMPTY}/practice/papers/fixture-does-not-exist`);
-    await page.waitForLoadState("networkidle");
     expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "页面不存在" })).toBeVisible();
+    const back = page.getByRole("link", { name: "回到今日计划" });
+    await expect(back).toHaveAttribute("href", "/today");
+    await back.click();
+    await expect(page).toHaveURL(`${EMPTY}/today`);
+    await expect(page.locator(".today-view")).toBeVisible();
   });
 });

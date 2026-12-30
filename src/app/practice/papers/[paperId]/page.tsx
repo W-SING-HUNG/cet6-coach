@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { notFound, redirect } from "next/navigation";
 import { StudyTrack } from "@/components/study-track";
 import { ArrowLeft, ArrowRight, ChevronDown, Clock, Info, Lock, Play } from "lucide-react";

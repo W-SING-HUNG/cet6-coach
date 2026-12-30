@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, Info } from "lucide-react";
 import { needsHumanReview, objectiveTags, practiceTagLabel } from "@/domain/profile-evidence";
 import { objectiveSummary } from "@/domain/scoring";

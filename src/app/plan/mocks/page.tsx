@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, CalendarDays, ClipboardCheck } from "lucide-react";
 import { PageHeader, Panel } from "@/components/ui/panel";

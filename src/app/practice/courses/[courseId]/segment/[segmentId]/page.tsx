@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, BookOpen, Eye, FileStack } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";

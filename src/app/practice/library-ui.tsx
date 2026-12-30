@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowLeft, ArrowRight, CalendarCheck2, FileText, FolderOpen } from "lucide-react";
 import { StudyTrack } from "@/components/study-track";
 import { TRACK_LABELS, type CoachTrack } from "@/domain/coach";

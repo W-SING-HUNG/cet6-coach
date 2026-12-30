@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, History } from "lucide-react";
 import { EmptyState } from "@/components/ui/states";
 import { Panel } from "@/components/ui/panel";
@@ -101,7 +101,7 @@ export function TrainingRecords({ repos, profileId, today, recentFrom, skillProf
           <h2 className="text-base font-semibold text-content">词汇练习记录</h2>
           <ul className="mt-2 divide-y divide-edge">
             {vocabulary.map(item => <li key={item.id}>
-              <Link href={`/practice/${item.taskId}`} prefetch={false}
+              <Link href={`/practice/${item.taskId}`}
                 className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 text-sm text-content-soft hover:text-accent">
                 <span>{formatDisplayDate(formatISODate(new Date(item.finishedAt)))} · {item.durationMinutes} 分钟</span>
                 <span className="tabular font-medium text-accent">答对 {item.correctCount} / {item.totalCount} · 回看记录</span>

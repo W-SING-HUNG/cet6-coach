@@ -1,6 +1,6 @@
 import { StudyTrack } from "@/components/study-track";
 import { taskLabel } from "@/components/task-label";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { AgendaRows } from "./agenda-rows";
 import { ChevronDown, ClipboardCheck, CheckCircle2, Clock, Lock, PauseCircle } from "lucide-react";
 import { cn, minutesLabel } from "@/lib/utils";

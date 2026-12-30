@@ -6,7 +6,7 @@ import styles from "@/app/practice/exercise.module.css";
 import { TimerControl, useStudyTimer } from "@/components/study-timer";
 import { ReadingClues } from "@/components/reading-clues";
 import { readingMethods } from "@/domain/coach";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useEffect, useRef, useState, useTransition, type ReactNode, type FormEvent } from "react";
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { StimulusPane } from "@/app/practice/papers/[paperId]/train/[sectionId]/stimulus-pane";
@@ -135,7 +135,7 @@ export function RetestExercise({
                   : "这道题的两次间隔复做均已答对，可以把时间留给其他题。"}
               </p>
               {!result.correct ? (
-                <Link href={`/practice/coach/${method.id}`} prefetch={false}
+                <Link href={`/practice/coach/${method.id}`}
                   className="inline-flex min-h-11 items-center text-sm font-medium text-accent hover:underline">
                   可选原创短课 · {method.name}
                 </Link>
@@ -145,7 +145,6 @@ export function RetestExercise({
               ) : null}
               <Link
                 href={nextHref}
-                prefetch={false}
                 className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-medium text-surface-raised transition-colors hover:bg-accent-hover"
               >
                 {nextLabel} <ArrowRight aria-hidden="true" className="size-4" />

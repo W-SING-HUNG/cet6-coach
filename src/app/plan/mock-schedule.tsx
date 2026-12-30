@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { CalendarCheck, CircleCheck, Clock, GraduationCap, ScrollText } from "lucide-react";
 import { MaintenancePanel } from "@/components/maintenance-panel";
 import type { MaintenanceView } from "@/services/maintenance";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, ChevronRight, SlidersHorizontal } from "lucide-react";
 import { Devices, EditName, SecurityAction, SignOut } from "@/components/account/security";
 import { dateTime } from "@/components/account/display";

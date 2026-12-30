@@ -7,7 +7,7 @@ import { getReviewLibrary, noteScheduleLabel, summarizeRecallNotes } from "@/ser
 import { getPaperGuidance } from "@/services/paper-practice";
 import { CoachPick } from "@/components/coach-pick";
 import { coachHome } from "@/services/coach";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight, BookOpen, CalendarPlus, CalendarClock, CalendarDays, CheckCircle2, ChevronDown, Clock,

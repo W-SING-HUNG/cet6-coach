@@ -1,7 +1,7 @@
 "use client";
 
 import { sessionArgs } from "@/lib/study-session";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ClipboardCheck, ListChecks, Pencil, Plus, Timer, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRunningMock } from "@/components/study-timer";

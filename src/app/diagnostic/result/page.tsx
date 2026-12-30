@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { ArrowRight, CalendarDays, Check, ChevronDown, RotateCcw } from "lucide-react";
 import { StudyTrack } from "@/components/study-track";
@@ -49,10 +49,10 @@ export default async function DiagnosticResultPage() {
           : "先核对本次答案和原稿，再按今天的计划练习。"}
         aside={
           <div className="flex flex-wrap items-center gap-2">
-            <Link prefetch={false} href="/today" className="group inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-semibold text-surface-raised hover:bg-accent-hover">
+            <Link href="/today" className="group inline-flex min-h-11 items-center gap-2 rounded-sm bg-accent px-4 text-sm font-semibold text-surface-raised hover:bg-accent-hover">
               去看今天的计划 <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
-            <Link prefetch={false} href="/plan" className="inline-flex min-h-11 items-center gap-2 rounded-sm px-3 text-sm font-medium text-accent hover:bg-accent-soft">
+            <Link href="/plan" className="inline-flex min-h-11 items-center gap-2 rounded-sm px-3 text-sm font-medium text-accent hover:bg-accent-soft">
               <CalendarDays aria-hidden className="size-4" /> 阶段计划
             </Link>
           </div>

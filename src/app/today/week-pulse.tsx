@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowUpRight, ChartNoAxesColumn } from "lucide-react";
 import { cn, formatShortDate } from "@/lib/client-utils";
 import { moveCalendarFocus } from "@/components/ui/calendar-navigation";

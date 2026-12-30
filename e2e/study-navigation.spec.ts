@@ -4,6 +4,25 @@ import { expectNoHorizontalOverflow } from "./helpers";
 
 test.use({ baseURL: E2E_PLANNED_REVIEW_BASE_URL });
 
+test("今日与复习按需打开，不在显示任务时预取其他学习页", async ({ page }) => {
+  const prefetched: string[] = [];
+  page.on("request", request => {
+    if (request.headers()["next-router-prefetch"]) prefetched.push(new URL(request.url()).pathname);
+  });
+  await page.goto("/today");
+  const search = page.getByRole("button", { name: "查找功能和短课" });
+  await search.click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await page.getByRole("link", { name: "复习", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/review$/);
+  await expect(page.getByRole("heading", { name: /复习队列/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".today-view")).toBeVisible();
+  expect(prefetched).toEqual([]);
+});
+
 test("用键盘查找短课，关闭后回到入口，重新搜索能直达休息日", async ({ page }) => {
   await page.goto("/today");
   const trigger = page.getByRole("button", { name: "查找功能和短课" });

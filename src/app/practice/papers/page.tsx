@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { ArrowRight, FileStack, ShieldCheck } from "lucide-react";
 import { accountsEnabled } from "@/repositories/sqlite/accounts";

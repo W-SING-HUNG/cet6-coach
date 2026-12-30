@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, CalendarDays, CalendarPlus } from "lucide-react";
 import { formatDisplayDate } from "@/lib/date";
 import { cn } from "@/lib/utils";

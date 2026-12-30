@@ -14,7 +14,7 @@ import styles from "@/app/practice/exercise.module.css";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { TimerControl, useStudyTimer } from "@/components/study-timer";
 import { studyMinutes } from "@/domain/study-clock";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Clock, Download, ListChecks, RotateCcw } from "lucide-react";
 import { taskLabel } from "@/components/task-label";

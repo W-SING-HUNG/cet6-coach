@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowLeft, ArrowRight, BookOpenCheck } from "lucide-react";
 import { taskHrefOf } from "@/domain/reading-target";
 import { courseProgress } from "@/domain/course-guide";

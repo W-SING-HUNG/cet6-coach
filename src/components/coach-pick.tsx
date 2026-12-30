@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, BookOpenCheck, Clock3, MoveRight, RotateCcw } from "lucide-react";
 import { TRACK_LABELS } from "@/domain/coach";
 import type { CoachHome } from "@/services/coach";
@@ -41,7 +41,7 @@ export function CoachPick({ home, source }: { home: CoachHome; source: "today" |
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         {pick ? (
-          <Link prefetch={false} href={`/practice/coach/${pick.id}`}
+          <Link href={`/practice/coach/${pick.id}`}
             className={cn("group inline-flex min-h-11 items-center gap-2 rounded-sm px-4 font-medium transition-colors",
               spotlight ? "bg-accent text-surface-raised hover:bg-accent-hover" : "bg-accent-soft text-accent hover:bg-accent/15")}>
             {resume ? "继续上次短课" : due ? "开始间隔复练" : "跟我练两题"}

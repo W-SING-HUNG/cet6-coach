@@ -5,7 +5,7 @@ import { AnswerChoice } from "@/components/exercise/answer-choice";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { SavedMark } from "@/components/ui/saved-mark";
 import { ArrowRight, CheckCircle2, Lightbulb, Square, Volume2 } from "lucide-react";

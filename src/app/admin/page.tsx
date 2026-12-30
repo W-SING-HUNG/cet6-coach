@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { requireViewer } from "@/lib/study-request";
 import { accountDb } from "@/repositories/sqlite/accounts";
 import { overview } from "@/services/membership";

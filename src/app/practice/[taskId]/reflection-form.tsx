@@ -172,7 +172,7 @@ export function ReflectionForm({
             )}
           </fieldset>
         </fieldset>
-        {error ? <Notice className="mt-3" tone="danger">{error}</Notice> : null}
+        {error && !pending ? <Notice className="mt-3" tone="danger">{error}</Notice> : null}
         <Button type="submit" className="mt-4" block size="lg" loading={pending} loadingText="正在保存…">{paused ? "保存进度，下次继续" : "保存练习记录"}</Button>
       </form>
     </Panel>

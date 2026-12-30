@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ export function ReviewList({ rows, label }: { rows: ReviewRow[]; label: string }
               <p className="leading-relaxed text-content">{label}</p>
               <p className="mt-1 text-[13px] leading-relaxed text-content-soft">{detail}</p>
             </div>
-            {action && <Link href={action.href} aria-label={action.name} prefetch={false}
+            {action && <Link href={action.href} aria-label={action.name}
               className="inline-flex min-h-11 shrink-0 items-center gap-1 font-medium text-accent hover:underline">
               {action.text}<ArrowRight size={15} aria-hidden />
             </Link>}

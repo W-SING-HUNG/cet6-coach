@@ -1,6 +1,6 @@
 import { StudySessionField } from "@/components/study-session-field";
 import { formatISODate } from "@/lib/date";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Info, Play } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";

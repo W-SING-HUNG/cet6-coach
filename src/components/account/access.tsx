@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { EntryFrame } from "@/components/nav/entry-frame";
 import { ActionError, Password, RecoveryKey, SecretField, Submit, useAccountAction } from "./forms";
@@ -43,13 +43,13 @@ export function Access({ mode }: { mode: keyof typeof screens }) {
         </div>
         {mode === "recover" && <SecretField label="恢复密钥" placeholder="粘贴你保存的密钥" />}
         <Password label={mode === "recover" ? "新密码" : "密码"} fresh={mode !== "login"}
-          aside={mode === "login" && <Link prefetch={false} className="member-link" href="/recover">忘记密码？</Link>} />
+          aside={mode === "login" && <Link className="member-link" href="/recover">忘记密码？</Link>} />
         <ActionError error={error} />
         <Submit pending={pending}>{cta}<ArrowRight size={18} aria-hidden /></Submit>
         <div className="member-switch">
-          {mode === "login" ? <>还没有账号？<Link prefetch={false} className="member-link" href="/register">免费注册</Link></>
-            : mode === "register" ? <>已有账号？<Link prefetch={false} className="member-link" href="/login">登录</Link></>
-            : <Link prefetch={false} className="member-link" href="/login"><ArrowLeft size={15} />返回登录</Link>}
+          {mode === "login" ? <>还没有账号？<Link className="member-link" href="/register">免费注册</Link></>
+            : mode === "register" ? <>已有账号？<Link className="member-link" href="/login">登录</Link></>
+            : <Link className="member-link" href="/login"><ArrowLeft size={15} />返回登录</Link>}
         </div>
         {mode !== "login" && <p className="member-note">{mode === "register" ?
           "进度保存在这台电脑上。注册后请保存恢复密钥，忘记密码时需要用它找回账号。" :

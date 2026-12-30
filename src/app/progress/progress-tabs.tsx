@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useSelectionMotion } from "@/components/ui/study-motion";
 
 const tabs = [

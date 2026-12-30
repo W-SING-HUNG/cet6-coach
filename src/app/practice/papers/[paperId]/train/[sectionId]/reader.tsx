@@ -18,7 +18,7 @@ import {
   useState,
   useTransition,
 } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -817,7 +817,7 @@ function ReviewWorkspace({
         <div className="lg:workspace-height min-h-0 flex-1 px-4 py-5 sm:px-6 lg:scroll-region lg:px-8">
           <ReviewSummary result={result} />
           {result.summary.incorrect > 0 ? (
-            <Link prefetch={false} href={`/practice/coach/${readingMethods[session.sectionType].id}`}
+            <Link href={`/practice/coach/${readingMethods[session.sectionType].id}`}
               className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent hover:underline">
               可选原创短课 · {readingMethods[session.sectionType].name}<ArrowRight aria-hidden className="size-4" />
             </Link>

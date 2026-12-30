@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useState } from "react";
 import { ArrowRight, CheckCircle, Ticket, X } from "lucide-react";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";

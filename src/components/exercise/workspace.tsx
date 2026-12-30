@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { Ridgeline } from "@/components/nav/ridgeline";
 import { Brand } from "@/components/nav/brand";
@@ -17,7 +17,7 @@ export function ExerciseBar({ title, back, children, progress }: {
   return (
     <header className={styles.bar}>
       <div className={styles.barInner}>
-        {back && <Link href={back.href} prefetch={false} aria-label={back.label} title={back.label}
+        {back && <Link href={back.href} aria-label={back.label} title={back.label}
           onClick={event => {
             if (event.button === 0 && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
               back.onLeave?.();

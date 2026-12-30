@@ -1,7 +1,7 @@
 "use client";
 
 import { sessionArgs } from "@/lib/study-session";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { CalendarDays, ChevronDown, GraduationCap, History, SlidersHorizontal } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { saveMaintenanceAction } from "@/app/plan/maintenance-actions";

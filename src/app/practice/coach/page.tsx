@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, ChevronDown, CircleDashed, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { CoachPick } from "@/components/coach-pick";
 import { PageHeader } from "@/components/ui/panel";
@@ -62,7 +62,7 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
                   const Status = phase === "passed" ? CheckCircle2 : phase === "due" ? RotateCcw : CircleDashed;
                   return (
                     <li key={id}>
-                      <Link prefetch={false} href={`/practice/coach/${id}`}
+                      <Link href={`/practice/coach/${id}`}
                         className="group flex items-center justify-between gap-3 py-3 text-sm">
                         <span className="min-w-0">
                           <span className="block font-medium leading-relaxed text-content transition-colors group-hover:text-accent">{title}</span>

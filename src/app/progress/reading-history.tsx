@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { summarize } from "@/domain/expert-training";
 import { isProductionRealPaper, PAPER_SOURCE_KIND_LABELS, SECTION_LABELS, type PaperSectionType } from "@/domain/paper";
 import { formatISODate } from "@/lib/date";

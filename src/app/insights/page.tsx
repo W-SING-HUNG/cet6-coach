@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, ChartNoAxesCombined, FileDown, Printer } from "lucide-react";
 import { requireViewer, getRepositories } from "@/lib/study-request";
 import { todayISO } from "@/lib/date";

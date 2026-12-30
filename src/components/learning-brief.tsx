@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, BookOpenCheck, NotebookTabs } from "lucide-react";
 import type { getRecallSummary } from "@/services/drill-reminders";
 import type { PaperGuidance } from "@/services/paper-practice";

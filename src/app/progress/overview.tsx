@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { Activity, ArrowRight, CalendarCheck, CheckCheck, Clock3, type LucideIcon } from "lucide-react";
 import { PaperTip, RecallProgress } from "@/components/learning-brief";
 import { StudyCycleSummary } from "@/components/study-cycle-summary";

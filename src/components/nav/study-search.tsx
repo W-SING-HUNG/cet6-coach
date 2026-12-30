@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowUpRight, BookOpen, CornerDownLeft, Search, X } from "lucide-react";
 import { StudyDialog, StudyDialogTitle } from "@/components/ui/study-dialog";
 
@@ -83,12 +83,12 @@ export function StudySearch({ lessons }: { lessons: LessonIndex }) {
         <p role="status" className="sr-only">找到 {links.length + courses.length} 项</p>
         <ul>
           {links.map(([title, href]) => <li key={href}>
-            <Link prefetch={false} href={href} onNavigate={() => toggle(false)}>
+            <Link href={href} onNavigate={() => toggle(false)}>
               <ArrowUpRight size={17} aria-hidden />{title}
             </Link>
           </li>)}
           {courses.map(({ id, title, subject }) => <li key={id}>
-            <Link prefetch={false} href={`/practice/coach/${id}`} onNavigate={() => toggle(false)}>
+            <Link href={`/practice/coach/${id}`} onNavigate={() => toggle(false)}>
               <BookOpen size={16} aria-hidden /><span>{title}</span><small>{subject}</small>
             </Link>
           </li>)}

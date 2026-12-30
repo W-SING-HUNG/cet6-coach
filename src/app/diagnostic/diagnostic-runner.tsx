@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { z } from "zod";
 import { DraftIndicator, useAnswerDraft } from "@/components/exercise/answer-draft";
 import type { DraftIdentity } from "@/lib/answer-draft";
@@ -239,7 +239,7 @@ export function DiagnosticRunner({ items, minutes, member, includesListening, id
         {!isLast && <Button {...submit} variant="ghost" aria-label={busy ? undefined : "提前提交诊断"} className="min-h-11 px-2 text-[13px] whitespace-nowrap">
           <span>提前提交<span className="max-[389px]:sr-only">诊断</span></span>
         </Button>}
-        {member && <Link prefetch={false} href="/account" title="我的账号" aria-label="我的账号" className="grid size-11 place-items-center">
+        {member && <Link href="/account" title="我的账号" aria-label="我的账号" className="grid size-11 place-items-center">
           <CircleUserRound size={20} aria-hidden />
         </Link>}
       </ExerciseBar>

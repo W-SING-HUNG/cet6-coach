@@ -3,7 +3,7 @@
 import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import { useOptimistic, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Clock, Minus, Moon, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { Notice } from "@/components/ui/states";
@@ -147,7 +147,7 @@ export function TimeAdjuster({
           </p>
           <div className="divide-y divide-edge rounded-md border border-edge px-3">
             {started.filter(item => !rest?.liveMock || item.id === rest.liveMock).map(item =>
-              <Link key={item.id} href={`/practice/${encodeURIComponent(item.id)}`} prefetch={false}
+              <Link key={item.id} href={`/practice/${encodeURIComponent(item.id)}`}
                 className="flex min-h-12 items-center justify-between gap-3 py-2 text-sm font-medium text-accent hover:underline">
                 <span>{item.title}</span><span className="shrink-0">{rest?.liveMock ? "回到模考" : item.canResumeLater ? "去保存" : "继续练习"} →</span>
               </Link>)}

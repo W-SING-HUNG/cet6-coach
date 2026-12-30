@@ -1,7 +1,7 @@
 "use client";
 
 import { sessionArgs } from "@/lib/study-session";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { ArrowRight, BookOpen, CalendarDays, Check, ChevronDown, Route, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";

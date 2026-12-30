@@ -2,7 +2,7 @@ import { taskLabel } from "@/components/task-label";
 import { StudyTrack } from "@/components/study-track";
 import { CoachPick } from "@/components/coach-pick";
 import { coachHome } from "@/services/coach";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,

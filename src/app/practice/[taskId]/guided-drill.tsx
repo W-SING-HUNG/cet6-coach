@@ -4,7 +4,7 @@ import { ProgressFill } from "@/components/ui/progress-fill";
 import { sessionArgs } from "@/lib/study-session";
 import styles from "@/app/practice/exercise.module.css";
 
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { ArrowLeft, ArrowUpRight, BookOpen, Pause, Play, Square, Timer } from "lucide-react";
@@ -351,7 +351,7 @@ export function GuidedDrill({ task, kind, mock, reminders, guidance, noteLimit, 
           {course && <CourseReference {...course} video={draft.value.video} onVideo={video => edit({ video })}
             resumeAudio={draft.value.audio} onAudio={audio => edit({ audio })} minutes={task.estimatedMinutes} />}
           {method && !continuation && !timer.running && !timer.seconds ? (
-            <Link prefetch={false} className="mt-3 inline-flex min-h-11 items-center gap-1.5 border-t border-edge pt-2 text-[13px] font-medium text-accent hover:underline"
+            <Link className="mt-3 inline-flex min-h-11 items-center gap-1.5 border-t border-edge pt-2 text-[13px] font-medium text-accent hover:underline"
               href={`/practice/coach/${method}`}>
               {guidance ? "对应短课" : "自选英语短课"} · 原创示例，不计入本项训练 <ArrowUpRight aria-hidden className="size-4 shrink-0" />
             </Link>

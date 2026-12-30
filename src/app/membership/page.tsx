@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { ArrowRight, Check } from "lucide-react";
 import { requireViewer } from "@/lib/study-request";
 import { Redeem } from "@/components/account/redeem";

@@ -2,7 +2,7 @@ import { getReviewQueue } from "@/services/review-queue";
 import { Outlook } from "./outlook";
 import { TRACK_LABELS } from "@/domain/coach";
 import { ReviewList } from "./review-list";
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { ArrowRight, BookMarked, BookOpenCheck, CalendarClock, CheckCheck, type LucideIcon, RefreshCw, TimerReset } from "lucide-react";
 import { getRepositories } from "@/lib/study-request";
@@ -54,7 +54,6 @@ export default async function ReviewPage({
             </div>
             <Link
               href={`/review/reading/${encodeURIComponent(nextItem.id)}?taskId=${encodeURIComponent(review.task.id)}`}
-              prefetch={false}
               className={primaryLink}
             >
               {review.answered === 0 ? "开始今日复做" : "继续今日复做"}
@@ -208,7 +207,7 @@ export default async function ReviewPage({
 const summary = "w-fit cursor-pointer py-3 text-sm font-medium text-accent hover:underline";
 
 function StartLink({ href, text }: { href: string; text: string }) {
-  return <Link className={primaryLink} prefetch={false} href={href}>{text}<ArrowRight aria-hidden size={16} /></Link>;
+  return <Link className={primaryLink} href={href}>{text}<ArrowRight aria-hidden size={16} /></Link>;
 }
 
 function QueueHeader({ id, icon: Icon, title, hint, action }: {

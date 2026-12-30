@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/study-link";
 import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { SourceKindBadge, VerificationBadge } from "@/app/practice/papers/badges";
@@ -59,7 +59,6 @@ export default async function ReadingRetestPage({
     <div className="flex flex-col gap-5">
       <Link
         href={backHref}
-        prefetch={false}
         className="inline-flex min-h-10 w-fit items-center gap-2 text-sm font-medium text-content-soft transition-colors hover:text-accent"
       >
         <ArrowLeft aria-hidden="true" className="size-4" /> {backLabel}

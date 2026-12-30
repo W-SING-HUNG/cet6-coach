@@ -123,9 +123,12 @@ it("直接记录也保留任务，刷新能继续补全纸质错题，保存失�
   expect(saveGuidedDrillAction).not.toHaveBeenCalled();
   vi.mocked(saveGuidedDrillAction).mockResolvedValueOnce({ ok: false, error: "请重试" });
   await user.click(button("保存练习记录"));
-  expect(screen.getByText("请重试")).toBeDefined();
+  expect(await screen.findByText("请重试")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "正在保存…" })).toBeNull();
+  expect(saveGuidedDrillAction).toHaveBeenCalledTimes(1);
   expect(sessionStorage.length).toBe(1);
   await user.click(button("保存练习记录"));
+  expect(saveGuidedDrillAction).toHaveBeenCalledTimes(2);
   expect(saveGuidedDrillAction).toHaveBeenLastCalledWith(expect.objectContaining({
     taskId: "task", elapsedMinutes: 27, reviewIntent: "pin", reflection: "漏看范围",
     nextStep: expect.stringContaining("范围词"),
